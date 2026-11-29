@@ -116,6 +116,10 @@ const MODELS_SECTIONS = [
             settings['grok.violation_deduction_enabled'] ?? true,
           'grok.violation_deduction_amount':
             settings['grok.violation_deduction_amount'] ?? 0.05,
+          'grok.violation_status_codes':
+            settings['grok.violation_status_codes'] ?? '[]',
+          'grok.violation_error_keywords':
+            settings['grok.violation_error_keywords'] ?? '[]',
         }}
       />
     ),

@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
 
+import { JsonCodeEditor } from '@/components/json-code-editor'
 import {
   Form,
   FormControl,
@@ -44,9 +45,21 @@ import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
 import { safeNumberFieldProps } from '../utils/numeric-field'
+import {
+  formatJsonForTextarea,
+  normalizeJsonString,
+  validateJsonString,
+} from './utils'
 
 const XAI_VIOLATION_FEE_DOC_URL =
   'https://docs.x.ai/docs/models#usage-guidelines-violation-fee'
+
+const statusCodesPlaceholder = JSON.stringify([403], null, 2)
+const errorKeywordsPlaceholder = JSON.stringify(
+  ["I'm sorry, I can't help with that request."],
+  null,
+  2
+)
 
 /**
  * The schema uses a nested object so the dotted FormField `name` props line
@@ -58,6 +71,36 @@ const grokSchema = z.object({
   grok: z.object({
     violation_deduction_enabled: z.boolean(),
     violation_deduction_amount: z.coerce.number().min(0),
+    violation_status_codes: z.string().superRefine((value, ctx) => {
+      const result = validateJsonString(value, {
+        predicate: (parsed) =>
+          Array.isArray(parsed) &&
+          parsed.every(
+            (item) => Number.isInteger(item) && item >= 100 && item <= 599
+          ),
+        predicateMessage: 'Expected a JSON array of HTTP status codes',
+      })
+      if (!result.valid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: result.message || 'Invalid JSON array',
+        })
+      }
+    }),
+    violation_error_keywords: z.string().superRefine((value, ctx) => {
+      const result = validateJsonString(value, {
+        predicate: (parsed) =>
+          Array.isArray(parsed) &&
+          parsed.every((item) => typeof item === 'string'),
+        predicateMessage: 'Expected a JSON array of error keywords',
+      })
+      if (!result.valid) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: result.message || 'Invalid JSON array',
+        })
+      }
+    }),
   }),
 })
 
@@ -67,18 +110,43 @@ type GrokFormValues = z.output<typeof grokSchema>
 type FlatGrokDefaults = {
   'grok.violation_deduction_enabled': boolean
   'grok.violation_deduction_amount': number
+  'grok.violation_status_codes': string
+  'grok.violation_error_keywords': string
 }
+
+const normalizeDefaults = (defaults: FlatGrokDefaults): FlatGrokDefaults => ({
+  'grok.violation_deduction_enabled': defaults['grok.violation_deduction_enabled'],
+  'grok.violation_deduction_amount': defaults['grok.violation_deduction_amount'],
+  'grok.violation_status_codes': normalizeJsonString(
+    defaults['grok.violation_status_codes'] || '[]'
+  ),
+  'grok.violation_error_keywords': normalizeJsonString(
+    defaults['grok.violation_error_keywords'] || '[]'
+  ),
+})
 
 const buildFormDefaults = (defaults: FlatGrokDefaults): GrokFormInput => ({
   grok: {
     violation_deduction_enabled: defaults['grok.violation_deduction_enabled'],
     violation_deduction_amount: defaults['grok.violation_deduction_amount'],
+    violation_status_codes: formatJsonForTextarea(
+      defaults['grok.violation_status_codes'] || '[]'
+    ),
+    violation_error_keywords: formatJsonForTextarea(
+      defaults['grok.violation_error_keywords'] || '[]'
+    ),
   },
 })
 
 const normalizeFormValues = (values: GrokFormValues): FlatGrokDefaults => ({
   'grok.violation_deduction_enabled': values.grok.violation_deduction_enabled,
   'grok.violation_deduction_amount': values.grok.violation_deduction_amount,
+  'grok.violation_status_codes': normalizeJsonString(
+    values.grok.violation_status_codes || '[]'
+  ),
+  'grok.violation_error_keywords': normalizeJsonString(
+    values.grok.violation_error_keywords || '[]'
+  ),
 })
 
 interface Props {
@@ -89,9 +157,14 @@ export function GrokSettingsCard(props: Props) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
 
-  const formDefaults = useMemo(
-    () => buildFormDefaults(props.defaultValues),
+  const normalizedDefaults = useMemo(
+    () => normalizeDefaults(props.defaultValues),
     [props.defaultValues]
+  )
+
+  const formDefaults = useMemo(
+    () => buildFormDefaults(normalizedDefaults),
+    [normalizedDefaults]
   )
 
   const form = useForm<GrokFormInput, unknown, GrokFormValues>({
@@ -99,18 +172,18 @@ export function GrokSettingsCard(props: Props) {
     defaultValues: formDefaults,
   })
 
-  const baselineRef = useRef<FlatGrokDefaults>(props.defaultValues)
+  const baselineRef = useRef<FlatGrokDefaults>(normalizedDefaults)
   const baselineSerializedRef = useRef<string>(
-    JSON.stringify(props.defaultValues)
+    JSON.stringify(normalizedDefaults)
   )
 
   useEffect(() => {
-    const serialized = JSON.stringify(props.defaultValues)
+    const serialized = JSON.stringify(normalizedDefaults)
     if (serialized === baselineSerializedRef.current) return
-    baselineRef.current = props.defaultValues
+    baselineRef.current = normalizedDefaults
     baselineSerializedRef.current = serialized
-    form.reset(buildFormDefaults(props.defaultValues))
-  }, [props.defaultValues, form])
+    form.reset(buildFormDefaults(normalizedDefaults))
+  }, [normalizedDefaults, form])
 
   const onSubmit = async (values: GrokFormValues) => {
     const normalized = normalizeFormValues(values)
@@ -194,6 +267,66 @@ export function GrokSettingsCard(props: Props) {
                 <FormDescription>
                   {t(
                     'Base amount. Actual deduction = base amount × system group rate.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='grok.violation_status_codes'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Violation HTTP status codes')}</FormLabel>
+                <FormControl>
+                  <JsonCodeEditor
+                    value={field.value}
+                    onChange={field.onChange}
+                    name={field.name}
+                    onBlur={field.onBlur}
+                    textareaRef={field.ref}
+                    placeholder={statusCodesPlaceholder}
+                    heightClassName='h-28 min-h-28 max-h-28'
+                    aria-invalid={Boolean(
+                      form.formState.errors.grok?.violation_status_codes
+                    )}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'JSON array of HTTP status codes that trigger violation deduction and skip retry (e.g. [403]).'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='grok.violation_error_keywords'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Violation error keywords')}</FormLabel>
+                <FormControl>
+                  <JsonCodeEditor
+                    value={field.value}
+                    onChange={field.onChange}
+                    name={field.name}
+                    onBlur={field.onBlur}
+                    textareaRef={field.ref}
+                    placeholder={errorKeywordsPlaceholder}
+                    heightClassName='h-28 min-h-28 max-h-28'
+                    aria-invalid={Boolean(
+                      form.formState.errors.grok?.violation_error_keywords
+                    )}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'JSON array of additional error message or error code substrings that trigger violation deduction.'
                   )}
                 </FormDescription>
                 <FormMessage />

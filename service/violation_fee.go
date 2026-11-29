@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,11 +32,41 @@ func HasCSAMViolationMarker(err *types.NewAPIError) bool {
 	if err == nil {
 		return false
 	}
-	if strings.Contains(err.Error(), CSAMViolationMarker) || strings.Contains(err.Error(), ContentViolatesUsageMarker) {
+	errText := err.Error()
+	oai := err.ToOpenAIError()
+	msg := oai.Message
+	for _, marker := range []string{CSAMViolationMarker, ContentViolatesUsageMarker} {
+		if strings.Contains(errText, marker) || strings.Contains(msg, marker) {
+			return true
+		}
+	}
+
+	settings := model_setting.GetGrokSettings()
+	if settings == nil {
+		return false
+	}
+	if slices.Contains(settings.ViolationStatusCodes, err.StatusCode) {
 		return true
 	}
-	msg := err.ToOpenAIError().Message
-	return strings.Contains(msg, CSAMViolationMarker) || strings.Contains(err.Error(), ContentViolatesUsageMarker)
+	if len(settings.ViolationErrorKeywords) == 0 {
+		return false
+	}
+	errCode := string(err.GetErrorCode())
+	oaiCode := fmt.Sprintf("%v", oai.Code)
+	for _, kw := range settings.ViolationErrorKeywords {
+		kw = strings.TrimSpace(kw)
+		if kw == "" {
+			continue
+		}
+		if strings.Contains(errText, kw) ||
+			strings.Contains(msg, kw) ||
+			strings.Contains(errCode, kw) ||
+			strings.Contains(oai.Type, kw) ||
+			strings.Contains(oaiCode, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 func WrapAsViolationFeeGrokCSAM(err *types.NewAPIError) *types.NewAPIError {
