@@ -2,10 +2,14 @@ package service
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/constant"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/model_setting"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -122,11 +126,130 @@ func TestNormalizeViolationFeeError_ConfiguredStatusCode(t *testing.T) {
 		Code:    "bad_response_status_code",
 	}, http.StatusForbidden)
 
-	normalized := NormalizeViolationFeeError(raw)
+	normalized := NormalizeViolationFeeError(&relaycommon.RelayInfo{
+		OriginModelName: "grok-4",
+	}, raw)
 	require.NotNil(t, normalized)
 	assert.Equal(t, types.ErrorCodeViolationFeeGrokCSAM, normalized.GetErrorCode())
 	assert.Equal(t, string(types.ErrorCodeViolationFeeGrokCSAM), normalized.ToOpenAIError().Type)
 	assert.Equal(t, http.StatusForbidden, normalized.StatusCode)
 	assert.True(t, types.IsSkipRetryError(normalized))
 	assert.True(t, shouldChargeViolationFee(normalized))
+}
+
+func TestNormalizeViolationFeeError_GrokScope(t *testing.T) {
+	settings := model_setting.GetGrokSettings()
+	origCodes := settings.ViolationStatusCodes
+	origKeywords := settings.ViolationErrorKeywords
+	origEnabled := settings.ViolationDeductionEnabled
+	origAmount := settings.ViolationDeductionAmount
+	t.Cleanup(func() {
+		settings.ViolationStatusCodes = origCodes
+		settings.ViolationErrorKeywords = origKeywords
+		settings.ViolationDeductionEnabled = origEnabled
+		settings.ViolationDeductionAmount = origAmount
+	})
+
+	settings.ViolationStatusCodes = []int{http.StatusForbidden}
+	settings.ViolationErrorKeywords = nil
+	settings.ViolationDeductionEnabled = true
+	settings.ViolationDeductionAmount = 0.05
+
+	tests := []struct {
+		name      string
+		relayInfo *relaycommon.RelayInfo
+		wantMatch bool
+	}{
+		{
+			name:      "nil relayInfo does not trigger grok violation fee",
+			relayInfo: nil,
+			wantMatch: false,
+		},
+		{
+			name: "non-grok model on non-xai channel does not trigger grok violation fee",
+			relayInfo: &relaycommon.RelayInfo{
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType:       constant.ChannelTypeOpenAI,
+					ApiType:           constant.APITypeOpenAI,
+					UpstreamModelName: "gpt-6.2-sol",
+				},
+				OriginModelName: "gpt-6.2-sol",
+			},
+			wantMatch: false,
+		},
+		{
+			name: "grok model on openai-compatible channel triggers grok violation fee",
+			relayInfo: &relaycommon.RelayInfo{
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType:       constant.ChannelTypeOpenAI,
+					ApiType:           constant.APITypeOpenAI,
+					UpstreamModelName: "x-ai/grok-4",
+				},
+				OriginModelName: "x-ai/grok-4",
+			},
+			wantMatch: true,
+		},
+		{
+			name: "mapped upstream grok model triggers grok violation fee",
+			relayInfo: &relaycommon.RelayInfo{
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType:       constant.ChannelTypeOpenRouter,
+					ApiType:           constant.APITypeOpenAI,
+					UpstreamModelName: "grok-3",
+				},
+				OriginModelName: "custom-alias",
+			},
+			wantMatch: true,
+		},
+		{
+			name: "xai channel triggers grok violation fee regardless of model alias",
+			relayInfo: &relaycommon.RelayInfo{
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType: constant.ChannelTypeXai,
+					ApiType:     constant.APITypeXai,
+				},
+				OriginModelName: "custom-alias",
+			},
+			wantMatch: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := types.WithOpenAIError(types.OpenAIError{
+				Message: "This group does not allow /v1/messages dispatch",
+				Type:    "openai_error",
+				Code:    "bad_response_status_code",
+			}, http.StatusForbidden)
+
+			normalized := NormalizeViolationFeeError(tc.relayInfo, raw)
+			require.NotNil(t, normalized)
+			if tc.wantMatch {
+				assert.Equal(t, types.ErrorCodeViolationFeeGrokCSAM, normalized.GetErrorCode())
+				assert.True(t, types.IsSkipRetryError(normalized))
+			} else {
+				assert.Equal(t, types.ErrorCode("bad_response_status_code"), normalized.GetErrorCode())
+				assert.False(t, types.IsSkipRetryError(normalized))
+			}
+		})
+	}
+
+	t.Run("ChargeViolationFeeIfNeeded rejects non-grok request even with violation error code", func(t *testing.T) {
+		gin.SetMode(gin.TestMode)
+		rec := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(rec)
+		nonGrokInfo := &relaycommon.RelayInfo{
+			ChannelMeta: &relaycommon.ChannelMeta{
+				ChannelType:       constant.ChannelTypeOpenAI,
+				ApiType:           constant.APITypeOpenAI,
+				UpstreamModelName: "gpt-6.2-sol",
+			},
+			OriginModelName: "gpt-6.2-sol",
+		}
+		wrappedErr := WrapAsViolationFeeGrokCSAM(types.WithOpenAIError(types.OpenAIError{
+			Message: "This group does not allow /v1/messages dispatch",
+		}, http.StatusForbidden))
+
+		assert.False(t, ChargeViolationFeeIfNeeded(ctx, nonGrokInfo, wrappedErr))
+	})
 }

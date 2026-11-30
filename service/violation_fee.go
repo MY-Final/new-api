@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -79,17 +80,38 @@ func WrapAsViolationFeeGrokCSAM(err *types.NewAPIError) *types.NewAPIError {
 	return types.WithOpenAIError(oai, err.StatusCode, types.ErrOptionWithSkipRetry())
 }
 
+func isGrokViolationScope(relayInfo *relaycommon.RelayInfo) bool {
+	if relayInfo == nil {
+		return false
+	}
+	if relayInfo.ChannelMeta != nil {
+		if relayInfo.ChannelType == constant.ChannelTypeXai || relayInfo.ApiType == constant.APITypeXai {
+			return true
+		}
+		if strings.Contains(strings.ToLower(strings.TrimSpace(relayInfo.UpstreamModelName)), "grok") {
+			return true
+		}
+	}
+	for _, modelName := range []string{relayInfo.OriginModelName, relayInfo.BillingModelName} {
+		if strings.Contains(strings.ToLower(strings.TrimSpace(modelName)), "grok") {
+			return true
+		}
+	}
+	return false
+}
+
 // NormalizeViolationFeeError ensures:
-// - if the CSAM marker is present, error.code is set to a stable violation-fee code and skip-retry is enabled.
-// - if error.code already has the violation-fee prefix, skip-retry is enabled.
+//   - if the request is in Grok violation scope and the CSAM/violation marker is present,
+//     error.code is set to a stable violation-fee code and skip-retry is enabled.
+//   - if error.code already has the violation-fee prefix, skip-retry is enabled.
 //
 // It must be called before retry decision logic.
-func NormalizeViolationFeeError(err *types.NewAPIError) *types.NewAPIError {
+func NormalizeViolationFeeError(relayInfo *relaycommon.RelayInfo, err *types.NewAPIError) *types.NewAPIError {
 	if err == nil {
 		return nil
 	}
 
-	if HasCSAMViolationMarker(err) {
+	if isGrokViolationScope(relayInfo) && HasCSAMViolationMarker(err) {
 		return WrapAsViolationFeeGrokCSAM(err)
 	}
 
@@ -133,6 +155,9 @@ func calcViolationFeeQuota(amount, groupRatio float64) int {
 // It uses Grok fee settings as the fee policy.
 func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, apiErr *types.NewAPIError) bool {
 	if ctx == nil || relayInfo == nil || apiErr == nil {
+		return false
+	}
+	if !isGrokViolationScope(relayInfo) {
 		return false
 	}
 	//if relayInfo.IsPlayground {
