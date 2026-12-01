@@ -322,6 +322,71 @@ func SyncPlanRouteGroupCostRatiosTx(tx *gorm.DB, planId int, costRatios map[stri
 	return nil
 }
 
+// SyncPlanRouteGroupsToSubscriptionsTx gives the plan's active subscriptions
+// the route groups the plan gained after they were purchased. Only missing
+// groups are added: a group an existing subscription already snapshotted keeps
+// its own ratio and is never removed.
+func SyncPlanRouteGroupsToSubscriptionsTx(tx *gorm.DB, planId int, groups []string, ratios map[string]float64, costRatios map[string]float64) error {
+	if tx == nil || planId <= 0 {
+		return errors.New("invalid plan route group sync args")
+	}
+	normalizedGroups, err := NormalizeSubscriptionRouteGroups(groups)
+	if err != nil {
+		return err
+	}
+	normalizedRatios, err := NormalizeSubscriptionRouteGroupRatios(normalizedGroups, ratios)
+	if err != nil {
+		return err
+	}
+	normalizedCostRatios, err := NormalizeSubscriptionRouteGroupCostRatios(normalizedGroups, costRatios)
+	if err != nil {
+		return err
+	}
+	if len(normalizedGroups) == 0 {
+		return nil
+	}
+	var subscriptionIds []int
+	if err := tx.Model(&UserSubscription{}).
+		Where("plan_id = ? AND status = ? AND end_time > ?", planId, "active", common.GetTimestamp()).
+		Pluck("id", &subscriptionIds).Error; err != nil {
+		return err
+	}
+	if len(subscriptionIds) == 0 {
+		return nil
+	}
+	var existing []UserSubscriptionRouteGroup
+	if err := tx.Where("user_subscription_id IN ?", subscriptionIds).
+		Find(&existing).Error; err != nil {
+		return err
+	}
+	synced := make(map[int]map[string]struct{}, len(subscriptionIds))
+	for _, row := range existing {
+		if synced[row.UserSubscriptionId] == nil {
+			synced[row.UserSubscriptionId] = make(map[string]struct{})
+		}
+		synced[row.UserSubscriptionId][row.GroupName] = struct{}{}
+	}
+	additions := make([]UserSubscriptionRouteGroup, 0, len(subscriptionIds)*len(normalizedGroups))
+	for _, subscriptionId := range subscriptionIds {
+		for index, group := range normalizedGroups {
+			if _, ok := synced[subscriptionId][group]; ok {
+				continue
+			}
+			additions = append(additions, UserSubscriptionRouteGroup{
+				UserSubscriptionId: subscriptionId,
+				GroupName:          group,
+				Ratio:              normalizedRatios[group],
+				CostRatio:          normalizedCostRatios[group],
+				SortOrder:          index,
+			})
+		}
+	}
+	if len(additions) == 0 {
+		return nil
+	}
+	return tx.Create(&additions).Error
+}
+
 func loadUserSubscriptionRouteGroupRowsTx(tx *gorm.DB, subscriptionId int) ([]UserSubscriptionRouteGroup, error) {
 	if subscriptionId <= 0 {
 		return nil, errors.New("invalid user subscription id")

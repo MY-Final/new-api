@@ -438,6 +438,9 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		if err := model.ReplaceSubscriptionPlanRouteGroupsWithCostRatiosTx(tx, id, req.Plan.RouteGroups, req.Plan.RouteGroupRatios, req.Plan.RouteGroupCostRatios); err != nil {
 			return err
 		}
+		if err := model.SyncPlanRouteGroupsToSubscriptionsTx(tx, id, req.Plan.RouteGroups, req.Plan.RouteGroupRatios, req.Plan.RouteGroupCostRatios); err != nil {
+			return err
+		}
 		return model.SyncPlanRouteGroupCostRatiosTx(tx, id, req.Plan.RouteGroupCostRatios)
 	})
 	if err != nil {
