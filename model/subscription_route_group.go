@@ -294,6 +294,36 @@ func LoadUserSubscriptionRouteGroupCostRatiosTx(tx *gorm.DB, subscriptionId int)
 	return costRatios, nil
 }
 
+// SyncPlanRouteGroupRatiosTx propagates the plan's current subscription route
+// multipliers to the snapshots of its subscriptions, so a price change also
+// reaches users who already purchased. Only future requests are affected:
+// settled RequestBilling rows keep their own snapshot. A zero ratio keeps
+// inheriting the route group's normal multiplier.
+func SyncPlanRouteGroupRatiosTx(tx *gorm.DB, planId int, ratios map[string]float64) error {
+	if tx == nil || planId <= 0 {
+		return errors.New("invalid plan route group ratio sync args")
+	}
+	groups := make([]string, 0, len(ratios))
+	for group := range ratios {
+		groups = append(groups, group)
+	}
+	normalizedRatios, err := NormalizeSubscriptionRouteGroupRatios(groups, ratios)
+	if err != nil {
+		return err
+	}
+	subscriptionIds := tx.Model(&UserSubscription{}).
+		Select("id").
+		Where("plan_id = ?", planId)
+	for group, ratio := range normalizedRatios {
+		if err := tx.Model(&UserSubscriptionRouteGroup{}).
+			Where("user_subscription_id IN (?) AND group_name = ?", subscriptionIds, group).
+			Update("ratio", ratio).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SyncPlanRouteGroupCostRatiosTx updates existing subscription snapshots after
 // an administrator changes a plan's upstream cost multipliers. Only future
 // requests are affected: settled RequestBilling rows keep their own snapshot.

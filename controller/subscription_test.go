@@ -226,8 +226,9 @@ func TestAdminUpdateSubscriptionPlanAddsNewRouteGroupsToActiveSubscriptions(t *t
 	assert.InDelta(t, 0.17, activeRows[0].Ratio, 1e-9)
 	assert.InDelta(t, 0.1, activeRows[0].CostRatio, 1e-9)
 	assert.Equal(t, "default", activeRows[1].GroupName)
-	// The subscription keeps the ratio it snapshotted at purchase.
-	assert.InDelta(t, 1, activeRows[1].Ratio, 1e-9)
+	// Saving the plan propagates the new multiplier to subscriptions that
+	// already exist, so a price change reaches them without a re-purchase.
+	assert.InDelta(t, 0.9, activeRows[1].Ratio, 1e-9)
 
 	var expiredRows []model.UserSubscriptionRouteGroup
 	require.NoError(t, db.Where("user_subscription_id = ?", expired.Id).Find(&expiredRows).Error)
