@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/model_setting"
+	hosttypes "github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -70,6 +72,13 @@ func TestHasCSAMViolationMarker(t *testing.T) {
 			err: types.WithOpenAIError(types.OpenAIError{
 				Message: "bad request",
 			}, http.StatusBadRequest),
+			want: false,
+		},
+		{
+			name:  "gateway 403 does not match configured status code",
+			codes: []int{http.StatusForbidden},
+			err: types.NewErrorWithStatusCode(errors.New("pre-consume quota failed"),
+				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden),
 			want: false,
 		},
 		{
@@ -202,15 +211,28 @@ func TestNormalizeViolationFeeError_GrokScope(t *testing.T) {
 			wantMatch: true,
 		},
 		{
-			name: "xai channel triggers grok violation fee regardless of model alias",
+			name: "xai channel triggers grok violation fee for a mapped grok upstream model",
 			relayInfo: &relaycommon.RelayInfo{
 				ChannelMeta: &relaycommon.ChannelMeta{
-					ChannelType: constant.ChannelTypeXai,
-					ApiType:     constant.APITypeXai,
+					ChannelType:       constant.ChannelTypeXai,
+					ApiType:           constant.APITypeXai,
+					UpstreamModelName: "grok-4",
 				},
 				OriginModelName: "custom-alias",
 			},
 			wantMatch: true,
+		},
+		{
+			name: "non-grok model served by an xai channel does not trigger grok violation fee",
+			relayInfo: &relaycommon.RelayInfo{
+				ChannelMeta: &relaycommon.ChannelMeta{
+					ChannelType:       constant.ChannelTypeXai,
+					ApiType:           constant.APITypeXai,
+					UpstreamModelName: "gpt-6.2-sol",
+				},
+				OriginModelName: "gpt-6.2-sol",
+			},
+			wantMatch: false,
 		},
 	}
 
@@ -233,6 +255,29 @@ func TestNormalizeViolationFeeError_GrokScope(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("gateway 403 on a grok request is not billed as a violation", func(t *testing.T) {
+		gin.SetMode(gin.TestMode)
+		rec := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(rec)
+		grokInfo := &relaycommon.RelayInfo{
+			ChannelMeta: &relaycommon.ChannelMeta{
+				ChannelType:       constant.ChannelTypeXai,
+				ApiType:           constant.APITypeXai,
+				UpstreamModelName: "grok-4",
+			},
+			OriginModelName: "grok-4",
+			PriceData: hosttypes.PriceData{
+				GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1},
+			},
+		}
+		raw := types.NewErrorWithStatusCode(errors.New("pre-consume quota failed"),
+			types.ErrorCodeInsufficientUserQuota, http.StatusForbidden)
+
+		normalized := NormalizeViolationFeeError(grokInfo, raw)
+		assert.Equal(t, types.ErrorCodeInsufficientUserQuota, normalized.GetErrorCode())
+		assert.False(t, ChargeViolationFeeIfNeeded(ctx, grokInfo, normalized))
+	})
 
 	t.Run("ChargeViolationFeeIfNeeded rejects non-grok request even with violation error code", func(t *testing.T) {
 		gin.SetMode(gin.TestMode)

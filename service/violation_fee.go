@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -40,6 +39,13 @@ func HasCSAMViolationMarker(err *types.NewAPIError) bool {
 		if strings.Contains(errText, marker) || strings.Contains(msg, marker) {
 			return true
 		}
+	}
+
+	// The configurable status codes and keywords describe how a provider
+	// reports a violation. The gateway also answers 403 for quota, group and
+	// token failures, so only a provider response may be billed.
+	if !isUpstreamResponseError(err) {
+		return false
 	}
 
 	settings := model_setting.GetGrokSettings()
@@ -80,24 +86,34 @@ func WrapAsViolationFeeGrokCSAM(err *types.NewAPIError) *types.NewAPIError {
 	return types.WithOpenAIError(oai, err.StatusCode, types.ErrOptionWithSkipRetry())
 }
 
+// isUpstreamResponseError reports whether err came from a provider response
+// instead of the gateway itself. Gateway errors keep ErrorTypeNewAPIError.
+func isUpstreamResponseError(err *types.NewAPIError) bool {
+	switch err.GetErrorType() {
+	case types.ErrorTypeOpenAIError, types.ErrorTypeClaudeError, types.ErrorTypeGeminiError, types.ErrorTypeRerankError, types.ErrorTypeUpstreamError:
+		return true
+	default:
+		return false
+	}
+}
+
+func isGrokModelName(modelName string) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(modelName)), "grok")
+}
+
+// isGrokViolationScope reports whether the request is for a Grok model. A
+// request for another provider's model must never be billed a Grok violation
+// fee, even when a channel of the xAI type serves it.
 func isGrokViolationScope(relayInfo *relaycommon.RelayInfo) bool {
 	if relayInfo == nil {
 		return false
 	}
-	if relayInfo.ChannelMeta != nil {
-		if relayInfo.ChannelType == constant.ChannelTypeXai || relayInfo.ApiType == constant.APITypeXai {
-			return true
-		}
-		if strings.Contains(strings.ToLower(strings.TrimSpace(relayInfo.UpstreamModelName)), "grok") {
-			return true
-		}
+	if isGrokModelName(relayInfo.OriginModelName) || isGrokModelName(relayInfo.BillingModelName) {
+		return true
 	}
-	for _, modelName := range []string{relayInfo.OriginModelName, relayInfo.BillingModelName} {
-		if strings.Contains(strings.ToLower(strings.TrimSpace(modelName)), "grok") {
-			return true
-		}
-	}
-	return false
+	// A channel may map a client alias to a Grok model; the upstream model
+	// name then identifies the model that actually served the request.
+	return relayInfo.ChannelMeta != nil && isGrokModelName(relayInfo.UpstreamModelName)
 }
 
 // NormalizeViolationFeeError ensures:
