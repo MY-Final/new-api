@@ -995,7 +995,7 @@ export function useCommonLogsColumns(
             detailPreview = (
               <span
                 className={cn(
-                  'truncate leading-snug group-hover:underline',
+                  'line-clamp-2 leading-snug break-words group-hover:underline',
                   primaryTextClass
                 )}
               >
@@ -1009,7 +1009,7 @@ export function useCommonLogsColumns(
             )
           } else if (log.content) {
             detailPreview = (
-              <span className='text-muted-foreground truncate group-hover:underline'>
+              <span className='text-muted-foreground line-clamp-2 leading-snug break-words group-hover:underline'>
                 {renderLogContent(other, t) ?? log.content}
               </span>
             )
@@ -1019,7 +1019,7 @@ export function useCommonLogsColumns(
             <>
               <button
                 type='button'
-                className='group flex max-w-[200px] items-center gap-1 text-left text-xs'
+                className='group flex max-w-[340px] items-start gap-1 text-left text-xs'
                 onClick={() => setDialogOpen(true)}
                 title={t('Click to view full details')}
               >
@@ -1035,8 +1035,8 @@ export function useCommonLogsColumns(
             </>
           )
         },
-        size: 180,
-        maxSize: 200,
+        size: 280,
+        maxSize: 360,
       }
     )
 
