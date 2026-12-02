@@ -453,6 +453,15 @@ func SetApiRouter(router *gin.Engine) {
 		logRoute.POST("/error/batch-delete", middleware.AdminAuth(), controller.BatchDeleteRequestErrorLogs)
 		logRoute.POST("/error/clear", middleware.AdminAuth(), controller.ClearRequestErrorLogs)
 
+		publicRelayRoute := apiRouter.Group("/public_relay")
+		publicRelayRoute.Use(middleware.AdminAuth())
+		{
+			publicRelayRoute.GET("/config", controller.GetPublicRelayConfig)
+			publicRelayRoute.PUT("/config", controller.UpdatePublicRelayConfig)
+			publicRelayRoute.GET("/stats", controller.GetPublicRelayStats)
+			publicRelayRoute.GET("/group_models", controller.GetPublicRelayGroupModels)
+		}
+
 		statisticsRoute := apiRouter.Group("/statistics")
 		{
 			adminStatisticsRoute := statisticsRoute.Group("/users")

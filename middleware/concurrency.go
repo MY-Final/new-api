@@ -93,12 +93,18 @@ func AcquireRequestConcurrency(c *gin.Context) (func(), *types.NewAPIError) {
 		return noop, nil
 	}
 	scopes := make([]concurrency.Scope, 0, 3)
-	if limit := c.GetInt("user_max_concurrency"); limit > 0 {
-		scopes = append(scopes, concurrency.Scope{Name: fmt.Sprintf("user:%d", userID), Limit: limit})
-	}
-	if tokenID := c.GetInt("token_id"); tokenID > 0 {
-		if limit := c.GetInt("token_max_concurrency"); limit > 0 {
-			scopes = append(scopes, concurrency.Scope{Name: fmt.Sprintf("token:%d", tokenID), Limit: limit})
+	if common.GetContextKeyBool(c, constant.ContextKeyIsPublicAccess) {
+		if ipLimit := common.GetContextKeyInt(c, constant.ContextKeyPublicIPMaxConcurrency); ipLimit > 0 {
+			scopes = append(scopes, concurrency.Scope{Name: "public_ip:" + c.ClientIP(), Limit: ipLimit})
+		}
+	} else {
+		if limit := c.GetInt("user_max_concurrency"); limit > 0 {
+			scopes = append(scopes, concurrency.Scope{Name: fmt.Sprintf("user:%d", userID), Limit: limit})
+		}
+		if tokenID := c.GetInt("token_id"); tokenID > 0 {
+			if limit := c.GetInt("token_max_concurrency"); limit > 0 {
+				scopes = append(scopes, concurrency.Scope{Name: fmt.Sprintf("token:%d", tokenID), Limit: limit})
+			}
 		}
 	}
 	usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)

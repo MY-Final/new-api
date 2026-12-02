@@ -165,6 +165,9 @@ func GetRequestAutoGroupsForUser(c *gin.Context, userGroup string, userId int) [
 	if !ok {
 		return []string{}
 	}
+	if common.GetContextKeyBool(c, constant.ContextKeyIsPublicAccess) {
+		return groups
+	}
 	return FilterUserTokenAutoGroupsForUser(userGroup, userId, groups)
 }
 

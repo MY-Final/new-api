@@ -57,6 +57,16 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.N
 		return types.NewError(err, types.ErrorCodeCountTokenFailed)
 	}
 	info.SetEstimatePromptTokens(tokens)
+	if common.GetContextKeyBool(c, constant.ContextKeyIsPublicAccess) {
+		if maxPrompt := common.GetContextKeyInt(c, constant.ContextKeyPublicMaxPromptTokens); maxPrompt > 0 && tokens > maxPrompt {
+			return types.NewErrorWithStatusCode(
+				fmt.Errorf("prompt tokens (%d) exceed the public access context limit (%d)", tokens, maxPrompt),
+				types.ErrorCodeInvalidRequest,
+				http.StatusBadRequest,
+				types.ErrOptionWithSkipRetry(),
+			)
+		}
+	}
 
 	return reserveRequestBilling(c, info, tokens, meta)
 }

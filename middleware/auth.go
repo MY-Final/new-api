@@ -18,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -647,14 +648,16 @@ func TokenAuth() func(c *gin.Context) {
 			if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {
 				key = strings.TrimSpace(key[7:])
 			}
-			key = strings.TrimPrefix(key, "sk-")
-			parts = strings.Split(key, "-")
-			key = parts[0]
-		} else {
-			key = strings.TrimPrefix(key, "sk-")
-			parts = strings.Split(key, "-")
-			key = parts[0]
 		}
+		if rule, ok := system_setting.GetPublicRelaySettings().MatchPublicCredential(key); ok {
+			if setupPublicRelayContext(c, rule) {
+				c.Next()
+			}
+			return
+		}
+		key = strings.TrimPrefix(key, "sk-")
+		parts = strings.Split(key, "-")
+		key = parts[0]
 		token, err := model.ValidateUserToken(key)
 		if token != nil {
 			id := c.GetInt("id")
@@ -820,4 +823,65 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 		}
 	}
 	return nil
+}
+
+func setupPublicRelayContext(c *gin.Context, rule system_setting.ResolvedPublicRule) bool {
+	userCache, err := model.GetUserCache(rule.BindUserId)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+		return false
+	}
+	if err != nil {
+		common.SysLog(common.LogText("TokenAuth public GetUserCache error for user %d: %v", rule.BindUserId, err))
+		abortWithOpenAiMessage(c, http.StatusInternalServerError, common.TranslateMessage(c, i18n.MsgDatabaseError))
+		return false
+	}
+	if userCache.Status != common.UserStatusEnabled {
+		abortWithOpenAiMessage(c, http.StatusForbidden, common.TranslateMessage(c, i18n.MsgAuthUserBanned))
+		return false
+	}
+
+	userCache.WriteContext(c)
+
+	usingGroup := userCache.Group
+	tokenGroup := ""
+	switch len(rule.Groups) {
+	case 0:
+		// Fall back to the bound user's default group.
+	case 1:
+		targetGroup := rule.Groups[0]
+		if !ratio_setting.ContainsGroupRatio(targetGroup) {
+			abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupDeprecated, map[string]any{"Group": targetGroup}))
+			return false
+		}
+		usingGroup = targetGroup
+		tokenGroup = targetGroup
+	default:
+		for _, targetGroup := range rule.Groups {
+			if !ratio_setting.ContainsGroupRatio(targetGroup) {
+				abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupDeprecated, map[string]any{"Group": targetGroup}))
+				return false
+			}
+		}
+		usingGroup = "auto"
+		tokenGroup = "auto"
+		common.SetContextKey(c, constant.ContextKeyTokenAutoGroups, rule.Groups)
+	}
+
+	c.Set("id", rule.BindUserId)
+	c.Set("token_id", 0)
+	c.Set("token_key", "public")
+	c.Set("token_name", rule.TokenName)
+	c.Set("token_unlimited_quota", true)
+	c.Set("token_model_limit_enabled", true)
+	c.Set("token_model_limit", rule.AllowedModels)
+	common.SetContextKey(c, constant.ContextKeyUsingGroup, usingGroup)
+	common.SetContextKey(c, constant.ContextKeyTokenGroup, tokenGroup)
+	common.SetContextKey(c, constant.ContextKeyIsPublicAccess, true)
+	common.SetContextKey(c, constant.ContextKeyPublicMaxPromptTokens, rule.MaxPromptTokens)
+	common.SetContextKey(c, constant.ContextKeyPublicMaxOutputTokens, rule.MaxOutputTokens)
+	common.SetContextKey(c, constant.ContextKeyPublicIPRateLimitCount, rule.IPRateLimitCount)
+	common.SetContextKey(c, constant.ContextKeyPublicIPRateLimitDuration, rule.IPRateLimitDurationMin)
+	common.SetContextKey(c, constant.ContextKeyPublicIPMaxConcurrency, rule.IPMaxConcurrency)
+	return true
 }

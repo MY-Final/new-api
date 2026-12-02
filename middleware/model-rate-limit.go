@@ -172,6 +172,23 @@ func modelRequestSucceeded(c *gin.Context) bool {
 // ModelRequestRateLimit 模型请求限流中间件
 func ModelRequestRateLimit() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		if common.GetContextKeyBool(c, constant.ContextKeyIsPublicAccess) {
+			ipCount := common.GetContextKeyInt(c, constant.ContextKeyPublicIPRateLimitCount)
+			ipDurationMin := common.GetContextKeyInt(c, constant.ContextKeyPublicIPRateLimitDuration)
+			if ipCount <= 0 || ipDurationMin <= 0 {
+				c.Next()
+				return
+			}
+			duration := rateLimitDurationSeconds(ipDurationMin)
+			subject := "public:" + c.ClientIP()
+			if common.RedisEnabled {
+				redisRateLimitHandler(subject, duration, ipCount, ipCount)(c)
+			} else {
+				memoryRateLimitHandler(subject, duration, ipCount, ipCount)(c)
+			}
+			return
+		}
+
 		// 在每个请求时检查是否启用限流
 		if !setting.ModelRequestRateLimitEnabled {
 			c.Next()

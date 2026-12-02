@@ -93,4 +93,12 @@ const (
 	ContextKeyTokenAuditParams ContextKey = "token_audit_params"
 	// ContextKeyTokenAuditSucceeded disambiguates token responses that exceed the audit buffer.
 	ContextKeyTokenAuditSucceeded ContextKey = "token_audit_succeeded"
+
+	// Public relay credential context keys
+	ContextKeyIsPublicAccess            ContextKey = "is_public_access"
+	ContextKeyPublicMaxPromptTokens     ContextKey = "public_max_prompt_tokens"
+	ContextKeyPublicMaxOutputTokens     ContextKey = "public_max_output_tokens"
+	ContextKeyPublicIPRateLimitCount    ContextKey = "public_ip_rate_limit_count"
+	ContextKeyPublicIPRateLimitDuration ContextKey = "public_ip_rate_limit_duration_min"
+	ContextKeyPublicIPMaxConcurrency    ContextKey = "public_ip_max_concurrency"
 )

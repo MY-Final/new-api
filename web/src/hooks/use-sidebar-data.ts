@@ -262,6 +262,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           icon: Radio,
         },
         {
+          title: t('Public Relay'),
+          url: '/public-relay',
+          icon: Key,
+          requiredRole: ROLE.ADMIN,
+        },
+        {
           title: t('Operations Monitoring'),
           url: '/monitoring',
           icon: HeartPulse,

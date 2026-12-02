@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
@@ -57,7 +58,45 @@ func GetAndValidateRequest(c *gin.Context, format types.RelayFormat) (request dt
 	default:
 		return nil, fmt.Errorf("unsupported relay format: %s", format)
 	}
+	if err == nil && request != nil {
+		clampPublicOutputTokens(c, request)
+	}
 	return request, err
+}
+
+func clampPublicOutputTokens(c *gin.Context, request dto.Request) {
+	if !common.GetContextKeyBool(c, constant.ContextKeyIsPublicAccess) {
+		return
+	}
+	maxOut := common.GetContextKeyInt(c, constant.ContextKeyPublicMaxOutputTokens)
+	if maxOut <= 0 {
+		return
+	}
+	capVal := uint(maxOut)
+	switch req := request.(type) {
+	case *dto.GeneralOpenAIRequest:
+		if req.MaxTokens != nil && *req.MaxTokens > capVal {
+			*req.MaxTokens = capVal
+		}
+		if req.MaxCompletionTokens != nil && *req.MaxCompletionTokens > capVal {
+			*req.MaxCompletionTokens = capVal
+		}
+		if req.MaxTokens == nil && req.MaxCompletionTokens == nil {
+			req.MaxTokens = &capVal
+		}
+	case *dto.ClaudeRequest:
+		if req.MaxTokens == nil || *req.MaxTokens == 0 || *req.MaxTokens > capVal {
+			req.MaxTokens = &capVal
+		}
+	case *dto.OpenAIResponsesRequest:
+		if req.MaxOutputTokens == nil || *req.MaxOutputTokens > capVal {
+			req.MaxOutputTokens = &capVal
+		}
+	case *dto.GeminiChatRequest:
+		if req.GenerationConfig.MaxOutputTokens == nil || *req.GenerationConfig.MaxOutputTokens > capVal {
+			req.GenerationConfig.MaxOutputTokens = &capVal
+		}
+	}
 }
 
 func GetAndValidAudioRequest(c *gin.Context, relayMode int) (*dto.AudioRequest, error) {

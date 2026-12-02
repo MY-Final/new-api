@@ -28,6 +28,7 @@ import { Route as errors500RouteImport } from './routes/(errors)/500'
 import { Route as errors503RouteImport } from './routes/(errors)/503'
 import { Route as AuthenticatedChat2linkRouteImport } from './routes/_authenticated/chat2link'
 import { Route as AuthenticatedErrorRequestsRouteImport } from './routes/_authenticated/error-requests'
+import { Route as AuthenticatedPublicRelayRouteImport } from './routes/_authenticated/public-relay'
 import { Route as AuthenticatedSystemSettingsRouteRouteImport } from './routes/_authenticated/system-settings/route'
 import { Route as AboutIndexRouteImport } from './routes/about/index'
 import { Route as ContactIndexRouteImport } from './routes/contact/index'
@@ -187,6 +188,12 @@ const AuthenticatedErrorRequestsRoute =
   AuthenticatedErrorRequestsRouteImport.update({
     id: '/error-requests',
     path: '/error-requests',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedPublicRelayRoute =
+  AuthenticatedPublicRelayRouteImport.update({
+    id: '/public-relay',
+    path: '/public-relay',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedSystemSettingsRouteRoute =
@@ -590,6 +597,7 @@ export interface FileRoutesByFullPath {
   '/503': typeof errors503Route
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/error-requests': typeof AuthenticatedErrorRequestsRoute
+  '/public-relay': typeof AuthenticatedPublicRelayRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about/': typeof AboutIndexRoute
   '/contact/': typeof ContactIndexRoute
@@ -674,6 +682,7 @@ export interface FileRoutesByTo {
   '/503': typeof errors503Route
   '/chat2link': typeof AuthenticatedChat2linkRoute
   '/error-requests': typeof AuthenticatedErrorRequestsRoute
+  '/public-relay': typeof AuthenticatedPublicRelayRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about': typeof AboutIndexRoute
   '/contact': typeof ContactIndexRoute
@@ -762,6 +771,7 @@ export interface FileRoutesById {
   '/(errors)/503': typeof errors503Route
   '/_authenticated/chat2link': typeof AuthenticatedChat2linkRoute
   '/_authenticated/error-requests': typeof AuthenticatedErrorRequestsRoute
+  '/_authenticated/public-relay': typeof AuthenticatedPublicRelayRoute
   '/oauth/$provider': typeof OauthProviderRoute
   '/about/': typeof AboutIndexRoute
   '/contact/': typeof ContactIndexRoute
@@ -849,6 +859,7 @@ export interface FileRouteTypes {
     | '/503'
     | '/chat2link'
     | '/error-requests'
+    | '/public-relay'
     | '/oauth/$provider'
     | '/about/'
     | '/contact/'
@@ -933,6 +944,7 @@ export interface FileRouteTypes {
     | '/503'
     | '/chat2link'
     | '/error-requests'
+    | '/public-relay'
     | '/oauth/$provider'
     | '/about'
     | '/contact'
@@ -1020,6 +1032,7 @@ export interface FileRouteTypes {
     | '/(errors)/503'
     | '/_authenticated/chat2link'
     | '/_authenticated/error-requests'
+    | '/_authenticated/public-relay'
     | '/oauth/$provider'
     | '/about/'
     | '/contact/'
@@ -1241,6 +1254,13 @@ declare module '@tanstack/react-router' {
       path: '/error-requests'
       fullPath: '/error-requests'
       preLoaderRoute: typeof AuthenticatedErrorRequestsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/public-relay': {
+      id: '/_authenticated/public-relay'
+      path: '/public-relay'
+      fullPath: '/public-relay'
+      preLoaderRoute: typeof AuthenticatedPublicRelayRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/system-settings': {
@@ -1803,6 +1823,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSystemSettingsRouteRoute: typeof AuthenticatedSystemSettingsRouteRouteWithChildren
   AuthenticatedChat2linkRoute: typeof AuthenticatedChat2linkRoute
   AuthenticatedErrorRequestsRoute: typeof AuthenticatedErrorRequestsRoute
+  AuthenticatedPublicRelayRoute: typeof AuthenticatedPublicRelayRoute
   AuthenticatedChatChatIdRoute: typeof AuthenticatedChatChatIdRoute
   AuthenticatedDashboardSectionRoute: typeof AuthenticatedDashboardSectionRoute
   AuthenticatedEmbedSlugRoute: typeof AuthenticatedEmbedSlugRoute
@@ -1848,6 +1869,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedSystemSettingsRouteRouteWithChildren,
   AuthenticatedChat2linkRoute: AuthenticatedChat2linkRoute,
   AuthenticatedErrorRequestsRoute: AuthenticatedErrorRequestsRoute,
+  AuthenticatedPublicRelayRoute: AuthenticatedPublicRelayRoute,
   AuthenticatedChatChatIdRoute: AuthenticatedChatChatIdRoute,
   AuthenticatedDashboardSectionRoute: AuthenticatedDashboardSectionRoute,
   AuthenticatedEmbedSlugRoute: AuthenticatedEmbedSlugRoute,
