@@ -240,26 +240,18 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
         ]
       : []),
     {
-      id: 'admin',
-      title: t('Admin'),
+      id: 'admin-relay',
+      title: t('Relay & Models'),
       items: [
-        ...(tickets.canRead
-          ? [
-              {
-                title: t('Ticket Management'),
-                url: '/ticket-management',
-                icon: ClipboardList,
-                badge:
-                  tickets.staff > 0
-                    ? formatNumber(Math.min(tickets.staff, 99), locale)
-                    : undefined,
-              },
-            ]
-          : []),
         {
           title: t('Channels'),
           url: '/channels',
           icon: Radio,
+        },
+        {
+          title: t('Models'),
+          url: '/models/metadata',
+          icon: Box,
         },
         {
           title: t('Public Relay'),
@@ -273,15 +265,35 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           icon: HeartPulse,
         },
         {
-          title: t('Models'),
-          url: '/models/metadata',
-          icon: Box,
+          title: t('Request processing'),
+          url: '/request-processing',
+          icon: Workflow,
+          requiredRole: ROLE.SUPER_ADMIN,
         },
+      ],
+    },
+    {
+      id: 'admin-users',
+      title: t('Users & Operations'),
+      items: [
         {
           title: t('Users'),
           url: '/users',
           icon: Users,
         },
+        ...(tickets.canRead
+          ? [
+              {
+                title: t('Ticket Management'),
+                url: '/ticket-management',
+                icon: ClipboardList,
+                badge:
+                  tickets.staff > 0
+                    ? formatNumber(Math.min(tickets.staff, 99), locale)
+                    : undefined,
+              },
+            ]
+          : []),
         {
           title: t('Redemption Codes'),
           url: '/redemption-codes',
@@ -304,6 +316,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           icon: TrendingUp,
           requiredRole: ROLE.ADMIN,
         },
+      ],
+    },
+    {
+      id: 'admin-system',
+      title: t('System Administration'),
+      items: [
         {
           title: t('System Info'),
           url: '/system-info',
@@ -314,12 +332,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           title: t('Plugins'),
           url: '/task-plugins',
           icon: PlugZap,
-          requiredRole: ROLE.SUPER_ADMIN,
-        },
-        {
-          title: t('Request processing'),
-          url: '/request-processing',
-          icon: Workflow,
           requiredRole: ROLE.SUPER_ADMIN,
         },
         {
@@ -390,8 +402,10 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
     ['entertainment', 2],
     ['personal', 3],
     ['custom-pages', 4],
-    ['admin', 5],
-    ['finance', 6],
+    ['admin-relay', 5],
+    ['admin-users', 6],
+    ['admin-system', 7],
+    ['finance', 8],
   ])
   navGroups.sort(
     (a, b) =>

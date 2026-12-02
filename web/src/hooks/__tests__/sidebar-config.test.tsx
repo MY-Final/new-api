@@ -410,10 +410,12 @@ describe('finance sidebar entries', () => {
       { title: 'Refund center', url: '/finance/refunds' },
       { title: 'General Ledger', url: '/ledger' },
     ])
-    const admin = result.current.find((group) => group.id === 'admin')
-    expect(admin?.items.some((item) => item.url === '/channels')).toBe(true)
+    const adminItems = result.current
+      .filter((group) => group.id?.startsWith('admin-'))
+      .flatMap((group) => group.items)
+    expect(adminItems.some((item) => item.url === '/channels')).toBe(true)
     expect(
-      admin?.items.some((item) =>
+      adminItems.some((item) =>
         finance?.items.some((entry) => entry.url === item.url)
       )
     ).toBe(false)
@@ -481,7 +483,10 @@ describe('finance sidebar entries', () => {
       const { result } = sidebarFor(undefined, undefined, true, [], role)
       expect(
         result.current.some(
-          (group) => group.id === 'finance' || group.id === 'admin'
+          (group) =>
+            group.id === 'finance' ||
+            group.id === 'admin' ||
+            group.id?.startsWith('admin-')
         )
       ).toBe(false)
       expect(

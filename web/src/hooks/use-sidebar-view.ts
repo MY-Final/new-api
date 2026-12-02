@@ -63,7 +63,11 @@ export function useSidebarView(): ResolvedSidebarView {
     const isAdmin = role >= ROLE.ADMIN
     return configFilteredRoot
       .filter((group) =>
-        group.id === 'admin' || group.id === 'finance' ? isAdmin : true
+        group.id === 'admin' ||
+        group.id?.startsWith('admin-') ||
+        group.id === 'finance'
+          ? isAdmin
+          : true
       )
       .map((group) => {
         const items = group.items.filter(
