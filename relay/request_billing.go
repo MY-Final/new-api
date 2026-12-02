@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -60,7 +61,10 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.N
 	if common.GetContextKeyBool(c, constant.ContextKeyIsPublicAccess) {
 		if maxPrompt := common.GetContextKeyInt(c, constant.ContextKeyPublicMaxPromptTokens); maxPrompt > 0 && tokens > maxPrompt {
 			return types.NewErrorWithStatusCode(
-				fmt.Errorf("prompt tokens (%d) exceed the public access context limit (%d)", tokens, maxPrompt),
+				errors.New(i18n.T(c, i18n.MsgRelayPublicContextLimitExceeded, map[string]any{
+					"Tokens": tokens,
+					"Max":    maxPrompt,
+				})),
 				types.ErrorCodeInvalidRequest,
 				http.StatusBadRequest,
 				types.ErrOptionWithSkipRetry(),
