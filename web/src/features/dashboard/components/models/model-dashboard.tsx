@@ -20,7 +20,6 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   ChartNoAxesColumnIncreasing,
-  ChevronDown,
   KeyRound,
   ScrollText,
   Users,
@@ -32,12 +31,7 @@ import { toast } from 'sonner'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { buttonVariants } from '@/components/ui/button'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import { buildLogsDrilldownSearch } from '@/lib/logs-drilldown'
 import { requireServerSuccess } from '@/lib/server-error-message'
@@ -56,7 +50,6 @@ import { LogStatCards } from './log-stat-cards'
 import { ModelCharts } from './model-charts'
 import { PerformanceSuccessCard } from './performance-overview'
 import { PersonalBalanceCard } from './personal-balance-card'
-import { RecentUsage } from './recent-usage'
 
 interface ModelDashboardProps {
   isAdmin: boolean
@@ -154,37 +147,18 @@ export function ModelDashboard(props: ModelDashboardProps) {
           defaultChartType={props.preferences.consumptionDistributionChart}
           timeGranularity={granularity}
         />
-        <Collapsible>
-          <CollapsibleTrigger
-            render={
-              <Button
-                type='button'
-                variant='outline'
-                className='group w-full justify-between'
-              />
-            }
-          >
-            {props.isAdmin ? t('Model Ranking') : t('My model usage')}
-            <ChevronDown
-              aria-hidden='true'
-              className='transition-transform group-aria-expanded:rotate-180'
-            />
-          </CollapsibleTrigger>
-          <CollapsibleContent className='pt-3'>
-            <ModelCharts
-              key={props.preferences.modelRankingMetric}
-              data={analytics.models}
-              loading={query.isPending}
-              defaultMetric={props.preferences.modelRankingMetric}
-              filters={{
-                ...usageFilters,
-                start_timestamp: range.start,
-                end_timestamp: range.end,
-              }}
-              title={props.isAdmin ? undefined : t('My model usage')}
-            />
-          </CollapsibleContent>
-        </Collapsible>
+        <ModelCharts
+          key={props.preferences.modelRankingMetric}
+          data={analytics.models}
+          loading={query.isPending}
+          defaultMetric={props.preferences.modelRankingMetric}
+          filters={{
+            ...usageFilters,
+            start_timestamp: range.start,
+            end_timestamp: range.end,
+          }}
+          title={props.isAdmin ? t('Model Ranking') : t('My model usage')}
+        />
       </div>
     )
   } else {
@@ -273,12 +247,6 @@ export function ModelDashboard(props: ModelDashboardProps) {
   }
   return (
     <div className='flex min-w-0 flex-col gap-4'>
-      {props.isAdmin && (
-        <AdminDailyOperations
-          range={range}
-          refetchInterval={props.refetchInterval}
-        />
-      )}
       <section
         aria-label={t('Period Summary')}
         className='bg-card overflow-hidden rounded-2xl border'
@@ -300,13 +268,28 @@ export function ModelDashboard(props: ModelDashboardProps) {
               variant='segmented'
             />
           </div>
-          <CompactDateTimeRangePicker
-            start={range.start}
-            end={range.end}
-            onChange={handleRangeChange}
-            maxRangeDays={30}
-            className='h-7 max-w-full min-w-0 text-xs sm:w-auto'
-          />
+          <div className='flex flex-wrap items-center gap-2'>
+            {!props.isAdmin && (
+              <Link
+                to='/keys'
+                className={buttonVariants({
+                  variant: 'outline',
+                  size: 'sm',
+                  className: 'h-7 text-xs',
+                })}
+              >
+                <KeyRound aria-hidden='true' />
+                {t('API Keys')}
+              </Link>
+            )}
+            <CompactDateTimeRangePicker
+              start={range.start}
+              end={range.end}
+              onChange={handleRangeChange}
+              maxRangeDays={30}
+              className='h-7 max-w-full min-w-0 text-xs sm:w-auto'
+            />
+          </div>
         </div>
         <div
           className={cn(
@@ -333,21 +316,13 @@ export function ModelDashboard(props: ModelDashboardProps) {
           )}
         </div>
       </section>
-      {!props.isAdmin && (
-        <div className='flex flex-wrap gap-2'>
-          <Link
-            to='/keys'
-            className={buttonVariants({ variant: 'outline', size: 'sm' })}
-          >
-            <KeyRound aria-hidden='true' />
-            {t('API Keys')}
-          </Link>
-        </div>
-      )}
-      {!props.isAdmin && (
-        <RecentUsage range={range} refetchInterval={props.refetchInterval} />
-      )}
       {analysisContent}
+      {props.isAdmin && (
+        <AdminDailyOperations
+          range={range}
+          refetchInterval={props.refetchInterval}
+        />
+      )}
     </div>
   )
 }

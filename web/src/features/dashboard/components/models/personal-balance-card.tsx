@@ -40,10 +40,8 @@ export function PersonalBalanceCard(props: { compact?: boolean }) {
     <section
       aria-label={title}
       className={cn(
-        'bg-primary/5 flex min-w-0 flex-col',
-        props.compact
-          ? 'p-4 sm:p-5'
-          : 'border-primary/20 rounded-xl border p-3 sm:p-4',
+        'bg-card flex min-w-0 flex-col',
+        props.compact ? 'p-4 sm:p-5' : 'rounded-xl border p-3 sm:p-4',
         hasDebt && 'border-destructive/30 bg-destructive/5'
       )}
     >

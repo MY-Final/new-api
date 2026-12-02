@@ -321,41 +321,13 @@ describe('operations dashboard', () => {
     expect(screen.getByRole('link', { name: 'Usage Logs' })).toBeVisible()
   })
 
-  test('uses only self logs for a personal recent-usage panel', async () => {
+  test('omits the redundant recent-usage panel on the personal dashboard', async () => {
     renderDashboard(false)
-    const panel = await screen.findByRole('region', { name: 'Recent usage' })
-    expect(await within(panel).findByText('healthy-model')).toBeVisible()
-    expect(within(panel).getByText('stream-model')).toBeVisible()
-    expect(within(panel).getByText('eof')).toBeVisible()
-    expect(getUserLogs).toHaveBeenCalledWith(
-      expect.not.objectContaining({ username: expect.anything() })
-    )
-  })
-
-  test('offers an API key entry when the selected personal period has no logs', async () => {
-    vi.mocked(getUserLogs).mockResolvedValue({
-      success: true,
-      data: { items: [], total: 0, page: 1, page_size: 5 },
-    })
-    renderDashboard(false)
-    const panel = await screen.findByRole('region', { name: 'Recent usage' })
+    await screen.findByRole('region', { name: 'Consumption Trend' })
     expect(
-      await within(panel).findByText('No recent usage in this period')
-    ).toBeVisible()
-    expect(
-      within(panel).getByRole('link', { name: 'API Keys' })
-    ).toHaveAttribute('href', '/keys')
-  })
-
-  test('retries recent usage after a failed log request', async () => {
-    vi.mocked(getUserLogs).mockResolvedValueOnce({ success: false })
-    const user = userEvent.setup()
-    renderDashboard(false)
-    const panel = await screen.findByRole('region', { name: 'Recent usage' })
-    await user.click(
-      await within(panel).findByRole('button', { name: 'Retry' })
-    )
-    expect(await within(panel).findByText('stream-model')).toBeVisible()
+      screen.queryByRole('region', { name: 'Recent usage' })
+    ).not.toBeInTheDocument()
+    expect(getUserLogs).not.toHaveBeenCalled()
   })
 
   test('draws the trend when usage appears in only one time bucket', async () => {
@@ -390,12 +362,8 @@ describe('operations dashboard', () => {
     expect(within(balance).getByText('$5')).toBeVisible()
   })
 
-  test('puts personal trend before model usage and preserves the range in the logs shortcut', async () => {
-    const user = userEvent.setup()
+  test('puts personal trend before model usage without collapsing', async () => {
     renderDashboard(false)
-    await user.click(
-      await screen.findByRole('button', { name: 'My model usage' })
-    )
     const ranking = await screen.findByRole('region', {
       name: 'My model usage',
     })
@@ -408,12 +376,6 @@ describe('operations dashboard', () => {
     expect(
       screen.getByRole('region', { name: 'Period consumption' })
     ).toBeVisible()
-    const logs = await screen.findByRole('link', { name: 'Usage Logs' })
-    const search = new URL(logs.getAttribute('href') ?? '', 'http://localhost')
-      .searchParams
-    expect(search.get('startTime')).toBe(String(start.getTime()))
-    expect(search.get('endTime')).toBe(String(end.getTime()))
-    expect(search.get('username')).toBeNull()
     expect(screen.getByRole('link', { name: 'API Keys' })).toHaveAttribute(
       'href',
       '/keys'
@@ -443,7 +405,6 @@ describe('operations dashboard', () => {
   })
 
   test('shows the new account usage after switching users instead of reusing the previous cache', async () => {
-    const user = userEvent.setup()
     renderDashboard(false)
     const requests = await screen.findByRole('region', { name: 'Requests' })
     expect(await within(requests).findByText('101')).toBeVisible()
@@ -465,7 +426,6 @@ describe('operations dashboard', () => {
     })
     expect(await within(requests).findByText('4')).toBeVisible()
     expect(within(requests).queryByText('101')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'My model usage' }))
     expect(
       await screen.findByRole('link', { name: 'second-account' })
     ).toBeVisible()
@@ -474,9 +434,6 @@ describe('operations dashboard', () => {
   test('ranks by cost first, switches requests and preserves the user in log drilldowns', async () => {
     const user = userEvent.setup()
     renderDashboard()
-    await user.click(
-      await screen.findByRole('button', { name: 'Model Ranking' })
-    )
     await screen.findByRole('link', { name: 'expensive-rare' })
     const panel = screen.getByRole('region', { name: 'Model Ranking' })
     const links = within(panel).getAllByRole('link')
@@ -526,7 +483,7 @@ describe('operations dashboard', () => {
 
   test('uses self statistics and hides site performance for ordinary users', async () => {
     renderDashboard(false)
-    await screen.findByRole('region', { name: 'Recent usage' })
+    await screen.findByRole('region', { name: 'Consumption Trend' })
     expect(getUserQuotaDates).toHaveBeenCalledWith(expect.anything(), false)
     expect(getDashboardPerfMetricsSummary).not.toHaveBeenCalled()
     expect(screen.queryByText('Models to watch')).not.toBeInTheDocument()
@@ -535,7 +492,7 @@ describe('operations dashboard', () => {
   test('marks the 30-day range selected and keeps the self query within the API limit', async () => {
     const user = userEvent.setup()
     renderDashboard(false)
-    await screen.findByRole('region', { name: 'Recent usage' })
+    await screen.findByRole('region', { name: 'Consumption Trend' })
     await user.click(screen.getByRole('button', { name: '30 Days' }))
     expect(screen.getByRole('button', { name: '30 Days' })).toHaveAttribute(
       'aria-pressed',
@@ -591,9 +548,6 @@ describe('operations dashboard', () => {
       ],
     })
     renderDashboard(false)
-    await user.click(
-      await screen.findByRole('button', { name: 'My model usage' })
-    )
     await screen.findByRole('link', { name: longName })
     const panel = screen.getByRole('region', { name: 'My model usage' })
     expect(within(panel).getAllByRole('link')).toHaveLength(5)
@@ -643,6 +597,5 @@ describe('operations dashboard', () => {
         '$10'
       )
     ).toBeVisible()
-    expect(screen.getByRole('link', { name: 'Usage Logs' })).toBeVisible()
   })
 })

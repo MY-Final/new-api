@@ -80,7 +80,11 @@ export function LogStatCards(props: LogStatCardsProps) {
   return items.map((item) => {
     const value = props.data.summary[item.key]
     let display = formatNumber(value, locale)
-    if (display.length > 9) display = formatCompactNumber(value, locale)
+    if (item.key === 'tokens') {
+      display = formatCompactNumber(value, 'en')
+    } else if (display.length > 9) {
+      display = formatCompactNumber(value, locale)
+    }
     if (item.key === 'quota') display = formatQuota(value)
     // The site-wide view leads with spend: it is the number an operator is
     // actually watching, so it gets more width and a trend line of its own.
