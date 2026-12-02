@@ -199,8 +199,8 @@ export function useUsersColumns(): ColumnDef<User>[] {
             />
           )
         },
-        size: 180,
-        minSize: 160,
+        size: 210,
+        minSize: 180,
         meta: { mobileOrder: 40 },
       },
       {

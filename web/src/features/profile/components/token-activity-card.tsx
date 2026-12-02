@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { TitledCard } from '@/components/ui/titled-card'
 import { getMyUsage } from '@/features/usage-statistics/api'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber } from '@/lib/format'
+import { formatCompactNumber, formatNumber } from '@/lib/format'
 import { createServerError } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -18,10 +18,10 @@ const DAY_MS = 86400 * 1000
 const ACTIVITY_DAYS = 365
 const COLORS = [
   'bg-muted',
-  'bg-blue-200 dark:bg-blue-950',
-  'bg-blue-300 dark:bg-blue-800',
-  'bg-blue-500 dark:bg-blue-600',
-  'bg-blue-700 dark:bg-blue-400',
+  'bg-emerald-200 dark:bg-emerald-950',
+  'bg-emerald-400 dark:bg-emerald-800',
+  'bg-emerald-500 dark:bg-emerald-600',
+  'bg-emerald-600 dark:bg-emerald-400',
 ]
 
 async function loadTokenActivity(
@@ -114,7 +114,7 @@ export function TokenActivityCard() {
         tokens,
         label: t('{{date}}: {{value}} tokens', {
           date: dateFormatter.format(date),
-          value: formatNumber(tokens, locale),
+          value: formatCompactNumber(tokens, 'en'),
         }),
       }
     })
@@ -142,6 +142,18 @@ export function TokenActivityCard() {
     return labels
   }, [days, firstWeekday, locale])
 
+  const weekdayLabels = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(locale, {
+      weekday: 'short',
+      timeZone: 'UTC',
+    })
+    // 2024-01-07 is a Sunday (UTC weekday 0)
+    const baseSunday = Date.UTC(2024, 0, 7)
+    return Array.from({ length: 7 }, (_, idx) =>
+      formatter.format(new Date(baseSunday + idx * DAY_MS))
+    )
+  }, [locale])
+
   return (
     <TitledCard
       title={t('Token Activity')}
@@ -149,6 +161,34 @@ export function TokenActivityCard() {
         'Based on available usage logs; history may be incomplete. Dates use UTC.'
       )}
       icon={<Activity />}
+      action={
+        !query.isError && query.data ? (
+          <dl className='flex flex-wrap items-center gap-x-6 gap-y-2 text-right'>
+            <div>
+              <dt className='text-muted-foreground text-xs'>
+                {t('Today (UTC)')}
+              </dt>
+              <dd
+                className='text-base font-semibold tabular-nums'
+                title={formatNumber(days.at(-1)?.tokens, locale)}
+              >
+                {formatCompactNumber(days.at(-1)?.tokens, 'en')}
+              </dd>
+            </div>
+            <div>
+              <dt className='text-muted-foreground text-xs'>
+                {t('Last 365 days')}
+              </dt>
+              <dd
+                className='text-base font-semibold tabular-nums'
+                title={formatNumber(total, locale)}
+              >
+                {formatCompactNumber(total, 'en')}
+              </dd>
+            </div>
+          </dl>
+        ) : undefined
+      }
     >
       {query.isError && (
         <ErrorState
@@ -159,26 +199,7 @@ export function TokenActivityCard() {
       )}
       {!query.isError && !query.data && <LoadingState className='min-h-40' />}
       {!query.isError && query.data && (
-        <div className='space-y-4'>
-          <dl className='flex flex-wrap gap-x-10 gap-y-3'>
-            <div>
-              <dt className='text-muted-foreground text-xs'>
-                {t('Today (UTC)')}
-              </dt>
-              <dd className='text-lg font-semibold tabular-nums'>
-                {formatNumber(days.at(-1)?.tokens, locale)}
-              </dd>
-            </div>
-            <div>
-              <dt className='text-muted-foreground text-xs'>
-                {t('Last 365 days')}
-              </dt>
-              <dd className='text-lg font-semibold tabular-nums'>
-                {formatNumber(total, locale)}
-              </dd>
-            </div>
-          </dl>
-
+        <div className='bg-muted/20 space-y-3 rounded-xl border p-4'>
           <p id={helpId} className='sr-only'>
             {t('Use arrow keys to navigate the calendar.')}
           </p>
@@ -193,16 +214,17 @@ export function TokenActivityCard() {
               role='grid'
               aria-label={t('Token activity calendar')}
               aria-describedby={helpId}
-              className='table-fixed border-separate border-spacing-[3px]'
-              style={{ width: weekCount * 17 + 3 }}
+              className='w-full table-fixed border-separate border-spacing-[3px]'
+              style={{ minWidth: weekCount * 14 + 32 }}
             >
               <thead>
                 <tr>
+                  <th className='w-8 p-0' aria-hidden='true' />
                   {Array.from({ length: weekCount }, (_, week) => (
                     <th
                       key={week}
                       scope='col'
-                      className='text-muted-foreground h-6 overflow-visible p-0 text-left text-xs font-normal whitespace-nowrap'
+                      className='text-muted-foreground h-5 overflow-visible p-0 text-left text-[11px] font-normal whitespace-nowrap'
                     >
                       {months.get(week)}
                     </th>
@@ -212,6 +234,11 @@ export function TokenActivityCard() {
               <tbody>
                 {Array.from({ length: 7 }, (_, weekday) => (
                   <tr key={weekday}>
+                    <td className='text-muted-foreground pr-1 text-right text-[10px] leading-none font-normal whitespace-nowrap select-none'>
+                      {weekday === 1 || weekday === 3 || weekday === 5
+                        ? weekdayLabels[weekday]
+                        : ''}
+                    </td>
                     {Array.from({ length: weekCount }, (_, week) => {
                       const index = week * 7 + weekday - firstWeekday
                       const day = days[index]
@@ -220,25 +247,26 @@ export function TokenActivityCard() {
                         day.tokens > 0 && maximum > 0
                           ? Math.ceil((day.tokens / maximum) * 4)
                           : 0
+                      const isSelected = day.timestamp === selected.timestamp
                       return (
                         <td
                           key={week}
-                          aria-selected={day.timestamp === selected.timestamp}
+                          aria-selected={isSelected}
                           className='p-0'
                         >
                           <Button
                             variant='default'
                             size='icon-xs'
                             aria-label={day.label}
-                            aria-pressed={day.timestamp === selected.timestamp}
+                            aria-pressed={isSelected}
                             data-day={day.timestamp}
                             data-level={level}
                             title={day.label}
-                            tabIndex={
-                              day.timestamp === selected.timestamp ? 0 : -1
-                            }
+                            tabIndex={isSelected ? 0 : -1}
                             className={cn(
-                              'size-[14px] rounded-[3px] border-0 p-0 hover:opacity-80 focus-visible:z-10 focus-visible:ring-2',
+                              'block aspect-square h-auto w-full min-w-0 rounded-[3px] border-0 p-0 hover:opacity-80 focus-visible:z-10 focus-visible:ring-2',
+                              isSelected &&
+                                'ring-primary/60 ring-offset-background ring-1 ring-offset-1',
                               COLORS[level]
                             )}
                             onClick={() => setSelectedDay(day.timestamp)}

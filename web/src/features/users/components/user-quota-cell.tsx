@@ -20,7 +20,6 @@ import { useTranslation } from 'react-i18next'
 
 import { QuotaDetailsPopover } from '@/components/quota-details-popover'
 import { StatusBadge } from '@/components/status-badge'
-import { Progress } from '@/components/ui/progress'
 import { formatQuotaWithCurrency, getCurrencyDisplay } from '@/lib/currency'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -34,10 +33,10 @@ type UserQuotaCellProps = {
   paidUsed?: number
 }
 
-function getQuotaProgressColor(percentage: number): string {
-  if (percentage <= 10) return '[&_[data-slot=progress-indicator]]:bg-rose-500'
-  if (percentage <= 30) return '[&_[data-slot=progress-indicator]]:bg-amber-500'
-  return '[&_[data-slot=progress-indicator]]:bg-emerald-500'
+function getQuotaBarColor(percentage: number): string {
+  if (percentage <= 10) return 'bg-rose-500'
+  if (percentage <= 30) return 'bg-amber-500'
+  return 'bg-emerald-500'
 }
 
 /**
@@ -85,6 +84,18 @@ export function UserQuotaCell(props: UserQuotaCellProps) {
       : []),
   ]
 
+  const paidBalance = Math.max(0, props.paid ?? 0)
+  const bonusBalance = Math.max(0, props.bonus ?? 0)
+  const sourceSum = paidBalance + bonusBalance
+  const paidPct =
+    total > 0 && sourceSum > 0
+      ? Math.min(100, (paidBalance / total) * 100)
+      : clampedPercentage
+  const bonusPct =
+    total > 0 && sourceSum > 0
+      ? Math.min(100 - paidPct, (bonusBalance / total) * 100)
+      : 0
+
   return (
     <QuotaDetailsPopover
       title={`${t('Quota')} (${quotaUnit})`}
@@ -94,10 +105,10 @@ export function UserQuotaCell(props: UserQuotaCellProps) {
           : t('No Quota')
       }
       details={details}
-      className='w-full'
+      className='w-full pr-4'
     >
       {hasQuota ? (
-        <span className='grid w-full min-w-0 grid-cols-1 gap-y-1.5 text-sm tabular-nums'>
+        <span className='grid w-full min-w-0 grid-cols-1 gap-y-1 text-sm tabular-nums'>
           <span className='flex min-w-0 items-baseline justify-between gap-2'>
             <span
               data-slot='user-quota-balance'
@@ -116,22 +127,62 @@ export function UserQuotaCell(props: UserQuotaCellProps) {
               <span className='truncate'>{format(props.used)}</span>
             </span>
           </span>
-          <Progress
-            value={clampedPercentage}
-            className={cn('h-1.5', getQuotaProgressColor(percentage))}
-          />
-          <span className='text-muted-foreground flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] leading-tight'>
-            <span className='whitespace-nowrap'>
-              <span>{t('Paid')}</span>{' '}
+          <span
+            role='progressbar'
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(clampedPercentage)}
+            className='bg-muted flex h-1 w-full overflow-hidden rounded-full'
+          >
+            {sourceSum > 0 ? (
+              <>
+                {paidPct > 0 && (
+                  <span
+                    className='h-full bg-emerald-500 transition-all'
+                    style={{ width: `${paidPct}%` }}
+                  />
+                )}
+                {bonusPct > 0 && (
+                  <span
+                    className='h-full bg-amber-400 transition-all'
+                    style={{ width: `${bonusPct}%` }}
+                  />
+                )}
+              </>
+            ) : (
+              <span
+                className={cn(
+                  'h-full transition-all',
+                  getQuotaBarColor(percentage)
+                )}
+                style={{ width: `${clampedPercentage}%` }}
+              />
+            )}
+          </span>
+          <span className='text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] leading-tight'>
+            <span className='inline-flex items-center gap-1 whitespace-nowrap'>
+              <span className='h-1.5 w-1.5 rounded-full bg-emerald-500' />
+              <span>{t('Paid')}</span>
               <span className='text-foreground tabular-nums'>
                 {format(props.paid ?? 0)}
               </span>
+              {hasSourceUsage && (props.paidUsed ?? 0) > 0 && (
+                <span className='text-muted-foreground/80'>
+                  (-{format(props.paidUsed ?? 0)})
+                </span>
+              )}
             </span>
-            <span className='whitespace-nowrap'>
-              <span>{t('Bonus')}</span>{' '}
+            <span className='inline-flex items-center gap-1 whitespace-nowrap'>
+              <span className='h-1.5 w-1.5 rounded-full bg-amber-400' />
+              <span>{t('Bonus')}</span>
               <span className='text-foreground tabular-nums'>
                 {format(props.bonus ?? 0)}
               </span>
+              {hasSourceUsage && (props.bonusUsed ?? 0) > 0 && (
+                <span className='text-muted-foreground/80'>
+                  (-{format(props.bonusUsed ?? 0)})
+                </span>
+              )}
             </span>
           </span>
         </span>

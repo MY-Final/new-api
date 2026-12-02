@@ -90,7 +90,7 @@ describe('token activity calendar', () => {
     ).toHaveTextContent('500')
     expect(
       screen.getByText('Last 365 days').nextElementSibling
-    ).toHaveTextContent('1,050')
+    ).toHaveTextContent('1.1K')
 
     const ranges = requests.mock.calls
       .map(
@@ -180,7 +180,7 @@ describe('token activity calendar', () => {
       screen.getByRole('button', { name: '2026年11月11日：500 個 Token' })
     ).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('近 365 天').nextElementSibling).toHaveTextContent(
-      '1,050'
+      '1.1K'
     )
   })
 
