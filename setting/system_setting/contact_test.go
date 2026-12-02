@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -77,6 +78,40 @@ func TestValidateContactOption(t *testing.T) {
 		ValidateContactOption("contact.qq_group_number", strings.Repeat("1", maxContactGroupNumberLength+1)),
 	)
 	require.NoError(t, ValidateContactOption("Notice", strings.Repeat("x", maxContactTitleLength+1)))
+}
+
+func TestValidateContactEntries(t *testing.T) {
+	valid := []string{
+		"[]",
+		"null",
+		`[{"label":"QQ","value":"123456789","url":"https://example.com/qq"}]`,
+		`[{"label":"Email","value":"support@example.com","url":""}]`,
+		`[{"label":"Telegram","value":"","url":"https://t.me/example"}]`,
+		`[{"label":"","value":"","url":""}]`,
+	}
+	for _, value := range valid {
+		require.NoError(t, ValidateContactOption("contact.entries", value), value)
+	}
+
+	tooMany := make([]ContactEntry, 0, maxContactEntries+1)
+	for range maxContactEntries + 1 {
+		tooMany = append(tooMany, ContactEntry{Label: "QQ"})
+	}
+	tooManyJSON, err := common.Marshal(tooMany)
+	require.NoError(t, err)
+
+	invalid := map[string]string{
+		"empty string":            "",
+		"object instead of array": `{"label":"QQ"}`,
+		"missing name":            `[{"value":"123456789"}]`,
+		"long name":               `[{"label":"` + strings.Repeat("长", maxContactLabelLength+1) + `"}]`,
+		"long value":              `[{"label":"QQ","value":"` + strings.Repeat("1", maxContactValueLength+1) + `"}]`,
+		"non-http link":           `[{"label":"QQ","url":"javascript:alert(1)"}]`,
+		"too many entries":        string(tooManyJSON),
+	}
+	for name, value := range invalid {
+		require.Error(t, ValidateContactOption("contact.entries", value), name)
+	}
 }
 
 func TestContactQRCodeVersion(t *testing.T) {

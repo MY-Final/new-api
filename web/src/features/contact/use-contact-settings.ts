@@ -20,24 +20,33 @@ import { useTranslation } from 'react-i18next'
 
 import type { ContactStatus } from '@/features/auth/types'
 import { useStatus } from '@/hooks/use-status'
+import {
+  contactEntriesFromStatus,
+  type ContactEntry,
+} from '@/lib/contact-entries'
 
 export interface ContactSettings {
   title: string
   description: string
-  qqGroupNumber: string
-  qqGroupURL: string
+  entries: ContactEntry[]
   qrcodeSrc: string
   /** Whether any contact detail is configured; nothing renders until it is. */
   configured: boolean
 }
 
+function contactEntries(contact: ContactStatus): ContactEntry[] {
+  return contactEntriesFromStatus(
+    contact.entries,
+    contact.qq_group_number,
+    contact.qq_group_url
+  )
+}
+
 /** Contact details only exist once an administrator configures them. */
 export function isContactConfigured(contact?: ContactStatus): boolean {
-  return Boolean(
-    contact?.qrcode_version?.trim() ||
-    contact?.qq_group_number?.trim() ||
-    contact?.qq_group_url?.trim()
-  )
+  if (!contact) return false
+  if (contact.qrcode_version?.trim()) return true
+  return contactEntries(contact).length > 0
 }
 
 /**
@@ -56,8 +65,7 @@ export function useContactSettings(): ContactSettings {
     description:
       contact?.description?.trim() ||
       t('Questions, announcements and communication are welcome.'),
-    qqGroupNumber: contact?.qq_group_number?.trim() ?? '',
-    qqGroupURL: contact?.qq_group_url?.trim() ?? '',
+    entries: contact ? contactEntries(contact) : [],
     qrcodeSrc: qrcodeVersion
       ? `/api/contact/qrcode?v=${encodeURIComponent(qrcodeVersion)}`
       : '',

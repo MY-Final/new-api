@@ -40,6 +40,7 @@ const defaultSiteSettings: SiteSettings = {
   'legal.privacy_policy': '',
   'contact.title': '',
   'contact.description': '',
+  'contact.entries': '',
   'contact.qq_group_number': '',
   'contact.qq_group_url': '',
   'contact.qrcode': '',

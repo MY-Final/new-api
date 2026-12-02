@@ -134,7 +134,7 @@ function LegalLinks(props: { leadingSeparator?: boolean }) {
 
 function ContactInfo() {
   const { t } = useTranslation()
-  const { qqGroupNumber, qqGroupURL } = useContactSettings()
+  const { entries } = useContactSettings()
 
   return (
     <div>
@@ -150,24 +150,27 @@ function ContactInfo() {
             {t('Contact Us')}
           </Link>
         </li>
-        {qqGroupNumber ? (
-          <li className='text-muted-foreground text-sm'>
-            {t('QQ Group Number')}:{' '}
-            <span className='text-foreground font-mono'>{qqGroupNumber}</span>
-          </li>
-        ) : null}
-        {qqGroupURL ? (
-          <li>
-            <a
-              href={qqGroupURL}
-              target='_blank'
-              rel='noopener noreferrer'
-              className='text-muted-foreground hover:text-foreground text-sm transition-colors duration-200'
-            >
-              {t('Join QQ Group')}
-            </a>
-          </li>
-        ) : null}
+        {entries.map((entry) => {
+          const text = entry.value
+            ? `${entry.label}: ${entry.value}`
+            : entry.label
+          return (
+            <li key={`${entry.label}-${entry.value}-${entry.url}`}>
+              {entry.url ? (
+                <a
+                  href={entry.url}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                  className='text-muted-foreground hover:text-foreground text-sm transition-colors duration-200'
+                >
+                  {text}
+                </a>
+              ) : (
+                <span className='text-muted-foreground text-sm'>{text}</span>
+              )}
+            </li>
+          )
+        })}
       </ul>
     </div>
   )

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { APIBaseEndpoint } from '@/lib/api-endpoints'
+import type { ContactEntry } from '@/lib/contact-entries'
 import type { TurnstileScene } from '@/lib/turnstile'
 import type { AuthBundle } from '@/stores/auth-store'
 
@@ -93,6 +94,7 @@ export interface ApiResponse<T = unknown> {
 export interface ContactStatus {
   title?: string
   description?: string
+  entries?: ContactEntry[] | null
   qq_group_number?: string
   qq_group_url?: string
   qrcode_version?: string

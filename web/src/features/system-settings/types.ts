@@ -212,6 +212,7 @@ export type SiteSettings = {
   'legal.privacy_policy': string
   'contact.title': string
   'contact.description': string
+  'contact.entries': string
   'contact.qq_group_number': string
   'contact.qq_group_url': string
   'contact.qrcode': string

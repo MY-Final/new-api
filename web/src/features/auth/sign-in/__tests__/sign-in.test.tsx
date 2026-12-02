@@ -168,7 +168,7 @@ it('preserves the registration destination and contact links in the new layout',
     'href',
     '/contact'
   )
-  expect(screen.getByRole('link', { name: 'Join QQ Group' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'QQ: 123456' })).toHaveAttribute(
     'href',
     'https://example.com/community'
   )

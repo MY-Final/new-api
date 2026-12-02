@@ -16,17 +16,44 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { MessageCircle, Users } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@/components/ui/button'
+import type { ContactEntry } from '@/lib/contact-entries'
 
 import { useContactSettings } from './use-contact-settings'
 
+function ContactEntryCard(props: { entry: ContactEntry }) {
+  const entry = props.entry
+  const content = (
+    <div className='border-border bg-muted/20 rounded-xl border p-4'>
+      <div className='text-muted-foreground text-sm'>{entry.label}</div>
+      {entry.value ? (
+        <div className='mt-1 text-lg font-semibold break-all'>
+          {entry.value}
+        </div>
+      ) : null}
+      {entry.url && !entry.value ? (
+        <div className='mt-1 text-sm break-all'>{entry.url}</div>
+      ) : null}
+    </div>
+  )
+
+  if (!entry.url) return content
+  return (
+    <a
+      href={entry.url}
+      target='_blank'
+      rel='noopener noreferrer'
+      className='hover:bg-muted/40 block rounded-xl transition-colors'
+    >
+      {content}
+    </a>
+  )
+}
+
 export function ContactDetails() {
   const { t } = useTranslation()
-  const { configured, qqGroupNumber, qqGroupURL, qrcodeSrc } =
-    useContactSettings()
+  const { configured, entries, qrcodeSrc } = useContactSettings()
 
   if (!configured) {
     return (
@@ -42,46 +69,20 @@ export function ContactDetails() {
         <div className='border-border bg-muted/20 flex justify-center rounded-xl border p-3 sm:p-5'>
           <img
             src={qrcodeSrc}
-            alt={t('QQ group QR code')}
+            alt={t('Contact QR code')}
             className='h-auto max-h-[min(60vh,34rem)] w-auto max-w-full rounded-lg object-contain'
           />
         </div>
       )}
 
-      {(qqGroupNumber || qqGroupURL) && (
-        <div className='border-border flex flex-col items-center gap-2 rounded-xl border p-4 text-center'>
-          {qqGroupNumber && (
-            <>
-              <div className='text-muted-foreground flex items-center gap-2 text-sm'>
-                <Users className='size-4' aria-hidden='true' />
-                {t('QQ Group Number')}
-              </div>
-              <div className='font-mono text-xl font-semibold tracking-widest sm:text-2xl'>
-                {qqGroupNumber}
-              </div>
-            </>
-          )}
-          {qrcodeSrc && qqGroupURL && (
-            <p className='text-muted-foreground text-xs'>
-              {t('Scan the QR code to join, or use the link below.')}
-            </p>
-          )}
-          {qqGroupURL && (
-            <Button
-              render={
-                <a
-                  href={qqGroupURL}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                />
-              }
-              className='mt-2'
-            >
-              <MessageCircle className='size-4' aria-hidden='true' />
-              {t('Join QQ Group')}
-            </Button>
-          )}
-        </div>
+      {entries.length > 0 && (
+        <ul className='space-y-3'>
+          {entries.map((entry) => (
+            <li key={`${entry.label}-${entry.value}-${entry.url}`}>
+              <ContactEntryCard entry={entry} />
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

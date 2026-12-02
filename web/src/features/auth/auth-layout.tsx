@@ -30,7 +30,7 @@ type AuthLayoutProps = {
 export function AuthLayout(props: AuthLayoutProps) {
   const { t } = useTranslation()
   const { systemName, logo, loading } = useSystemConfig()
-  const { qqGroupNumber, qqGroupURL } = useContactSettings()
+  const { entries } = useContactSettings()
 
   return (
     <div className='bg-background text-foreground flex min-h-svh items-center justify-center px-6 py-12 sm:px-8'>
@@ -68,22 +68,26 @@ export function AuthLayout(props: AuthLayoutProps) {
           >
             {t('Contact Us')}
           </Link>
-          {qqGroupNumber ? (
-            <span>
-              {t('QQ Group Number')}:{' '}
-              <span className='text-foreground font-mono'>{qqGroupNumber}</span>
-            </span>
-          ) : null}
-          {qqGroupURL ? (
-            <a
-              href={qqGroupURL}
-              target='_blank'
-              rel='noopener noreferrer'
-              className='hover:text-foreground underline underline-offset-4'
-            >
-              {t('Join QQ Group')}
-            </a>
-          ) : null}
+          {entries.map((entry) => {
+            const text = entry.value
+              ? `${entry.label}: ${entry.value}`
+              : entry.label
+            return entry.url ? (
+              <a
+                key={`${entry.label}-${entry.value}-${entry.url}`}
+                href={entry.url}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='hover:text-foreground underline underline-offset-4'
+              >
+                {text}
+              </a>
+            ) : (
+              <span key={`${entry.label}-${entry.value}-${entry.url}`}>
+                {text}
+              </span>
+            )
+          })}
         </div>
       </main>
     </div>

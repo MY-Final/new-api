@@ -43,8 +43,7 @@ const contactSettings = vi.hoisted(() => ({
   current: {
     title: 'Contact Us',
     description: '',
-    qqGroupNumber: '',
-    qqGroupURL: '',
+    entries: [] as { label: string; value: string; url: string }[],
     qrcodeSrc: '',
     configured: false,
   },
@@ -59,8 +58,7 @@ afterEach(() => {
   contactSettings.current = {
     title: 'Contact Us',
     description: '',
-    qqGroupNumber: '',
-    qqGroupURL: '',
+    entries: [],
     qrcodeSrc: '',
     configured: false,
   }
@@ -141,20 +139,22 @@ describe('Footer', () => {
     )
   })
 
-  it('shows the configured QQ group contact details', async () => {
+  it('shows the configured contact methods', async () => {
     contactSettings.current = {
       ...contactSettings.current,
-      qqGroupNumber: '123456789',
-      qqGroupURL: 'https://example.com/qq',
+      entries: [
+        { label: 'QQ', value: '123456789', url: 'https://example.com/qq' },
+        { label: 'Email', value: 'support@example.com', url: '' },
+      ],
       configured: true,
     }
 
     await renderFooter()
 
-    expect(screen.getByText('123456789')).toBeVisible()
-    expect(screen.getByRole('link', { name: 'Join QQ Group' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'QQ: 123456789' })).toHaveAttribute(
       'href',
       'https://example.com/qq'
     )
+    expect(screen.getByText('Email: support@example.com')).toBeVisible()
   })
 })

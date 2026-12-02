@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
@@ -20,17 +21,33 @@ const (
 	maxContactDescriptionLength = 2000
 	maxContactGroupNumberLength = 64
 	maxContactGroupURLLength    = 2048
+	maxContactLabelLength       = 64
+	maxContactValueLength       = 500
+	maxContactEntries           = 10
 )
 
 var contactPNGSignature = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 var contactJPEGSignature = []byte{0xff, 0xd8, 0xff}
 
+// ContactEntry is one contact method shown on the contact page, the top
+// navigation dialog and the footer. The value and link are independent so a
+// method can carry a number, a handle or only a link.
+type ContactEntry struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+	URL   string `json:"url"`
+}
+
 // ContactSettings holds the public contact information rendered on the contact
 // page, the top navigation dialog, and the footer. Empty values fall back to
 // the built-in defaults on the frontend.
 type ContactSettings struct {
-	Title         string `json:"title"`
-	Description   string `json:"description"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Entries     []ContactEntry `json:"entries"`
+	// QQGroupNumber and QQGroupURL are the legacy single-method fields. They
+	// stay readable so an existing deployment keeps showing its QQ group until
+	// the administrator saves Entries, which replaces them on the public page.
 	QQGroupNumber string `json:"qq_group_number"`
 	QQGroupURL    string `json:"qq_group_url"`
 	// QRCode is the uploaded image stored as a data URI, so one option carries
@@ -68,17 +85,13 @@ func ValidateContactOption(key, value string) error {
 	case "contact.qq_group_number":
 		return validateContactText(value, maxContactGroupNumberLength)
 	case "contact.qq_group_url":
-		if len(value) > maxContactGroupURLLength {
-			return fmt.Errorf("contact QQ group link must not exceed %d characters", maxContactGroupURLLength)
+		return validateContactLink(value)
+	case "contact.entries":
+		var entries []ContactEntry
+		if err := common.UnmarshalJsonStr(value, &entries); err != nil {
+			return fmt.Errorf("contact methods must be a JSON array")
 		}
-		trimmed := strings.TrimSpace(value)
-		if trimmed == "" {
-			return nil
-		}
-		if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
-			return fmt.Errorf("contact QQ group link must start with http:// or https://")
-		}
-		return nil
+		return validateContactEntries(entries)
 	case "contact.qrcode":
 		if strings.TrimSpace(value) == "" {
 			return nil
@@ -93,6 +106,48 @@ func ValidateContactOption(key, value string) error {
 func validateContactText(value string, limit int) error {
 	if len([]rune(value)) > limit {
 		return fmt.Errorf("contact setting must not exceed %d characters", limit)
+	}
+	return nil
+}
+
+func validateContactLink(value string) error {
+	if len(value) > maxContactGroupURLLength {
+		return fmt.Errorf("contact link must not exceed %d characters", maxContactGroupURLLength)
+	}
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil
+	}
+	if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
+		return fmt.Errorf("contact link must start with http:// or https://")
+	}
+	return nil
+}
+
+func validateContactEntries(entries []ContactEntry) error {
+	if len(entries) > maxContactEntries {
+		return fmt.Errorf("contact methods must not exceed %d entries", maxContactEntries)
+	}
+	for _, entry := range entries {
+		label := strings.TrimSpace(entry.Label)
+		value := strings.TrimSpace(entry.Value)
+		url := strings.TrimSpace(entry.URL)
+		// An empty row left in the editor is harmless; it renders nothing.
+		if label == "" && value == "" && url == "" {
+			continue
+		}
+		if label == "" {
+			return fmt.Errorf("contact method name is required")
+		}
+		if len([]rune(label)) > maxContactLabelLength {
+			return fmt.Errorf("contact method name must not exceed %d characters", maxContactLabelLength)
+		}
+		if len([]rune(value)) > maxContactValueLength {
+			return fmt.Errorf("contact method value must not exceed %d characters", maxContactValueLength)
+		}
+		if err := validateContactLink(url); err != nil {
+			return err
+		}
 	}
 	return nil
 }

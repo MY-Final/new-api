@@ -30,14 +30,10 @@ await i18n.use(initReactI18next).init({
   resources: {
     en: {
       translation: {
+        'Contact QR code': 'Contact QR code',
         'Contact Us': 'Contact Us',
-        'Join QQ Group': 'Join QQ Group',
-        'QQ Group Number': 'QQ Group Number',
-        'QQ group QR code': 'QQ group QR code',
         'Questions, announcements and communication are welcome.':
           'Questions, announcements and communication are welcome.',
-        'Scan the QR code to join, or use the link below.':
-          'Scan the QR code to join, or use the link below.',
       },
     },
   },
@@ -76,14 +72,12 @@ describe('contact dialog', () => {
       screen.getByText('No contact information has been configured.')
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole('img', { name: 'QQ group QR code' })
+      screen.queryByRole('img', { name: 'Contact QR code' })
     ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Join QQ Group' })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
-  test('renders the configured contact details and uploaded QR image', () => {
+  test('renders the configured QQ group through the legacy fields', () => {
     renderDialog({
       contact: {
         title: 'Need help?',
@@ -99,11 +93,42 @@ describe('contact dialog', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Reach us on QQ.')).toBeInTheDocument()
     expect(screen.getByText('123456789')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /123456789/ })).toHaveAttribute(
+      'href',
+      'https://example.com/qq'
+    )
     expect(
-      screen.getByRole('button', { name: 'Join QQ Group' })
-    ).toHaveAttribute('href', 'https://example.com/qq')
-    expect(
-      screen.getByRole('img', { name: 'QQ group QR code' })
+      screen.getByRole('img', { name: 'Contact QR code' })
     ).toHaveAttribute('src', '/api/contact/qrcode?v=deadbeef')
+  })
+
+  test('does not fall back to legacy QQ fields after the entries option is cleared', () => {
+    renderDialog({
+      contact: { entries: [], qq_group_number: '123456789' },
+    })
+
+    expect(
+      screen.getByText('No contact information has been configured.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText('123456789')).not.toBeInTheDocument()
+  })
+
+  test('renders multiple configured contact methods', () => {
+    renderDialog({
+      contact: {
+        entries: [
+          { label: 'Telegram', value: '@kunrouter', url: 'https://t.me/kun' },
+          { label: 'Email', value: 'support@example.com', url: '' },
+        ],
+      },
+    })
+
+    expect(screen.getByText('Telegram')).toBeInTheDocument()
+    expect(screen.getByText('@kunrouter')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /Telegram.*@kunrouter/ })
+    ).toHaveAttribute('href', 'https://t.me/kun')
+    expect(screen.getByText('Email')).toBeInTheDocument()
+    expect(screen.getByText('support@example.com')).toBeInTheDocument()
   })
 })

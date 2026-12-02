@@ -139,6 +139,7 @@ func GetStatus(c *gin.Context) {
 		"contact": gin.H{
 			"title":           contactSetting.Title,
 			"description":     contactSetting.Description,
+			"entries":         contactSetting.Entries,
 			"qq_group_number": contactSetting.QQGroupNumber,
 			"qq_group_url":    contactSetting.QQGroupURL,
 			"qrcode_version":  contactSetting.QRCodeVersion(),

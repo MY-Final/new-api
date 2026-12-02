@@ -48,8 +48,13 @@ function Fixture() {
             contact: {
               title: 'Need help?',
               description: '',
-              qq_group_number: '123456789',
-              qq_group_url: 'https://example.com/qq',
+              entries: [
+                {
+                  label: 'QQ',
+                  value: '123456789',
+                  url: 'https://example.com/qq',
+                },
+              ],
               qrcode: '',
             },
           }}
@@ -111,4 +116,37 @@ test('rejects an unsupported QR image type without saving', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Save Changes' }))
   expect(api.put).not.toHaveBeenCalled()
+})
+
+test('saves the contact method list as a JSON option', async () => {
+  const user = userEvent.setup()
+  await renderSection()
+
+  const valueInput = screen.getByDisplayValue('123456789')
+  await user.clear(valueInput)
+  await user.type(valueInput, '987654321')
+  await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+
+  await waitFor(() =>
+    expect(api.put).toHaveBeenCalledWith('/api/option/', {
+      key: 'contact.entries',
+      value: JSON.stringify([
+        {
+          label: 'QQ',
+          value: '987654321',
+          url: 'https://example.com/qq',
+        },
+      ]),
+    })
+  )
+})
+
+test('adds another contact method row', async () => {
+  const user = userEvent.setup()
+  await renderSection()
+
+  await user.click(screen.getByRole('button', { name: 'Add method' }))
+
+  expect(screen.getAllByLabelText('Name')).toHaveLength(2)
+  expect(screen.getAllByLabelText('Value')).toHaveLength(2)
 })

@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { contactEntriesForSettings } from '@/lib/contact-entries'
 import {
   parseCustomPagesOption,
   serializeCustomPages,
@@ -71,8 +72,11 @@ const SITE_SECTIONS = [
           contact: {
             title: settings['contact.title'],
             description: settings['contact.description'],
-            qq_group_number: settings['contact.qq_group_number'],
-            qq_group_url: settings['contact.qq_group_url'],
+            entries: contactEntriesForSettings(
+              settings['contact.entries'],
+              settings['contact.qq_group_number'],
+              settings['contact.qq_group_url']
+            ),
             qrcode: settings['contact.qrcode'],
           },
         }}
