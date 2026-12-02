@@ -45,7 +45,7 @@ relay.retry_get_channel_failed: "獲取分組 {{.Group}} 下模型 {{.Model}} �
 relay.retry_no_available_channel: "分組 {{.Group}} 下模型 {{.Model}} 的可用管道不存在（retry）"
 relay.access_token_unsupported: "暫不支援使用 access token"
 relay.request_rejected: "請求被策略拒絕"
-relay.public_context_limit_exceeded: "目前輸入上下文過長（約 {{.Tokens}} tokens），已超過免費公開通道的 {{.Max}} tokens 上限。請精簡對話內容或使用您自己的 API Key。"
+relay.public_context_limit_exceeded: "哎呦，你幹嘛～輸入上下文太長啦（約 {{.Tokens}} tokens），免費公開通道最多只能唱跳 {{.Max}} tokens 哦，請精簡一下內容或換用您自己的 API Key 吧～"
 relay.request_plugin_failed: "請求處理插件執行失敗"
 relay.response_rejected: "回覆被策略中止"
 
