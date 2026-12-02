@@ -131,7 +131,47 @@ func GetAllRedemptions(startIdx int, num int) (redemptions []*Redemption, total 
 		return nil, 0, err
 	}
 
+	populateRedemptionUsedUsernames(redemptions)
 	return redemptions, total, nil
+}
+
+func populateRedemptionUsedUsernames(redemptions []*Redemption) {
+	if len(redemptions) == 0 {
+		return
+	}
+	userIDSet := make(map[int]struct{})
+	for _, r := range redemptions {
+		if r != nil && r.UsedUserId > 0 {
+			userIDSet[r.UsedUserId] = struct{}{}
+		}
+	}
+	if len(userIDSet) == 0 {
+		return
+	}
+	userIDs := make([]int, 0, len(userIDSet))
+	for id := range userIDSet {
+		userIDs = append(userIDs, id)
+	}
+	var users []struct {
+		Id       int    `gorm:"column:id"`
+		Username string `gorm:"column:username"`
+	}
+	if err := DB.Unscoped().Model(&User{}).Select("id, username").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+		return
+	}
+	nameByID := make(map[int]string, len(users))
+	for _, u := range users {
+		if u.Username != "" {
+			nameByID[u.Id] = u.Username
+		}
+	}
+	for _, r := range redemptions {
+		if r != nil && r.UsedUserId > 0 {
+			if name, ok := nameByID[r.UsedUserId]; ok {
+				r.UsedUsername = name
+			}
+		}
+	}
 }
 
 // applyRedemptionFilters 应用兑换码列表的筛选条件，列表与汇总共用，
@@ -207,6 +247,7 @@ func SearchRedemptions(keyword string, status string, redemptionType string, sta
 		return nil, 0, err
 	}
 
+	populateRedemptionUsedUsernames(redemptions)
 	return redemptions, total, nil
 }
 

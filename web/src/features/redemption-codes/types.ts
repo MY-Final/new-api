@@ -35,6 +35,7 @@ export const redemptionSchema = z.object({
   redeemed_time: z.number(),
   expired_time: z.number(), // 0 for never expires
   used_user_id: z.number(),
+  used_username: z.string().optional(),
   type: z.enum(['paid', 'reward']).optional(),
 })
 

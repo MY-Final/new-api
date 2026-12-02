@@ -28,6 +28,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatQuota, formatTimestampToDate } from '@/lib/format'
 
 import { REDEMPTION_FILTER_EXPIRED, REDEMPTION_STATUSES } from '../constants'
@@ -180,22 +181,58 @@ export function useRedemptionsColumns(): ColumnDef<Redemption>[] {
         const bonusQuota =
           redemption.bonus_quota ??
           (redemption.type === 'paid' ? 0 : redemption.quota)
+        const totalSource = Math.max(0, paidQuota) + Math.max(0, bonusQuota)
+        const paidPct =
+          totalSource > 0 ? (Math.max(0, paidQuota) / totalSource) * 100 : 0
+        const bonusPct =
+          totalSource > 0 ? (Math.max(0, bonusQuota) / totalSource) * 100 : 0
+        const formatCompactQuota = (val: number) =>
+          formatQuotaWithCurrency(val, { showSymbol: false })
+
         return (
-          <div className='flex flex-col items-start gap-1'>
+          <div className='flex w-full max-w-[200px] flex-col gap-1 pr-3 tabular-nums'>
             <StatusBadge
               label={formatQuota(redemption.quota)}
               variant='neutral'
               copyable={false}
               className='-ml-1.5'
             />
-            <span className='text-muted-foreground text-xs'>
-              {t('Paid quota')}: {formatQuota(paidQuota)} · {t('Bonus quota')}:{' '}
-              {formatQuota(bonusQuota)}
-            </span>
+            {totalSource > 0 && (
+              <div className='bg-muted flex h-1 w-full overflow-hidden rounded-full'>
+                {paidPct > 0 && (
+                  <div
+                    className='h-full bg-emerald-500'
+                    style={{ width: `${paidPct}%` }}
+                  />
+                )}
+                {bonusPct > 0 && (
+                  <div
+                    className='h-full bg-amber-400'
+                    style={{ width: `${bonusPct}%` }}
+                  />
+                )}
+              </div>
+            )}
+            <div className='text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] leading-tight'>
+              <span className='inline-flex items-center gap-1 whitespace-nowrap'>
+                <span className='h-1.5 w-1.5 rounded-full bg-emerald-500' />
+                <span>{t('Paid')}</span>
+                <span className='text-foreground'>
+                  {formatCompactQuota(paidQuota)}
+                </span>
+              </span>
+              <span className='inline-flex items-center gap-1 whitespace-nowrap'>
+                <span className='h-1.5 w-1.5 rounded-full bg-amber-400' />
+                <span>{t('Bonus')}</span>
+                <span className='text-foreground'>
+                  {formatCompactQuota(bonusQuota)}
+                </span>
+              </span>
+            </div>
           </div>
         )
       },
-      size: 240,
+      size: 230,
     },
     {
       accessorKey: 'created_time',
@@ -249,12 +286,16 @@ export function useRedemptionsColumns(): ColumnDef<Redemption>[] {
           return <span className='text-muted-foreground text-sm'>-</span>
         }
 
+        const displayName = redemption.used_username?.trim()
+          ? redemption.used_username
+          : t('User {{id}}', { id: userId })
+
         return (
           <Tooltip>
             <TooltipTrigger
               render={
                 <StatusBadge
-                  label={t('User {{id}}', { id: userId })}
+                  label={displayName}
                   variant='neutral'
                   copyable={false}
                   className='cursor-help'
