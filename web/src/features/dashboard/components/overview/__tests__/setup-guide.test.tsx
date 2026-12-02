@@ -200,6 +200,7 @@ describe('overview usage and content', () => {
       },
     ]
     contentEnabled = true
+    const user = userEvent.setup()
     await renderOverview()
     const requests = await screen.findByRole('region', { name: 'Requests' })
     expect(await within(requests).findByText('42')).toBeVisible()
@@ -209,6 +210,10 @@ describe('overview usage and content', () => {
     expect(
       screen.getByText('Current balance, independent of the selected period')
     ).toBeVisible()
+    expect(
+      screen.queryByRole('region', { name: 'Consumption Trend' })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Show charts' }))
     const trend = screen.getByRole('region', { name: 'Consumption Trend' })
     const announcement = await screen.findByText('Latest platform update')
     expect(
@@ -315,6 +320,7 @@ describe('overview usage and content', () => {
   })
 
   it('shows the new account usage after the signed-in user changes', async () => {
+    const user = userEvent.setup()
     usageData = [
       {
         created_at: Math.floor(Date.now() / 1000),
@@ -323,6 +329,7 @@ describe('overview usage and content', () => {
       },
     ]
     await renderOverview()
+    await user.click(screen.getByRole('button', { name: 'Show charts' }))
     const requests = await screen.findByRole('region', { name: 'Requests' })
     expect(await within(requests).findByText('42')).toBeVisible()
     usageData = [
@@ -405,6 +412,7 @@ describe('overview usage and content', () => {
     usageFails = true
     const user = userEvent.setup()
     await renderOverview()
+    await user.click(screen.getByRole('button', { name: 'Show charts' }))
     await screen.findByText('Failed to load statistics')
     expect(
       within(screen.getByRole('region', { name: 'Requests' })).getByText('--')
@@ -524,17 +532,14 @@ describe('overview setup guide', () => {
     expect(screen.queryByText('Setup guide complete')).not.toBeInTheDocument()
   })
 
-  it('keeps the existing progress banner when an incomplete guide is manually collapsed', async () => {
+  it('keeps the existing progress banner when an incomplete guide is collapsed by default and toggled', async () => {
     const user = userEvent.setup()
     useAuthStore
       .getState()
       .auth.setUser({ id: 1, username: 'new-user', role: 1 })
     await renderOverview()
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Hide setup guide' })
-    )
-    expect(screen.getByText('Setup progress: 1/3')).toBeVisible()
+    expect(await screen.findByText('Setup progress: 1/3')).toBeVisible()
     expect(
       screen.getByText('Setup guide is collapsed. Expand it anytime.')
     ).toBeVisible()
@@ -546,6 +551,8 @@ describe('overview setup guide', () => {
     expect(
       screen.getByRole('button', { name: 'Hide setup guide' })
     ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Hide setup guide' }))
+    expect(screen.getByText('Setup progress: 1/3')).toBeVisible()
   })
 
   it('removes the collapsed progress banner when the remaining setup step completes', async () => {
@@ -575,14 +582,19 @@ describe('overview setup guide', () => {
   })
 
   it('does not show a completed setup entry when the key lookup fails', async () => {
+    const user = userEvent.setup()
     keyLookupError = new Error('Key lookup unavailable')
     await renderOverview()
 
     expect(
-      await screen.findByRole('button', { name: 'Hide setup guide' })
+      await screen.findByRole('button', { name: 'Show setup guide' })
     ).toBeVisible()
     expect(
       screen.queryByRole('button', { name: 'Setup guide' })
     ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Show setup guide' }))
+    expect(
+      screen.getByRole('button', { name: 'Hide setup guide' })
+    ).toBeVisible()
   })
 })

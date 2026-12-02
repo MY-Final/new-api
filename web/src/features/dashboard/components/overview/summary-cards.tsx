@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight, ChevronDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -50,6 +50,7 @@ export function SummaryCards() {
   const user = useAuthStore((state) => state.auth.user)
   const isAdmin = Number(user?.role) >= ROLE.ADMIN
   const [range, setRange] = useState(() => getRollingDateRange(0))
+  const [chartsExpanded, setChartsExpanded] = useState(isAdmin)
   const granularity =
     range.end.getTime() - range.start.getTime() > 2 * 86400000 ? 'day' : 'hour'
   const start = dateToUnixTimestamp(range.start)
@@ -100,6 +101,21 @@ export function SummaryCards() {
         <div className='flex max-w-full flex-wrap items-center gap-2'>
           <DateRangePresets range={range} onChange={setRange} />
           <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            aria-expanded={chartsExpanded}
+            onClick={() => setChartsExpanded((prev) => !prev)}
+          >
+            {chartsExpanded ? t('Hide charts') : t('Show charts')}
+            <ChevronDown
+              className={
+                chartsExpanded ? 'rotate-180 transition-transform' : 'transition-transform'
+              }
+              aria-hidden='true'
+            />
+          </Button>
+          <Button
             variant='outline'
             size='sm'
             render={
@@ -128,38 +144,40 @@ export function SummaryCards() {
         {t('Usage totals are aggregated by hour')}
       </p>
       {isAdmin && <OperationsStrip range={range} />}
-      <div className='grid min-w-0 items-stretch gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]'>
-        {query.isError ? (
-          <ErrorState
-            title={t('Failed to load statistics')}
-            onRetry={() => void query.refetch()}
-            className='min-h-72 rounded-xl border'
-          />
-        ) : (
-          <ConsumptionDistributionChart
-            data={analytics}
-            loading={query.isLoading}
-            defaultChartType='area'
-            timeGranularity={granularity}
-          />
-        )}
-        {isAdmin ? (
-          <TopSpendersPanel range={range} />
-        ) : (
-          !query.isError && (
-            <ModelCharts
-              data={analytics.models}
-              loading={query.isLoading}
-              defaultMetric='quota'
-              filters={{
-                start_timestamp: range.start,
-                end_timestamp: range.end,
-              }}
-              title={t('My model usage')}
+      {chartsExpanded && (
+        <div className='grid min-w-0 items-stretch gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]'>
+          {query.isError ? (
+            <ErrorState
+              title={t('Failed to load statistics')}
+              onRetry={() => void query.refetch()}
+              className='min-h-72 rounded-xl border'
             />
-          )
-        )}
-      </div>
+          ) : (
+            <ConsumptionDistributionChart
+              data={analytics}
+              loading={query.isLoading}
+              defaultChartType='area'
+              timeGranularity={granularity}
+            />
+          )}
+          {isAdmin ? (
+            <TopSpendersPanel range={range} />
+          ) : (
+            !query.isError && (
+              <ModelCharts
+                data={analytics.models}
+                loading={query.isLoading}
+                defaultMetric='quota'
+                filters={{
+                  start_timestamp: range.start,
+                  end_timestamp: range.end,
+                }}
+                title={t('My model usage')}
+              />
+            )
+          )}
+        </div>
+      )}
     </section>
   )
 }

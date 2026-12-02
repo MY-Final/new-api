@@ -611,8 +611,7 @@ export function OverviewDashboard() {
   const completedStepCount = startSteps.filter((step) => step.completed).length
   const setupComplete = completedStepCount === startSteps.length
   const setupStatusReady = apiKeysQuery.isFetched && Boolean(user)
-  const setupGuideExpanded =
-    manualSetupGuideExpanded ?? (setupStatusReady && !setupComplete)
+  const setupGuideExpanded = manualSetupGuideExpanded ?? false
   const informationPanelCount = [
     showAnnouncementsPanel,
     showFAQPanel,
