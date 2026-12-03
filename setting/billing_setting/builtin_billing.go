@@ -36,8 +36,4 @@ var builtinBillingExpr = map[string]string{
 	// requests each, the same pricing page. The calls carry no tokens.
 	constant.DeepSeekSearchModel: `tier("request", fixed(0.00075))`,
 	constant.DeepSeekFetchModel:  `tier("request", fixed(0.00075))`,
-	// https://platform.stepfun.ai/docs/en/guides/pricing/details (2026-11-24).
-	// StepFun publishes no separate cache-write price.
-	"step-5-preview": `tier("standard", p * 1 + cr * 0.1 + c * 2.7)`,
-	"step-3.7-flash": `tier("standard", p * 0.2 + cr * 0.04 + c * 1.15)`,
 }
