@@ -249,6 +249,7 @@ export interface PlanPayload {
 export interface SubscriptionPayRequest {
   plan_id: number
   payment_method?: string
+  replace_existing?: boolean
 }
 
 export interface SubscriptionPayResponse {

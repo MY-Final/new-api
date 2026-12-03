@@ -22,10 +22,12 @@ import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Dialog } from '@/components/dialog'
 import { GroupBadge } from '@/components/group-badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Combobox } from '@/components/ui/combobox'
 import { Separator } from '@/components/ui/separator'
 import { toIntlLocale } from '@/i18n/languages'
@@ -69,6 +71,7 @@ interface Props {
   purchaseCount?: number
   userQuota?: number
   groupRatioMap?: Record<string, number>
+  requiresReplacement?: boolean
   onPurchaseSuccess?: () => void | Promise<void>
 }
 
@@ -78,6 +81,8 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [paying, setPaying] = useState(false)
   const [selectedEpayMethod, setSelectedEpayMethod] = useState('')
+  const [replaceConfirmed, setReplaceConfirmed] = useState(false)
+  const [balanceConfirmOpen, setBalanceConfirmOpen] = useState(false)
 
   useEffect(() => {
     if (props.open && props.epayMethods && props.epayMethods.length > 0) {
@@ -86,6 +91,11 @@ export function SubscriptionPurchaseDialog(props: Props) {
       setSelectedEpayMethod('')
     }
   }, [props.open, props.epayMethods])
+
+  useEffect(() => {
+    setReplaceConfirmed(false)
+    setBalanceConfirmOpen(false)
+  }, [props.open, props.plan?.plan.id, props.requiresReplacement])
 
   const plan = props.plan?.plan
   if (!plan) return null
@@ -120,6 +130,8 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const limitReached =
     (props.purchaseLimit || 0) > 0 &&
     (props.purchaseCount || 0) >= (props.purchaseLimit || 0)
+  const replacementBlocked =
+    Boolean(props.requiresReplacement) && !replaceConfirmed
   const estimatedExpiry = estimatePlanEndTime(plan)
 
   const handlePayStripe = async () => {
@@ -226,14 +238,21 @@ export function SubscriptionPurchaseDialog(props: Props) {
     void navigate({ to: '/wallet' })
   }
 
-  const handlePayBalance = async () => {
+  const handlePayBalance = () => {
     if (!allowBalancePay) {
       toast.error(t('This plan does not allow balance redemption'))
       return
     }
+    setBalanceConfirmOpen(true)
+  }
+
+  const performBalancePayment = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionBalance({ plan_id: plan.id })
+      const res = await paySubscriptionBalance({
+        plan_id: plan.id,
+        replace_existing: Boolean(props.requiresReplacement),
+      })
       if (res.success) {
         toast.success(
           res.data?.renewed
@@ -249,7 +268,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
       if (getServerErrorStatus(error) === 409) {
         toast.error(
           t(
-            'You already have an active subscription for another plan. Wait until it expires or ask an administrator to cancel it before purchasing this plan.'
+            'You already have an active subscription with remaining quota for another plan. Use it up, wait until it expires, or ask an administrator to cancel it before purchasing this plan.'
           )
         )
       } else {
@@ -261,342 +280,422 @@ export function SubscriptionPurchaseDialog(props: Props) {
   }
 
   return (
-    <Dialog
-      open={props.open}
-      onOpenChange={props.onOpenChange}
-      title={
-        <>
-          <Crown className='h-5 w-5' />
-          {t('Purchase Subscription')}
-        </>
-      }
-      contentClassName='max-sm:w-[calc(100vw-1.5rem)] sm:max-w-lg'
-      titleClassName='flex items-center gap-2'
-      contentHeight='auto'
-      bodyClassName='space-y-4'
-    >
-      <div className='space-y-4'>
-        <div className='bg-muted/40 space-y-3 rounded-xl border p-4'>
-          <div className='flex justify-between gap-4'>
-            <span className='text-muted-foreground text-sm'>
-              {t('Plan Name')}
-            </span>
-            <span className='max-w-[260px] truncate text-sm font-medium'>
-              {plan.title}
-            </span>
-          </div>
-          <div className='flex items-center justify-between gap-4'>
-            <span className='text-muted-foreground text-sm'>
-              {t('Validity Period')}
-            </span>
-            <span className='flex items-center gap-1.5 text-sm'>
-              <CalendarClock className='h-3.5 w-3.5' />
-              {formatDuration(plan, t)}
-            </span>
-          </div>
-          <div className='flex items-center justify-between gap-4'>
-            <span className='text-muted-foreground text-sm'>
-              {t('Effective Time')}
-            </span>
-            <span className='text-sm'>{t('Immediately upon payment')}</span>
-          </div>
-          {estimatedExpiry && (
+    <>
+      <Dialog
+        open={props.open}
+        onOpenChange={props.onOpenChange}
+        title={
+          <>
+            <Crown className='h-5 w-5' />
+            {t('Purchase Subscription')}
+          </>
+        }
+        contentClassName='max-sm:w-[calc(100vw-1.5rem)] sm:max-w-lg'
+        titleClassName='flex items-center gap-2'
+        contentHeight='auto'
+        bodyClassName='space-y-4'
+      >
+        <div className='space-y-4'>
+          <div className='bg-muted/40 space-y-3 rounded-xl border p-4'>
+            <div className='flex justify-between gap-4'>
+              <span className='text-muted-foreground text-sm'>
+                {t('Plan Name')}
+              </span>
+              <span className='max-w-[260px] truncate text-sm font-medium'>
+                {plan.title}
+              </span>
+            </div>
             <div className='flex items-center justify-between gap-4'>
               <span className='text-muted-foreground text-sm'>
-                {t('Estimated Expiry')}
+                {t('Validity Period')}
               </span>
-              <span className='text-sm tabular-nums'>{estimatedExpiry}</span>
+              <span className='flex items-center gap-1.5 text-sm'>
+                <CalendarClock className='h-3.5 w-3.5' />
+                {formatDuration(plan, t)}
+              </span>
             </div>
-          )}
-          {formatResetPeriod(plan, t) !== t('No Reset') && (
-            <div className='flex justify-between'>
+            <div className='flex items-center justify-between gap-4'>
               <span className='text-muted-foreground text-sm'>
-                {t('Reset Period')}
+                {t('Effective Time')}
               </span>
-              <span className='text-sm'>{formatResetPeriod(plan, t)}</span>
+              <span className='text-sm'>{t('Immediately upon payment')}</span>
             </div>
-          )}
-          {hasQuotaWindows ? (
-            <div className='space-y-1.5'>
+            {estimatedExpiry && (
+              <div className='flex items-center justify-between gap-4'>
+                <span className='text-muted-foreground text-sm'>
+                  {t('Estimated Expiry')}
+                </span>
+                <span className='text-sm tabular-nums'>{estimatedExpiry}</span>
+              </div>
+            )}
+            {formatResetPeriod(plan, t) !== t('No Reset') && (
+              <div className='flex justify-between'>
+                <span className='text-muted-foreground text-sm'>
+                  {t('Reset Period')}
+                </span>
+                <span className='text-sm'>{formatResetPeriod(plan, t)}</span>
+              </div>
+            )}
+            {hasQuotaWindows ? (
+              <div className='space-y-1.5'>
+                <span className='text-muted-foreground text-sm'>
+                  {t('Rolling Quota Windows')}
+                </span>
+                {quotaWindows.map((window) => (
+                  <div
+                    key={window.window_seconds}
+                    className='flex items-center justify-between text-sm'
+                  >
+                    <span>
+                      {formatWindowDuration(window.window_seconds, t)}
+                    </span>
+                    <span className='flex items-center gap-1 tabular-nums'>
+                      <Package className='h-3.5 w-3.5' />
+                      {formatQuota(window.quota_limit)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className='flex items-center justify-between'>
+                <span className='text-muted-foreground text-sm'>
+                  {t('Plan Quota')}
+                </span>
+                <span className='flex items-center gap-1 text-sm'>
+                  <Package className='h-3.5 w-3.5' />
+                  {totalAmount > 0 ? formatQuota(totalAmount) : t('Unlimited')}
+                </span>
+              </div>
+            )}
+            {(plan.max_concurrency || 0) > 0 && (
+              <div className='flex items-center justify-between'>
+                <span className='text-muted-foreground text-sm'>
+                  {t('Account Concurrency')}
+                </span>
+                <span className='text-sm'>{plan.max_concurrency}</span>
+              </div>
+            )}
+            <div className='flex items-center justify-between gap-3'>
               <span className='text-muted-foreground text-sm'>
-                {t('Rolling Quota Windows')}
+                {t('Max Output Tokens per Request')}
               </span>
-              {quotaWindows.map((window) => (
-                <div
-                  key={window.window_seconds}
-                  className='flex items-center justify-between text-sm'
-                >
-                  <span>{formatWindowDuration(window.window_seconds, t)}</span>
-                  <span className='flex items-center gap-1 tabular-nums'>
-                    <Package className='h-3.5 w-3.5' />
-                    {formatQuota(window.quota_limit)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className='flex items-center justify-between'>
-              <span className='text-muted-foreground text-sm'>
-                {t('Plan Quota')}
-              </span>
-              <span className='flex items-center gap-1 text-sm'>
-                <Package className='h-3.5 w-3.5' />
-                {totalAmount > 0 ? formatQuota(totalAmount) : t('Unlimited')}
+              <span className='text-sm tabular-nums'>
+                {formatNumber(plan.max_output_tokens || 4096, locale)}
               </span>
             </div>
-          )}
-          {(plan.max_concurrency || 0) > 0 && (
-            <div className='flex items-center justify-between'>
-              <span className='text-muted-foreground text-sm'>
-                {t('Account Concurrency')}
-              </span>
-              <span className='text-sm'>{plan.max_concurrency}</span>
-            </div>
-          )}
-          <div className='flex items-center justify-between gap-3'>
-            <span className='text-muted-foreground text-sm'>
-              {t('Max Output Tokens per Request')}
-            </span>
-            <span className='text-sm tabular-nums'>
-              {formatNumber(plan.max_output_tokens || 4096, locale)}
-            </span>
-          </div>
-          {plan.upgrade_group && (
-            <div className='flex items-center justify-between'>
-              <span className='text-muted-foreground text-sm'>
-                {t('Upgrade Group')}
-              </span>
-              <GroupBadge group={plan.upgrade_group} />
-            </div>
-          )}
-          {routeGroups.length > 0 && (
-            <div className='space-y-2 pt-0.5'>
-              <span className='text-muted-foreground block text-sm'>
-                {t('Plan Coverage Groups')}
-              </span>
-              <div className='bg-background rounded-lg border px-3 py-2'>
-                <div className='text-muted-foreground mb-1.5 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-[11px] font-medium'>
-                  <span>{t('Group')}</span>
-                  <span className='text-right'>{t('Wallet Multiplier')}</span>
-                  <span className='text-right'>{t('Plan Multiplier')}</span>
-                </div>
-                <div className='divide-border/60 divide-y'>
-                  {routeGroups.map((group) => {
-                    const walletRatio = props.groupRatioMap?.[group]
-                    const configuredRatio = Number(
-                      plan.route_group_ratios?.[group] || 0
-                    )
-                    const effectivePlanRatio =
-                      configuredRatio > 0 ? configuredRatio : walletRatio
-                    const hasDiscount =
-                      typeof walletRatio === 'number' &&
-                      typeof effectivePlanRatio === 'number' &&
-                      effectivePlanRatio < walletRatio
+            {plan.upgrade_group && (
+              <div className='flex items-center justify-between'>
+                <span className='text-muted-foreground text-sm'>
+                  {t('Upgrade Group')}
+                </span>
+                <GroupBadge group={plan.upgrade_group} />
+              </div>
+            )}
+            {routeGroups.length > 0 && (
+              <div className='space-y-2 pt-0.5'>
+                <span className='text-muted-foreground block text-sm'>
+                  {t('Plan Coverage Groups')}
+                </span>
+                <div className='bg-background rounded-lg border px-3 py-2'>
+                  <div className='text-muted-foreground mb-1.5 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 text-[11px] font-medium'>
+                    <span>{t('Group')}</span>
+                    <span className='text-right'>{t('Wallet Multiplier')}</span>
+                    <span className='text-right'>{t('Plan Multiplier')}</span>
+                  </div>
+                  <div className='divide-border/60 divide-y'>
+                    {routeGroups.map((group) => {
+                      const walletRatio = props.groupRatioMap?.[group]
+                      const configuredRatio = Number(
+                        plan.route_group_ratios?.[group] || 0
+                      )
+                      const effectivePlanRatio =
+                        configuredRatio > 0 ? configuredRatio : walletRatio
+                      const hasDiscount =
+                        typeof walletRatio === 'number' &&
+                        typeof effectivePlanRatio === 'number' &&
+                        effectivePlanRatio < walletRatio
 
-                    return (
-                      <div
-                        key={group}
-                        className='grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 py-1.5 text-xs first:pt-0 last:pb-0'
-                      >
-                        <div className='min-w-0'>
-                          <div className='text-foreground truncate font-medium'>
-                            {group}
-                          </div>
-                          {configuredRatio <= 0 && (
-                            <div className='text-muted-foreground text-[11px]'>
-                              {t('Inherits the normal group multiplier')}
+                      return (
+                        <div
+                          key={group}
+                          className='grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 py-1.5 text-xs first:pt-0 last:pb-0'
+                        >
+                          <div className='min-w-0'>
+                            <div className='text-foreground truncate font-medium'>
+                              {group}
                             </div>
-                          )}
+                            {configuredRatio <= 0 && (
+                              <div className='text-muted-foreground text-[11px]'>
+                                {t('Inherits the normal group multiplier')}
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className={cn(
+                              'text-muted-foreground text-right tabular-nums',
+                              hasDiscount && 'line-through opacity-75'
+                            )}
+                          >
+                            {typeof walletRatio === 'number'
+                              ? formatMultiplier(walletRatio, locale)
+                              : '—'}
+                          </span>
+                          <span
+                            className={cn(
+                              'text-right font-semibold tabular-nums',
+                              hasDiscount
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-foreground'
+                            )}
+                          >
+                            {typeof effectivePlanRatio === 'number'
+                              ? formatMultiplier(effectivePlanRatio, locale)
+                              : '—'}
+                          </span>
                         </div>
-                        <span
-                          className={cn(
-                            'text-muted-foreground text-right tabular-nums',
-                            hasDiscount && 'line-through opacity-75'
-                          )}
-                        >
-                          {typeof walletRatio === 'number'
-                            ? formatMultiplier(walletRatio, locale)
-                            : '—'}
-                        </span>
-                        <span
-                          className={cn(
-                            'text-right font-semibold tabular-nums',
-                            hasDiscount
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-foreground'
-                          )}
-                        >
-                          {typeof effectivePlanRatio === 'number'
-                            ? formatMultiplier(effectivePlanRatio, locale)
-                            : '—'}
-                        </span>
-                      </div>
-                    )
-                  })}
+                      )
+                    })}
+                  </div>
                 </div>
               </div>
+            )}
+            <Separator />
+            <div className='flex items-center justify-between'>
+              <span className='text-sm font-medium'>{t('Amount Due')}</span>
+              <span className='text-primary text-lg font-bold'>{price}</span>
             </div>
-          )}
-          <Separator />
-          <div className='flex items-center justify-between'>
-            <span className='text-sm font-medium'>{t('Amount Due')}</span>
-            <span className='text-primary text-lg font-bold'>{price}</span>
           </div>
-        </div>
 
-        {routeGroups.length > 0 && (
-          <Alert className='px-4 py-3'>
-            <AlertDescription className='flex flex-col gap-2.5 text-xs leading-relaxed'>
-              <p>
-                {t(
-                  'Use an API key set to one of these plan coverage groups, or use Auto with one of them included. The qualification group only controls your account group and multiplier; it does not route requests by itself.'
-                )}
-              </p>
-              <div>
-                <Button
-                  type='button'
-                  variant='outline'
-                  size='sm'
-                  onClick={() => {
-                    props.onOpenChange(false)
-                    void navigate({ to: '/keys' })
-                  }}
-                >
-                  {t('Create an Auto group API Key')}
-                </Button>
-              </div>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        <p className='text-muted-foreground text-xs'>
-          {t(
-            'Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.'
-          )}
-        </p>
-        <p className='text-muted-foreground text-xs'>
-          {t(
-            'Renewing the same plan extends the current expiry. Purchasing a different plan is available after the current plan expires or is cancelled by an administrator.'
-          )}
-        </p>
-
-        {limitReached && (
-          <Alert variant='destructive'>
-            <AlertDescription>
-              {t('Purchase limit reached')} ({props.purchaseCount}/
-              {props.purchaseLimit})
-            </AlertDescription>
-          </Alert>
-        )}
-
-        <div className='flex flex-col gap-2 rounded-md border p-3'>
-          <div className='flex items-center justify-between gap-2 text-xs'>
-            <span className='text-muted-foreground'>{t('Required')}</span>
-            <span>{formatQuota(balanceCost)}</span>
-          </div>
-          <div className='flex items-center justify-between gap-2 text-xs'>
-            <span className='text-muted-foreground'>{t('Available')}</span>
-            <span>{formatQuota(userQuota)}</span>
-          </div>
-          {balanceCurrencyUnavailable && (
-            <Alert variant='destructive'>
-              <AlertDescription>
-                {t('Balance payment is available only for CNY plans')}
-              </AlertDescription>
-            </Alert>
-          )}
-          {!balanceCurrencyUnavailable && !allowBalancePay && (
-            <Alert variant='destructive'>
-              <AlertDescription>
-                {t('This plan does not allow balance redemption')}
-              </AlertDescription>
-            </Alert>
-          )}
-          {!balanceCurrencyUnavailable &&
-            allowBalancePay &&
-            insufficientBalance && (
-              <Alert variant='destructive'>
-                <AlertDescription className='flex flex-wrap items-center justify-between gap-2'>
-                  <span>{t('Insufficient balance')}</span>
-                  <Button size='sm' variant='outline' onClick={handleAddFunds}>
-                    {t('Add Funds')}
+          {routeGroups.length > 0 && (
+            <Alert className='px-4 py-3'>
+              <AlertDescription className='flex flex-col gap-2.5 text-xs leading-relaxed'>
+                <p>
+                  {t(
+                    'Use an API key set to one of these plan coverage groups, or use Auto with one of them included. The qualification group only controls your account group and multiplier; it does not route requests by itself.'
+                  )}
+                </p>
+                <div>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => {
+                      props.onOpenChange(false)
+                      void navigate({ to: '/keys' })
+                    }}
+                  >
+                    {t('Create an Auto group API Key')}
                   </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              'Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.'
+            )}
+          </p>
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              'Renewing the same plan extends the current expiry. Switching to a different plan ends the current subscription when the new plan takes effect; any remaining quota is not refunded.'
+            )}
+          </p>
+
+          {props.requiresReplacement && (
+            <Alert variant='destructive'>
+              <AlertDescription className='space-y-2 text-xs leading-relaxed'>
+                <div>
+                  {t(
+                    'Switching plans will end your current subscription and the remaining quota will not be refunded.'
+                  )}
+                </div>
+                <label className='flex w-full items-start gap-2'>
+                  <Checkbox
+                    className='mt-0.5'
+                    checked={replaceConfirmed}
+                    onCheckedChange={(checked) =>
+                      setReplaceConfirmed(checked === true)
+                    }
+                  />
+                  <span>
+                    {t(
+                      'I understand switching plans ends my current subscription and the remaining quota is not refunded.'
+                    )}
+                  </span>
+                </label>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {limitReached && (
+            <Alert variant='destructive'>
+              <AlertDescription>
+                {t('Purchase limit reached')} ({props.purchaseCount}/
+                {props.purchaseLimit})
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <div className='flex flex-col gap-2 rounded-md border p-3'>
+            <div className='flex items-center justify-between gap-2 text-xs'>
+              <span className='text-muted-foreground'>{t('Required')}</span>
+              <span>{formatQuota(balanceCost)}</span>
+            </div>
+            <div className='flex items-center justify-between gap-2 text-xs'>
+              <span className='text-muted-foreground'>{t('Available')}</span>
+              <span>{formatQuota(userQuota)}</span>
+            </div>
+            {balanceCurrencyUnavailable && (
+              <Alert variant='destructive'>
+                <AlertDescription>
+                  {t('Balance payment is available only for CNY plans')}
                 </AlertDescription>
               </Alert>
             )}
-          <Button
-            variant='outline'
-            onClick={handlePayBalance}
-            disabled={
-              paying || limitReached || !allowBalancePay || insufficientBalance
-            }
-          >
-            {t('Pay with Balance')}
-          </Button>
-        </div>
-
-        {hasAnyPayment && (
-          <div className='space-y-3'>
-            <p className='text-muted-foreground text-xs'>
-              {t('Select payment method')}
-            </p>
-            {(hasStripe || hasCreem || hasWaffoPancake) && (
-              <div className='grid grid-cols-2 gap-2 sm:flex'>
-                {hasStripe && (
-                  <Button
-                    variant='outline'
-                    className='flex-1'
-                    onClick={handlePayStripe}
-                    disabled={paying || limitReached}
-                  >
-                    Stripe
-                  </Button>
-                )}
-                {hasCreem && (
-                  <Button
-                    variant='outline'
-                    className='flex-1'
-                    onClick={handlePayCreem}
-                    disabled={paying || limitReached}
-                  >
-                    Creem
-                  </Button>
-                )}
-                {hasWaffoPancake && (
-                  <Button
-                    variant='outline'
-                    className='flex-1'
-                    onClick={handlePayWaffoPancake}
-                    disabled={paying || limitReached}
-                  >
-                    Waffo Pancake
-                  </Button>
-                )}
-              </div>
+            {!balanceCurrencyUnavailable && !allowBalancePay && (
+              <Alert variant='destructive'>
+                <AlertDescription>
+                  {t('This plan does not allow balance redemption')}
+                </AlertDescription>
+              </Alert>
             )}
-            {hasEpay && (
-              <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-2'>
-                <Combobox
-                  options={(props.epayMethods || []).map((m) => ({
-                    value: m.type,
-                    label: m.name || m.type,
-                  }))}
-                  value={selectedEpayMethod}
-                  onValueChange={(v) => v !== null && setSelectedEpayMethod(v)}
-                  disabled={limitReached}
-                  className='flex-1'
-                />
-                <Button
-                  onClick={handlePayEpay}
-                  disabled={paying || !selectedEpayMethod || limitReached}
-                >
-                  {t('Pay')}
-                </Button>
-              </div>
+            {!balanceCurrencyUnavailable &&
+              allowBalancePay &&
+              insufficientBalance && (
+                <Alert variant='destructive'>
+                  <AlertDescription className='flex flex-wrap items-center justify-between gap-2'>
+                    <span>{t('Insufficient balance')}</span>
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={handleAddFunds}
+                    >
+                      {t('Add Funds')}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
+            <Button
+              variant='outline'
+              onClick={handlePayBalance}
+              disabled={
+                paying ||
+                limitReached ||
+                replacementBlocked ||
+                !allowBalancePay ||
+                insufficientBalance
+              }
+            >
+              {t('Pay with Balance')}
+            </Button>
+          </div>
+
+          {hasAnyPayment && (
+            <div className='space-y-3'>
+              <p className='text-muted-foreground text-xs'>
+                {t('Select payment method')}
+              </p>
+              {(hasStripe || hasCreem || hasWaffoPancake) && (
+                <div className='grid grid-cols-2 gap-2 sm:flex'>
+                  {hasStripe && (
+                    <Button
+                      variant='outline'
+                      className='flex-1'
+                      onClick={handlePayStripe}
+                      disabled={paying || limitReached || replacementBlocked}
+                    >
+                      Stripe
+                    </Button>
+                  )}
+                  {hasCreem && (
+                    <Button
+                      variant='outline'
+                      className='flex-1'
+                      onClick={handlePayCreem}
+                      disabled={paying || limitReached || replacementBlocked}
+                    >
+                      Creem
+                    </Button>
+                  )}
+                  {hasWaffoPancake && (
+                    <Button
+                      variant='outline'
+                      className='flex-1'
+                      onClick={handlePayWaffoPancake}
+                      disabled={paying || limitReached || replacementBlocked}
+                    >
+                      Waffo Pancake
+                    </Button>
+                  )}
+                </div>
+              )}
+              {hasEpay && (
+                <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-2'>
+                  <Combobox
+                    options={(props.epayMethods || []).map((m) => ({
+                      value: m.type,
+                      label: m.name || m.type,
+                    }))}
+                    value={selectedEpayMethod}
+                    onValueChange={(v) =>
+                      v !== null && setSelectedEpayMethod(v)
+                    }
+                    disabled={limitReached || replacementBlocked}
+                    className='flex-1'
+                  />
+                  <Button
+                    onClick={handlePayEpay}
+                    disabled={
+                      paying ||
+                      !selectedEpayMethod ||
+                      limitReached ||
+                      replacementBlocked
+                    }
+                  >
+                    {t('Pay')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Dialog>
+
+      <ConfirmDialog
+        open={balanceConfirmOpen}
+        onOpenChange={setBalanceConfirmOpen}
+        title={t('Confirm Payment')}
+        desc={
+          <div className='space-y-2'>
+            <div className='flex justify-between gap-4'>
+              <span>{t('Plan Name')}</span>
+              <span className='font-medium'>{plan.title}</span>
+            </div>
+            <div className='flex justify-between gap-4'>
+              <span>{t('Amount Due')}</span>
+              <span className='font-medium'>{price}</span>
+            </div>
+            <div className='flex justify-between gap-4'>
+              <span>{t('Available')}</span>
+              <span className='font-medium'>{formatQuota(userQuota)}</span>
+            </div>
+            {props.requiresReplacement && (
+              <p className='text-destructive'>
+                {t(
+                  'Switching plans will end your current subscription and the remaining quota will not be refunded.'
+                )}
+              </p>
             )}
           </div>
-        )}
-      </div>
-    </Dialog>
+        }
+        confirmText={t('Pay with Balance')}
+        isLoading={paying}
+        handleConfirm={() => {
+          setBalanceConfirmOpen(false)
+          void performBalancePayment()
+        }}
+      />
+    </>
   )
 }

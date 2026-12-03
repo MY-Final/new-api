@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
 import type { ComponentProps } from 'react'
@@ -180,6 +180,11 @@ describe('SubscriptionPurchaseDialog', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'Pay with Balance' }))
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Pay with Balance',
+      })
+    )
 
     await waitFor(() => {
       expect(mocks.toast.success).toHaveBeenCalledWith(
@@ -197,12 +202,58 @@ describe('SubscriptionPurchaseDialog', () => {
     renderDialog({ userQuota: 100_000_000 })
 
     await user.click(screen.getByRole('button', { name: 'Pay with Balance' }))
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Pay with Balance',
+      })
+    )
 
     await waitFor(() => {
       expect(mocks.toast.error).toHaveBeenCalledWith(
-        'You already have an active subscription for another plan. Wait until it expires or ask an administrator to cancel it before purchasing this plan.'
+        'You already have an active subscription with remaining quota for another plan. Use it up, wait until it expires, or ask an administrator to cancel it before purchasing this plan.'
       )
     })
+  })
+
+  test('requires confirmation before replacing a plan with remaining quota', async () => {
+    const user = userEvent.setup()
+    mocks.paySubscriptionBalance.mockResolvedValue({
+      success: true,
+      data: { renewed: false },
+    })
+    renderDialog({
+      userQuota: 100_000_000,
+      requiresReplacement: true,
+    })
+
+    const payButton = screen.getByRole('button', { name: 'Pay with Balance' })
+    expect(payButton).toBeDisabled()
+    expect(
+      screen.getByText(
+        'Switching plans will end your current subscription and the remaining quota will not be refunded.'
+      )
+    ).toBeVisible()
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'I understand switching plans ends my current subscription and the remaining quota is not refunded.',
+      })
+    )
+    expect(payButton).toBeEnabled()
+    await user.click(payButton)
+
+    const confirmDialog = await screen.findByRole('alertdialog')
+    expect(confirmDialog).toBeInTheDocument()
+    await user.click(
+      within(confirmDialog).getByRole('button', { name: 'Pay with Balance' })
+    )
+
+    await waitFor(() =>
+      expect(mocks.paySubscriptionBalance).toHaveBeenCalledWith({
+        plan_id: 1,
+        replace_existing: true,
+      })
+    )
   })
 
   test('offers Add Funds for an insufficient balance, closes, and navigates to the wallet', async () => {

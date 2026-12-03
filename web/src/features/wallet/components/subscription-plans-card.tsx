@@ -1016,6 +1016,12 @@ export function SubscriptionPlansCard({
             ? planPurchaseCountMap.get(selectedPlan.plan.id)
             : undefined
         }
+        requiresReplacement={activeSubscriptions.some(
+          (sub) =>
+            sub?.subscription?.plan_id &&
+            selectedPlan?.plan?.id &&
+            sub.subscription.plan_id !== selectedPlan.plan.id
+        )}
       />
       <SubscriptionUsageDialog
         open={usageDialogOpen}
