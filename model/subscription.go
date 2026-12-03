@@ -2041,8 +2041,9 @@ func postConsumeUserSubscriptionDeltaTx(tx *gorm.DB, userSubscriptionId int, del
 		return err
 	}
 	newUsed := max(sub.AmountUsed+delta, 0)
-	// Settlement must retain the true cost even when an upstream exceeds its
-	// reservation. Budget enforcement belongs before the upstream is called.
+	if delta > 0 && sub.AmountTotal > 0 && delta > sub.AmountTotal-sub.AmountUsed {
+		return errors.New("subscription used exceeds total")
+	}
 	sub.AmountUsed = newUsed
 	return tx.Save(&sub).Error
 }
@@ -2092,25 +2093,29 @@ func adjustSubscriptionUsage(requestId string, delta int64, enforceBudget bool) 
 		if newUsage < 0 {
 			return errors.New("subscription usage cannot be negative")
 		}
-		if enforceBudget && delta > 0 {
+		if delta > 0 {
 			var subscription UserSubscription
 			if err := lockForUpdate(tx).Where("id = ?", record.UserSubscriptionId).First(&subscription).Error; err != nil {
 				return err
 			}
-			now := getDBTimestampTx(tx)
-			if subscription.Status != "active" || subscription.EndTime <= now {
-				return errors.New("no active subscription")
-			}
-			windows, err := LoadUserSubscriptionQuotaWindowsTx(tx, subscription.Id)
-			if err != nil {
-				return err
-			}
-			if len(windows) > 0 {
-				if err := checkSubscriptionQuotaWindowsTx(tx, subscription.Id, windows, delta, now); err != nil {
+			if enforceBudget {
+				now := getDBTimestampTx(tx)
+				if subscription.Status != "active" || subscription.EndTime <= now {
+					return errors.New("no active subscription")
+				}
+				windows, err := LoadUserSubscriptionQuotaWindowsTx(tx, subscription.Id)
+				if err != nil {
 					return err
 				}
+				if len(windows) > 0 {
+					if err := checkSubscriptionQuotaWindowsTx(tx, subscription.Id, windows, delta, now); err != nil {
+						return err
+					}
+				} else if subscription.AmountTotal > 0 && delta > subscription.AmountTotal-subscription.AmountUsed {
+					return fmt.Errorf("subscription quota insufficient, need=%d", delta)
+				}
 			} else if subscription.AmountTotal > 0 && delta > subscription.AmountTotal-subscription.AmountUsed {
-				return fmt.Errorf("subscription quota insufficient, need=%d", delta)
+				return errors.New("subscription used exceeds total")
 			}
 		}
 		if err := postConsumeUserSubscriptionDeltaTx(tx, record.UserSubscriptionId, delta); err != nil {
@@ -2130,4 +2135,100 @@ func FinalizeSubscriptionUsage(requestId string) error {
 	return DB.Model(&SubscriptionPreConsumeRecord{}).
 		Where("request_id = ? AND finalized_at = 0", requestId).
 		Update("finalized_at", common.GetTimestamp()).Error
+}
+
+// settleUserSubscriptionDeltaTx applies a completed-request delta and returns
+// the amount that actually changed AmountUsed. Positive deltas are capped at
+// the plan total; refunds are floored at zero.
+func settleUserSubscriptionDeltaTx(tx *gorm.DB, userSubscriptionId int, delta int64) (int64, error) {
+	var sub UserSubscription
+	if err := lockForUpdate(tx).
+		Where("id = ?", userSubscriptionId).
+		First(&sub).Error; err != nil {
+		return 0, err
+	}
+	charge := delta
+	if charge > 0 {
+		limit := int64(math.MaxInt64)
+		if sub.AmountTotal > 0 {
+			limit = sub.AmountTotal
+		}
+		charge = min(charge, max(limit-max(sub.AmountUsed, 0), 0))
+	}
+	newUsed := max(sub.AmountUsed+charge, 0)
+	applied := newUsed - sub.AmountUsed
+	sub.AmountUsed = newUsed
+	return applied, tx.Save(&sub).Error
+}
+
+// SettleUserSubscriptionDelta applies a post-request settlement delta and
+// returns the amount actually applied to AmountUsed. Unlike
+// PostConsumeUserSubscriptionDelta, which refuses overruns during reservation,
+// a positive delta that exceeds the remaining allowance fills the subscription
+// to AmountTotal and logs the uncovered part so subsequent requests do not keep
+// passing small pre-consumes on an unexhausted plan.
+func SettleUserSubscriptionDelta(userSubscriptionId int, delta int64) (applied int64, err error) {
+	if userSubscriptionId <= 0 {
+		return 0, errors.New("invalid userSubscriptionId")
+	}
+	if delta == 0 {
+		return 0, nil
+	}
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		var settleErr error
+		applied, settleErr = settleUserSubscriptionDeltaTx(tx, userSubscriptionId, delta)
+		return settleErr
+	})
+	if err != nil {
+		return 0, err
+	}
+	if delta > 0 && applied < delta {
+		common.SysLog(common.LogText("subscription %d exhausted at settlement, %d quota of the final delta uncovered", userSubscriptionId, delta-applied))
+	}
+	return applied, nil
+}
+
+// SettleSubscriptionUsage settles one request's rolling-window usage together
+// with its subscription total. Completed work is capped at the plan total, and
+// the returned delta is the amount actually applied to both records.
+func SettleSubscriptionUsage(requestId string, delta int64) (applied int64, err error) {
+	if strings.TrimSpace(requestId) == "" {
+		return 0, errors.New("requestId is empty")
+	}
+	if delta == 0 {
+		return 0, nil
+	}
+	var subscriptionId int
+	var refunded bool
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		var record SubscriptionPreConsumeRecord
+		if err := lockForUpdate(tx).
+			Where("request_id = ?", requestId).
+			First(&record).Error; err != nil {
+			return err
+		}
+		if record.Status == SubscriptionUsageStatusRefunded {
+			refunded = true
+			return nil
+		}
+		subscriptionId = record.UserSubscriptionId
+		var settleErr error
+		applied, settleErr = settleUserSubscriptionDeltaTx(tx, subscriptionId, delta)
+		if settleErr != nil {
+			return settleErr
+		}
+		newUsage := record.UsageQuota + applied
+		if newUsage < 0 {
+			return errors.New("subscription usage cannot be negative")
+		}
+		record.UsageQuota = newUsage
+		return tx.Save(&record).Error
+	})
+	if err != nil {
+		return 0, err
+	}
+	if !refunded && delta > 0 && applied < delta {
+		common.SysLog(common.LogText("subscription %d exhausted at settlement, %d quota of the final delta uncovered", subscriptionId, delta-applied))
+	}
+	return applied, nil
 }

@@ -141,7 +141,7 @@ it('loads personal groups and filters choices without submitting until Search', 
       page: 1,
     })
   )
-  expect(api.get).toHaveBeenCalledWith('/api/user/self/groups')
+  expect(api.get).toHaveBeenCalledWith('/api/user/self/groups', {})
   expect(api.get).not.toHaveBeenCalledWith('/api/group/')
 })
 
@@ -151,7 +151,7 @@ it('loads all groups in the administrator view', async () => {
   await userEvent.click(screen.getByRole('combobox', { name: 'Group' }))
   expect(await screen.findByRole('option', { name: 'premium' })).toBeVisible()
   expect(api.get).toHaveBeenCalledWith('/api/group/')
-  expect(api.get).not.toHaveBeenCalledWith('/api/user/self/groups')
+  expect(api.get).not.toHaveBeenCalledWith('/api/user/self/groups', {})
 })
 
 it('confirms a keyboard choice before Enter submits the selected group', async () => {

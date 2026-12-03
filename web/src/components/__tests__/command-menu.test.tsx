@@ -124,12 +124,15 @@ test('admins find admin pages in search but not super admin pages', async () => 
   }
 })
 
-test('super admins find Request processing right after Plugins', async () => {
+test('super admins find Request processing in the relay section', async () => {
   const entries = await searchEntriesFor(ROLE.SUPER_ADMIN)
 
   expect(entries).toEqual(expect.arrayContaining(superAdminEntries))
-  expect(entries.indexOf('Request processing')).toBe(
-    entries.indexOf('Plugins') + 1
+  expect(entries.indexOf('Request processing')).toBeGreaterThan(
+    entries.indexOf('Public Relay')
+  )
+  expect(entries.indexOf('Request processing')).toBeLessThan(
+    entries.indexOf('Users')
   )
 })
 

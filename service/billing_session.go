@@ -81,9 +81,9 @@ func (s *BillingSession) Settle(actualQuota int) error {
 				s.relayInfo.UserId, s.relayInfo.TokenId, delta, tokenErr.Error()))
 		}
 	}
-	// 3) 更新 relayInfo 上的订阅 PostDelta（用于日志）
-	if s.funding.Source() == BillingSourceSubscription {
-		s.relayInfo.SubscriptionPostDelta += int64(delta)
+	// 3) 更新 relayInfo 上的订阅 PostDelta（用于日志），按实际生效的差额计
+	if sub, ok := s.funding.(*SubscriptionFunding); ok {
+		s.relayInfo.SubscriptionPostDelta += sub.settledDelta
 	}
 	s.settled = true
 	return tokenErr
@@ -607,7 +607,7 @@ func (s *BillingSession) recordRequestBilling(c *gin.Context, quota int) error {
 	}
 	record := &model.RequestBilling{
 		Id: id, RequestId: requestId, UserId: s.relayInfo.UserId, Username: c.GetString("username"),
-		ModelName: s.relayInfo.OriginModelName, TokenId: s.relayInfo.TokenId, TokenName: c.GetString("token_name"), ChannelId: s.relayInfo.ChannelId,
+		ModelName: s.relayInfo.OriginModelName, TokenId: s.relayInfo.TokenId, TokenName: c.GetString("token_name"), ChannelId: s.relayInfo.GetChannelID(),
 		Group: s.relayInfo.UsingGroup, CostRatio: costRatio, FundingSource: s.funding.Source(), Quota: quota,
 		SubscriptionId: s.relayInfo.SubscriptionId, TaskId: c.GetString(model.RequestBillingTaskContextKey),
 	}

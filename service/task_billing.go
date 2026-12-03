@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -19,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // LogTaskConsumption 记录任务消费日志和统计信息（仅记录，不涉及实际扣费）。
@@ -132,7 +134,13 @@ func taskAdjustFunding(task *model.Task, delta int) error {
 		if task.PrivateData.Execution != nil && task.PrivateData.Execution.RequestID != "" {
 			requestID = task.PrivateData.Execution.RequestID
 		}
-		return model.AdjustSubscriptionUsage(requestID, int64(delta))
+		_, err := model.SettleSubscriptionUsage(requestID, int64(delta))
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Older or externally created tasks may not have a rolling usage
+			// record; settle their subscription directly.
+			_, err = model.SettleUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
+		}
+		return err
 	}
 	if delta > 0 {
 		return model.DecreaseUserQuota(task.UserId, delta, false)

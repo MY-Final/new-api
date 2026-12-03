@@ -40,7 +40,7 @@ var newAPIReservedKeys = []string{
 	"canvas-history", "channels", "chat", "chat2link", "console", "dashboard", "embed", "entertainment",
 	"error-requests", "errors", "finance", "forbidden", "forgot-password", "intelligence-test",
 	"invite-codes", "keys", "ledger", "login", "mj", "models", "monitoring", "oauth", "otp", "pg",
-	"playground", "pricing", "privacy-policy", "profile", "rankings", "redemption-codes", "register",
+	"playground", "pricing", "privacy-policy", "profile", "public-relay", "rankings", "redemption-codes", "register",
 	"request-processing", "reset", "security", "setup", "sign-in", "sign-up", "subscription-dashboard",
 	"subscription-plans", "subscriptions", "suno", "system-info", "system-settings", "task-plugins",
 	"ticket-management", "tickets", "usage", "usage-logs", "user", "user-agreement", "users", "v1",

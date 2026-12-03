@@ -202,7 +202,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			info.MarkFirstOutputWritten()
 			firstOutputWritten = true
 		}
-	})
+	}, helper.WithFirstResponsePredicate(hasOpenAIStreamOutput))
 
 	info.StreamStatus.RequireTerminal()
 	if info.RelayMode == relayconstant.RelayModeChatCompletions && !hasOutput {
@@ -564,7 +564,7 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 			if ok && strings.TrimSpace(data) == "[DONE]" {
 				result.Done()
 			}
-		}, helper.StreamScannerOptions{Buffered: true, RawLines: true})
+		}, helper.WithBuffered(), helper.WithRawLines())
 		if requestErr := c.Request.Context().Err(); requestErr != nil {
 			return nil, types.NewErrorWithStatusCode(requestErr, types.ErrorCodeDoRequestFailed, http.StatusRequestTimeout, types.ErrOptionWithSkipRetry())
 		}

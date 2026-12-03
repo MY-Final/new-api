@@ -127,21 +127,49 @@ func (w *streamResponseWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
-type StreamScannerOptions struct {
-	// Buffered readers must not commit SSE headers, pings, or write deadlines.
-	Buffered bool
-	// RawLines also delivers JSON bodies mislabeled as event streams.
-	RawLines bool
+// StreamScannerOption customizes StreamScannerHandler behavior.
+type StreamScannerOption func(*streamScannerConfig)
+
+type streamScannerConfig struct {
+	buffered        bool
+	rawLines        bool
+	isFirstResponse func(data string) bool
 }
 
-func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo, dataHandler func(data string, sr *StreamResult), options ...StreamScannerOptions) {
+// WithBuffered prevents the scanner from committing SSE headers, pings or
+// write deadlines while it buffers an upstream response.
+func WithBuffered() StreamScannerOption {
+	return func(cfg *streamScannerConfig) {
+		cfg.buffered = true
+	}
+}
+
+// WithRawLines also delivers JSON bodies mislabeled as event streams.
+func WithRawLines() StreamScannerOption {
+	return func(cfg *streamScannerConfig) {
+		cfg.rawLines = true
+	}
+}
+
+// WithFirstResponsePredicate delays info.SetFirstResponseTime until a
+// non-[DONE] SSE data frame satisfies pred. A nil predicate preserves the
+// default behavior of recording the first non-[DONE] data frame.
+func WithFirstResponsePredicate(pred func(data string) bool) StreamScannerOption {
+	return func(cfg *streamScannerConfig) {
+		cfg.isFirstResponse = pred
+	}
+}
+
+func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo, dataHandler func(data string, sr *StreamResult), opts ...StreamScannerOption) {
 
 	if resp == nil || dataHandler == nil {
 		return
 	}
-	var option StreamScannerOptions
-	if len(options) > 0 {
-		option = options[0]
+	var cfg streamScannerConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
 	}
 
 	// Finish the request keepalive before changing headers. The scanner owns
@@ -182,7 +210,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	}
 
 	generalSettings := operation_setting.GetGeneralSetting()
-	pingEnabled := generalSettings.PingIntervalEnabled && !info.DisablePing && !option.Buffered
+	pingEnabled := generalSettings.PingIntervalEnabled && !info.DisablePing && !cfg.buffered
 	pingInterval := time.Duration(generalSettings.PingIntervalSeconds) * time.Second
 	if pingInterval <= 0 {
 		pingInterval = DefaultPingInterval
@@ -221,7 +249,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 	defer cleanup()
 
 	scanner.Split(bufio.ScanLines)
-	if !option.Buffered {
+	if !cfg.buffered {
 		copyCodexSSEHeaders(c, resp)
 		SetEventStreamHeaders(c)
 	}
@@ -312,7 +340,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			func() {
 				writeMutex.Lock()
 				defer writeMutex.Unlock()
-				if !option.Buffered && (lifetime == nil || !lifetime.Disconnected()) {
+				if !cfg.buffered && (lifetime == nil || !lifetime.Disconnected()) {
 					ExtendWriteDeadline(c)
 				}
 				dataHandler(data.data, sr)
@@ -350,7 +378,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			ticker.Reset(streamingTimeout)
 			data := scanner.Text()
 			logger.LogDebug(c, "stream scanner data: %s", data)
-			if option.RawLines {
+			if cfg.rawLines {
 				message := streamData{data: data, receivedAt: time.Now()}
 				select {
 				case dataChan <- message:
@@ -372,7 +400,9 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			}
 			if data != "[DONE]" {
 				message := streamData{data: data, receivedAt: time.Now()}
-				info.SetFirstResponseTime()
+				if info.IsFirstResponsePending() && (cfg.isFirstResponse == nil || cfg.isFirstResponse(data)) {
+					info.SetFirstResponseTime()
+				}
 				info.ReceivedResponseCount++
 
 				select {
