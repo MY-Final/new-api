@@ -555,6 +555,129 @@ func TestSubscriptionRenewalAndDifferentPlanConflict(t *testing.T) {
 	require.ErrorIs(t, err, ErrActiveSubscriptionConflict)
 }
 
+func TestUpsertUserSubscriptionReplacesExhaustedPlan(t *testing.T) {
+	plan := &SubscriptionPlan{
+		Id:            11020,
+		Title:         "Exhausted",
+		DurationUnit:  SubscriptionDurationDay,
+		DurationValue: 30,
+		TotalAmount:   100,
+		UpgradeGroup:  "vip",
+		Enabled:       true,
+	}
+	user, first := seedQuotaWindowSubscription(t, plan)
+	require.NoError(t, DB.Model(&UserSubscription{}).Where("id = ?", first.Id).
+		Update("amount_used", plan.TotalAmount).Error)
+
+	var upgraded User
+	require.NoError(t, DB.Select(commonGroupCol).Where("id = ?", user.Id).First(&upgraded).Error)
+	require.Equal(t, "vip", upgraded.Group)
+
+	replacement := &SubscriptionPlan{
+		Id:            11021,
+		Title:         "Replacement",
+		DurationUnit:  SubscriptionDurationDay,
+		DurationValue: 7,
+		TotalAmount:   200,
+		Enabled:       true,
+	}
+	require.NoError(t, DB.Create(replacement).Error)
+	require.NoError(t, ReplaceSubscriptionPlanRouteGroupsTx(DB, replacement.Id, []string{"default"}))
+	InvalidateSubscriptionPlanCache(replacement.Id)
+
+	mutation, err := UpsertUserSubscriptionFromPlanTx(DB, user.Id, replacement, "test")
+	require.NoError(t, err)
+	require.False(t, mutation.Renewed)
+	require.NotEqual(t, first.Id, mutation.Subscription.Id)
+	assert.EqualValues(t, 200, mutation.Subscription.AmountTotal)
+
+	var old UserSubscription
+	require.NoError(t, DB.First(&old, first.Id).Error)
+	assert.Equal(t, "expired", old.Status)
+	assert.LessOrEqual(t, old.EndTime, GetDBTimestamp())
+
+	var downgraded User
+	require.NoError(t, DB.Select(commonGroupCol).Where("id = ?", user.Id).First(&downgraded).Error)
+	assert.Equal(t, "default", downgraded.Group)
+}
+
+func TestUpsertUserSubscriptionReplacesPartiallyUsedPlan(t *testing.T) {
+	plan := &SubscriptionPlan{
+		Id:            11024,
+		Title:         "Partially used",
+		DurationUnit:  SubscriptionDurationDay,
+		DurationValue: 30,
+		TotalAmount:   100,
+		UpgradeGroup:  "vip",
+		Enabled:       true,
+	}
+	user, first := seedQuotaWindowSubscription(t, plan)
+	require.NoError(t, DB.Model(&UserSubscription{}).Where("id = ?", first.Id).
+		Update("amount_used", 40).Error)
+
+	replacement := &SubscriptionPlan{
+		Id:            11025,
+		Title:         "Partial replacement",
+		DurationUnit:  SubscriptionDurationDay,
+		DurationValue: 7,
+		TotalAmount:   200,
+		Enabled:       true,
+	}
+	require.NoError(t, DB.Create(replacement).Error)
+	require.NoError(t, ReplaceSubscriptionPlanRouteGroupsTx(DB, replacement.Id, []string{"default"}))
+	InvalidateSubscriptionPlanCache(replacement.Id)
+
+	_, err := UpsertUserSubscriptionFromPlanTx(DB, user.Id, replacement, "test")
+	require.ErrorIs(t, err, ErrActiveSubscriptionConflict)
+
+	mutation, err := upsertUserSubscriptionFromPlanTx(DB, user.Id, replacement, "test", true)
+	require.NoError(t, err)
+	require.False(t, mutation.Renewed)
+	require.NotEqual(t, first.Id, mutation.Subscription.Id)
+	assert.EqualValues(t, 200, mutation.Subscription.AmountTotal)
+
+	var old UserSubscription
+	require.NoError(t, DB.First(&old, first.Id).Error)
+	assert.Equal(t, "expired", old.Status)
+
+	var downgraded User
+	require.NoError(t, DB.Select(commonGroupCol).Where("id = ?", user.Id).First(&downgraded).Error)
+	assert.Equal(t, "default", downgraded.Group)
+}
+
+func TestUpsertUserSubscriptionReplacesExhaustedQuotaWindowPlan(t *testing.T) {
+	plan := &SubscriptionPlan{
+		Id:            11022,
+		Title:         "Window",
+		DurationUnit:  SubscriptionDurationDay,
+		DurationValue: 30,
+		Enabled:       true,
+		QuotaWindows: []SubscriptionQuotaWindow{
+			{WindowSeconds: 3600, QuotaLimit: 100},
+		},
+	}
+	user, first := seedQuotaWindowSubscription(t, plan)
+	_, err := PreConsumeUserSubscription("window-exhaust-1", user.Id, "deepseek-chat", 0, "default", 100)
+	require.NoError(t, err)
+
+	replacement := &SubscriptionPlan{
+		Id:            11023,
+		Title:         "Window Replacement",
+		DurationUnit:  SubscriptionDurationDay,
+		DurationValue: 7,
+		TotalAmount:   200,
+		Enabled:       true,
+	}
+	require.NoError(t, DB.Create(replacement).Error)
+	require.NoError(t, ReplaceSubscriptionPlanRouteGroupsTx(DB, replacement.Id, []string{"default"}))
+	InvalidateSubscriptionPlanCache(replacement.Id)
+
+	mutation, err := UpsertUserSubscriptionFromPlanTx(DB, user.Id, replacement, "test")
+	require.NoError(t, err)
+	require.False(t, mutation.Renewed)
+	require.NotEqual(t, first.Id, mutation.Subscription.Id)
+}
+
 func TestSubscriptionRenewalResetsRollingWindowUsage(t *testing.T) {
 	plan := &SubscriptionPlan{
 		Id:            11107,
@@ -652,7 +775,7 @@ func TestConcurrentDifferentPlanPurchaseHasOneWinner(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			_, errs[index] = PurchaseSubscriptionWithBalance(user.Id, plans[index].Id)
+			_, errs[index] = PurchaseSubscriptionWithBalance(user.Id, plans[index].Id, false)
 		}()
 	}
 	wait.Wait()
@@ -721,7 +844,7 @@ func TestBalancePurchaseRejectsNonCNYPlan(t *testing.T) {
 	}
 	require.NoError(t, DB.Create(&plan).Error)
 
-	_, err := PurchaseSubscriptionWithBalance(user.Id, plan.Id)
+	_, err := PurchaseSubscriptionWithBalance(user.Id, plan.Id, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "only for CNY")
 

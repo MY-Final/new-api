@@ -26,7 +26,8 @@ type BillingPreferenceRequest struct {
 }
 
 type SubscriptionBalancePayRequest struct {
-	PlanId int `json:"plan_id"`
+	PlanId          int  `json:"plan_id"`
+	ReplaceExisting bool `json:"replace_existing"`
 }
 
 // ---- User APIs ----
@@ -161,7 +162,7 @@ func SubscriptionRequestBalancePay(c *gin.Context) {
 		return
 	}
 
-	mutation, err := model.PurchaseSubscriptionWithBalance(userId, req.PlanId)
+	mutation, err := model.PurchaseSubscriptionWithBalance(userId, req.PlanId, req.ReplaceExisting)
 	if err != nil {
 		if errors.Is(err, model.ErrActiveSubscriptionConflict) {
 			common.ApiErrorStatus(c, http.StatusConflict, err)

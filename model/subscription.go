@@ -639,9 +639,45 @@ type UserSubscriptionMutation struct {
 	GroupChanged bool
 }
 
-var ErrActiveSubscriptionConflict = errors.New("An active subscription already exists for another plan")
+var ErrActiveSubscriptionConflict = errors.New("An active subscription with remaining quota already exists for another plan")
+
+// userSubscriptionExhaustedTx reports whether a subscription has no spendable
+// quota left. A finite lifetime total is authoritative; otherwise every
+// rolling window must be full.
+func userSubscriptionExhaustedTx(tx *gorm.DB, sub *UserSubscription, now int64) (bool, error) {
+	if sub == nil {
+		return false, errors.New("invalid subscription")
+	}
+	if sub.AmountTotal > 0 {
+		return sub.AmountUsed >= sub.AmountTotal, nil
+	}
+	windows, err := LoadUserSubscriptionQuotaWindowsTx(tx, sub.Id)
+	if err != nil {
+		return false, err
+	}
+	if len(windows) == 0 {
+		return false, nil
+	}
+	for _, window := range windows {
+		used, _, err := subscriptionUsageSinceTx(tx, sub.Id, now-window.WindowSeconds)
+		if err != nil {
+			return false, err
+		}
+		if used < window.QuotaLimit {
+			return false, nil
+		}
+	}
+	return true, nil
+}
 
 func UpsertUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *SubscriptionPlan, source string) (*UserSubscriptionMutation, error) {
+	return upsertUserSubscriptionFromPlanTx(tx, userId, plan, source, false)
+}
+
+// upsertUserSubscriptionFromPlanTx creates, renews, or replaces a user's
+// subscription. replaceExisting lets a caller switch away from an active plan
+// that still has quota; the old subscription's remaining quota is forfeited.
+func upsertUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *SubscriptionPlan, source string, replaceExisting bool) (*UserSubscriptionMutation, error) {
 	if tx == nil {
 		return nil, errors.New("tx is nil")
 	}
@@ -682,42 +718,66 @@ func UpsertUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 	if len(active) == 1 {
 		current := &active[0]
 		if current.PlanId != plan.Id {
-			return nil, ErrActiveSubscriptionConflict
+			exhausted, err := userSubscriptionExhaustedTx(tx, current, nowUnix)
+			if err != nil {
+				return nil, err
+			}
+			if !exhausted && !replaceExisting {
+				return nil, ErrActiveSubscriptionConflict
+			}
+			// The current plan is used up, so the purchase replaces it. End the
+			// old subscription and restore its group before the new plan sets
+			// its own upgrade group and previous-group snapshot.
+			if err := tx.Model(current).Updates(map[string]any{
+				"status":     "expired",
+				"end_time":   nowUnix,
+				"updated_at": nowUnix,
+			}).Error; err != nil {
+				return nil, err
+			}
+			downgradedGroup, err := downgradeUserGroupForSubscriptionTx(tx, current, nowUnix)
+			if err != nil {
+				return nil, err
+			}
+			if expiredGroup == "" {
+				expiredGroup = downgradedGroup
+			}
+		} else {
+			base := now
+			if current.EndTime > base.Unix() {
+				base = time.Unix(current.EndTime, 0)
+			}
+			endUnix, err := calcPlanEndTime(base, plan)
+			if err != nil {
+				return nil, err
+			}
+			current.EndTime = endUnix
+			// Renewing starts a fresh quota period. Marking the previous period's
+			// pre-consume rows as refunded clears the rolling windows exactly, while
+			// resetting AmountUsed clears the legacy single-pool quota.
+			if err := LoadSubscriptionPlanQuotaWindowsTx(tx, plan); err != nil {
+				return nil, err
+			}
+			if err := resetUserSubscriptionTx(tx, current, plan, nowUnix, true); err != nil {
+				return nil, err
+			}
+			routeGroups, err := LoadUserSubscriptionRouteGroupsTx(tx, current.Id)
+			if err != nil {
+				return nil, err
+			}
+			routeGroupRatios, err := LoadUserSubscriptionRouteGroupRatiosTx(tx, current.Id)
+			if err != nil {
+				return nil, err
+			}
+			routeGroupCostRatios, err := LoadUserSubscriptionRouteGroupCostRatiosTx(tx, current.Id)
+			if err != nil {
+				return nil, err
+			}
+			current.RouteGroups = routeGroups
+			current.RouteGroupRatios = routeGroupRatios
+			current.RouteGroupCostRatios = routeGroupCostRatios
+			return &UserSubscriptionMutation{Subscription: current, Renewed: true, GroupChanged: expiredGroup != ""}, nil
 		}
-		base := now
-		if current.EndTime > base.Unix() {
-			base = time.Unix(current.EndTime, 0)
-		}
-		endUnix, err := calcPlanEndTime(base, plan)
-		if err != nil {
-			return nil, err
-		}
-		current.EndTime = endUnix
-		// Renewing starts a fresh quota period. Marking the previous period's
-		// pre-consume rows as refunded clears the rolling windows exactly, while
-		// resetting AmountUsed clears the legacy single-pool quota.
-		if err := LoadSubscriptionPlanQuotaWindowsTx(tx, plan); err != nil {
-			return nil, err
-		}
-		if err := resetUserSubscriptionTx(tx, current, plan, nowUnix, true); err != nil {
-			return nil, err
-		}
-		routeGroups, err := LoadUserSubscriptionRouteGroupsTx(tx, current.Id)
-		if err != nil {
-			return nil, err
-		}
-		routeGroupRatios, err := LoadUserSubscriptionRouteGroupRatiosTx(tx, current.Id)
-		if err != nil {
-			return nil, err
-		}
-		routeGroupCostRatios, err := LoadUserSubscriptionRouteGroupCostRatiosTx(tx, current.Id)
-		if err != nil {
-			return nil, err
-		}
-		current.RouteGroups = routeGroups
-		current.RouteGroupRatios = routeGroupRatios
-		current.RouteGroupCostRatios = routeGroupCostRatios
-		return &UserSubscriptionMutation{Subscription: current, Renewed: true, GroupChanged: expiredGroup != ""}, nil
 	}
 
 	if err := LoadSubscriptionPlanRouteGroupsTx(tx, plan); err != nil {
@@ -881,7 +941,7 @@ func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedP
 		if err := lockForUpdate(tx).Select("id").Where("id = ?", order.UserId).First(&userRow).Error; err != nil {
 			return err
 		}
-		mutation, err := UpsertUserSubscriptionFromPlanTx(tx, order.UserId, plan, "order")
+		mutation, err := upsertUserSubscriptionFromPlanTx(tx, order.UserId, plan, "order", true)
 		if err != nil {
 			return err
 		}
@@ -1003,7 +1063,7 @@ func AdminBindSubscription(userId int, planId int, sourceNote string) (*common.M
 		if err := lockForUpdate(tx).Select("id").Where("id = ?", userId).First(&userRow).Error; err != nil {
 			return err
 		}
-		mutation, err := UpsertUserSubscriptionFromPlanTx(tx, userId, plan, "admin")
+		mutation, err := upsertUserSubscriptionFromPlanTx(tx, userId, plan, "admin", true)
 		if err == nil {
 			groupChanged = mutation.GroupChanged
 		}
@@ -1044,7 +1104,7 @@ func calcSubscriptionBalanceQuota(priceAmount float64) (int, error) {
 
 // PurchaseSubscriptionWithBalance creates or renews a subscription by
 // deducting the user's wallet quota.
-func PurchaseSubscriptionWithBalance(userId int, planId int) (*UserSubscriptionMutation, error) {
+func PurchaseSubscriptionWithBalance(userId int, planId int, replaceExisting bool) (*UserSubscriptionMutation, error) {
 	if userId <= 0 || planId <= 0 {
 		return nil, errors.New("invalid userId or planId")
 	}
@@ -1107,7 +1167,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) (*UserSubscriptionM
 			}
 		}
 
-		purchase, err := UpsertUserSubscriptionFromPlanTx(tx, userId, plan, PaymentMethodBalance)
+		purchase, err := upsertUserSubscriptionFromPlanTx(tx, userId, plan, PaymentMethodBalance, replaceExisting)
 		if err != nil {
 			return err
 		}
