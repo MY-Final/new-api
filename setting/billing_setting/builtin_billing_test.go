@@ -223,3 +223,36 @@ func TestDeepSeekBuiltinBilling(t *testing.T) {
 		assert.Equal(t, 375, result.ActualQuotaAfterGroup, model)
 	}
 }
+
+func TestStepFunBuiltinBilling(t *testing.T) {
+	settings := config.GlobalConfig.Get("billing_setting").(*billing_setting.BillingSetting)
+	saved := *settings
+	savedRatios, savedPrices := ratio_setting.ModelRatio2JSONString(), ratio_setting.ModelPrice2JSONString()
+	t.Cleanup(func() {
+		*settings = saved
+		require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(savedRatios))
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(savedPrices))
+	})
+	*settings = billing_setting.BillingSetting{BillingMode: map[string]string{}, BillingExpr: map[string]string{}}
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{}`))
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{}`))
+
+	// 1000 cache-miss + 1000 cache-hit input tokens and 1000 output tokens.
+	usage := &dto.Usage{PromptTokens: 2000, CompletionTokens: 1000, PromptTokensDetails: dto.InputTokenDetails{CachedTokens: 1000}}
+	for model, want := range map[string]int{
+		"step-5-preview": 1900, // 1000*$1 + 1000*$0.10 + 1000*$2.70 = $0.0038
+		"step-3.7-flash": 695,  // 1000*$0.20 + 1000*$0.04 + 1000*$1.15 = $0.00139
+	} {
+		t.Run(model, func(t *testing.T) {
+			assert.Equal(t, billing_setting.BillingModeTieredExpr, billing_setting.GetBillingMode(model))
+			expression, ok := billing_setting.GetBillingExpr(model)
+			require.True(t, ok)
+			result, err := billingexpr.ComputeTieredQuota(&billingexpr.BillingSnapshot{
+				ExprString: expression, ExprHash: billingexpr.ExprHashString(expression), GroupRatio: 1, QuotaPerUnit: 500000,
+			}, service.BuildTieredTokenParams(usage, false, billingexpr.UsedVars(expression)))
+			require.NoError(t, err)
+			assert.Equal(t, "standard", result.MatchedTier, model)
+			assert.Equal(t, want, result.ActualQuotaAfterGroup, model)
+		})
+	}
+}
