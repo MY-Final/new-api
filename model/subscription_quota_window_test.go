@@ -856,6 +856,101 @@ func TestBalancePurchaseRejectsNonCNYPlan(t *testing.T) {
 	assert.Equal(t, 1000, updated.Quota)
 }
 
+func TestBalanceSubscriptionPurchaseUsesOnlyPaidQuota(t *testing.T) {
+	originalType := operation_setting.GetGeneralSetting().QuotaDisplayType
+	originalQuotaPerUnit := common.QuotaPerUnit
+	t.Cleanup(func() {
+		operation_setting.GetGeneralSetting().QuotaDisplayType = originalType
+		common.QuotaPerUnit = originalQuotaPerUnit
+	})
+	operation_setting.GetGeneralSetting().QuotaDisplayType = operation_setting.QuotaDisplayTypeUSD
+	common.QuotaPerUnit = 500000
+
+	const requiredQuota = 500000
+	const planId = 11110
+	setup := func(t *testing.T, user User) int {
+		t.Helper()
+		truncateTables(t)
+		user.Username = "paid-only-plan-user"
+		user.Password = "unused-password-hash"
+		user.Role = common.RoleCommonUser
+		user.Status = common.UserStatusEnabled
+		user.Group = "default"
+		require.NoError(t, DB.Create(&user).Error)
+		plan := SubscriptionPlan{
+			Id:              planId,
+			Title:           "Paid balance only",
+			PriceAmount:     1,
+			Currency:        "CNY",
+			DurationUnit:    SubscriptionDurationDay,
+			DurationValue:   1,
+			Enabled:         true,
+			AllowBalancePay: common.GetPointer(true),
+		}
+		require.NoError(t, DB.Create(&plan).Error)
+		require.NoError(t, ReplaceSubscriptionPlanRouteGroupsTx(DB, plan.Id, []string{"default"}))
+		InvalidateSubscriptionPlanCache(plan.Id)
+		return user.Id
+	}
+
+	assertWallet := func(t *testing.T, userId int, quota int, paid int, bonus int) {
+		t.Helper()
+		var updated User
+		require.NoError(t, DB.First(&updated, userId).Error)
+		assert.Equal(t, quota, updated.Quota)
+		assert.Equal(t, paid, updated.PaidQuota)
+		assert.Equal(t, bonus, updated.BonusQuota)
+	}
+
+	t.Run("gift quota alone is rejected without deducting", func(t *testing.T) {
+		userId := setup(t, User{Quota: requiredQuota, PaidQuota: 0, BonusQuota: requiredQuota})
+
+		_, err := PurchaseSubscriptionWithBalance(userId, planId, false)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "Insufficient recharge balance")
+
+		assertWallet(t, userId, requiredQuota, 0, requiredQuota)
+		var subscriptions int64
+		require.NoError(t, DB.Model(&UserSubscription{}).Where("user_id = ?", userId).Count(&subscriptions).Error)
+		assert.Zero(t, subscriptions)
+		var orders int64
+		require.NoError(t, DB.Model(&SubscriptionOrder{}).Where("user_id = ?", userId).Count(&orders).Error)
+		assert.Zero(t, orders)
+	})
+
+	t.Run("paid quota pays and gift quota is untouched", func(t *testing.T) {
+		userId := setup(t, User{Quota: 800000, PaidQuota: 600000, BonusQuota: 200000})
+
+		mutation, err := PurchaseSubscriptionWithBalance(userId, planId, false)
+		require.NoError(t, err)
+		require.NotNil(t, mutation)
+		require.NotNil(t, mutation.Subscription)
+
+		assertWallet(t, userId, 300000, 100000, 200000)
+	})
+
+	t.Run("combined quota is rejected when paid quota is insufficient", func(t *testing.T) {
+		userId := setup(t, User{Quota: 800000, PaidQuota: 300000, BonusQuota: 500000})
+
+		_, err := PurchaseSubscriptionWithBalance(userId, planId, false)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "Insufficient recharge balance")
+
+		assertWallet(t, userId, 800000, 300000, 500000)
+	})
+
+	t.Run("legacy wallet with only total quota is treated as paid", func(t *testing.T) {
+		userId := setup(t, User{Quota: requiredQuota, PaidQuota: 0, BonusQuota: 0})
+
+		mutation, err := PurchaseSubscriptionWithBalance(userId, planId, false)
+		require.NoError(t, err)
+		require.NotNil(t, mutation)
+		require.NotNil(t, mutation.Subscription)
+
+		assertWallet(t, userId, 0, 0, 0)
+	})
+}
+
 func TestSubscriptionCleanupKeepsUnfinalizedUsage(t *testing.T) {
 	truncateTables(t)
 	now := GetDBTimestamp()

@@ -70,6 +70,7 @@ interface Props {
   purchaseLimit?: number
   purchaseCount?: number
   userQuota?: number
+  userPaidQuota?: number
   groupRatioMap?: Record<string, number>
   requiresReplacement?: boolean
   onPurchaseSuccess?: () => void | Promise<void>
@@ -120,13 +121,16 @@ export function SubscriptionPurchaseDialog(props: Props) {
     0,
     parseQuotaFromDollars(Number(plan.price_amount || 0))
   )
-  const userQuota = Math.max(0, Number(props.userQuota || 0))
+  const userPaidQuota = Math.max(
+    0,
+    Number(props.userPaidQuota ?? props.userQuota ?? 0)
+  )
   const planCurrency = (plan.currency || 'CNY').trim().toUpperCase()
   const balanceCurrencyUnavailable =
     plan.allow_balance_pay !== false && planCurrency !== 'CNY'
   const allowBalancePay =
     plan.allow_balance_pay !== false && planCurrency === 'CNY'
-  const insufficientBalance = userQuota < balanceCost
+  const insufficientBalance = userPaidQuota < balanceCost
   const limitReached =
     (props.purchaseLimit || 0) > 0 &&
     (props.purchaseCount || 0) >= (props.purchaseLimit || 0)
@@ -544,7 +548,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
             </div>
             <div className='flex items-center justify-between gap-2 text-xs'>
               <span className='text-muted-foreground'>{t('Available')}</span>
-              <span>{formatQuota(userQuota)}</span>
+              <span>{formatQuota(userPaidQuota)}</span>
             </div>
             {balanceCurrencyUnavailable && (
               <Alert variant='destructive'>
@@ -565,7 +569,11 @@ export function SubscriptionPurchaseDialog(props: Props) {
               insufficientBalance && (
                 <Alert variant='destructive'>
                   <AlertDescription className='flex flex-wrap items-center justify-between gap-2'>
-                    <span>{t('Insufficient balance')}</span>
+                    <span>
+                      {t(
+                        'Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan'
+                      )}
+                    </span>
                     <Button
                       size='sm'
                       variant='outline'
@@ -678,7 +686,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
             </div>
             <div className='flex justify-between gap-4'>
               <span>{t('Available')}</span>
-              <span className='font-medium'>{formatQuota(userQuota)}</span>
+              <span className='font-medium'>{formatQuota(userPaidQuota)}</span>
             </div>
             {props.requiresReplacement && (
               <p className='text-destructive'>

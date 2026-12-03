@@ -77,6 +77,7 @@ import type { PaymentMethod, TopupInfo } from '../types'
 interface SubscriptionPlansCardProps {
   topupInfo: TopupInfo | null
   userQuota?: number
+  userPaidQuota?: number
   onPurchaseSuccess?: () => void | Promise<void>
 }
 
@@ -133,6 +134,7 @@ function getBillingPreferenceDescription(
 export function SubscriptionPlansCard({
   topupInfo,
   userQuota,
+  userPaidQuota,
   onPurchaseSuccess,
 }: SubscriptionPlansCardProps) {
   const { t, i18n } = useTranslation()
@@ -1004,6 +1006,7 @@ export function SubscriptionPlansCard({
         enableOnlineTopUp={enableOnlineTopUp}
         epayMethods={epayMethods}
         userQuota={userQuota}
+        userPaidQuota={userPaidQuota}
         groupRatioMap={groupRatioMap}
         onPurchaseSuccess={onPurchaseSuccess}
         purchaseLimit={

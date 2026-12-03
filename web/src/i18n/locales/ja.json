@@ -4075,6 +4075,7 @@
     "Instances for all requests or for this channel's groups also apply.": "すべてのリクエスト向け、またはこのチャネルのグループ向けのインスタンスも適用されます。",
     "Instances run from top to bottom. Those for all requests run first, then those for the request's group, then those a channel adds.": "インスタンスは上から順に実行されます。すべてのリクエスト向けのものが先、次にリクエストのグループ向け、最後にチャネルが追加したものです。",
     "Insufficient balance": "残高が不足しています",
+    "Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan": "チャージ残高が不足しています：ギフト残高はサブスクリプションプランの購入に使用できません",
     "Insufficient permission to adjust this user": "このユーザーのクォータを調整する権限がありません",
     "Integrations": "統合",
     "Integrity check failed": "整合性チェックに失敗しました",

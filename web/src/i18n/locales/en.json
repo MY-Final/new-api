@@ -4075,6 +4075,7 @@
     "Instances for all requests or for this channel's groups also apply.": "Instances for all requests or for this channel's groups also apply.",
     "Instances run from top to bottom. Those for all requests run first, then those for the request's group, then those a channel adds.": "Instances run from top to bottom. Those for all requests run first, then those for the request's group, then those a channel adds.",
     "Insufficient balance": "Insufficient balance",
+    "Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan": "Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan",
     "Insufficient permission to adjust this user": "Insufficient permission to adjust this user",
     "Integrations": "Integrations",
     "Integrity check failed": "Integrity check failed",

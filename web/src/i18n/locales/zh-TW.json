@@ -4075,6 +4075,7 @@
     "Instances for all requests or for this channel's groups also apply.": "對所有請求或對此渠道分組生效的實例也會執行。",
     "Instances run from top to bottom. Those for all requests run first, then those for the request's group, then those a channel adds.": "實例由上到下執行：先執行對所有請求生效的實例，再執行請求所在分組的實例，最後執行渠道新增的實例。",
     "Insufficient balance": "餘額不足",
+    "Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan": "實充餘額不足：贈送餘額不能用於購買訂閱方案",
     "Insufficient permission to adjust this user": "無權調整此使用者的額度",
     "Integrations": "整合",
     "Integrity check failed": "完整性驗證失敗",

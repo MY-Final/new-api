@@ -4075,6 +4075,7 @@
     "Instances for all requests or for this channel's groups also apply.": "Các phiên bản cho mọi yêu cầu hoặc cho nhóm của kênh này cũng được áp dụng.",
     "Instances run from top to bottom. Those for all requests run first, then those for the request's group, then those a channel adds.": "Các phiên bản chạy từ trên xuống: trước là phiên bản cho mọi yêu cầu, sau đó là của nhóm yêu cầu, cuối cùng là phiên bản do kênh thêm.",
     "Insufficient balance": "Số dư không đủ",
+    "Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan": "Số dư nạp tiền không đủ: số dư tặng không thể dùng để mua gói đăng ký",
     "Insufficient permission to adjust this user": "Không đủ quyền điều chỉnh hạn mức của người dùng này",
     "Integrations": "Tích hợp",
     "Integrity check failed": "Kiểm tra tính toàn vẹn thất bại",

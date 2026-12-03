@@ -278,6 +278,19 @@ describe('SubscriptionPurchaseDialog', () => {
     expect(calls).toEqual(['close', 'navigate'])
   })
 
+  test('disables balance payment when only gift quota is available', () => {
+    renderDialog({ userQuota: 100_000_000, userPaidQuota: 0 })
+
+    expect(
+      screen.getByText(
+        'Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan'
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Pay with Balance' })
+    ).toBeDisabled()
+  })
+
   test('does not offer Add Funds when balance payment is disallowed', () => {
     renderDialog({
       plan: {

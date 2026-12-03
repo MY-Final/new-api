@@ -39,7 +39,20 @@ export function SubscriptionPlansPage() {
     queryKey: ['self', 'quota'],
     queryFn: async () => {
       const res = requireServerSuccess(await getSelf())
-      return Number((res.data as { quota?: number } | undefined)?.quota ?? 0)
+      const data = res.data as
+        | { quota?: number; paid_quota?: number; bonus_quota?: number }
+        | undefined
+      const quota = Number(data?.quota ?? 0)
+      const paidQuota = Number(data?.paid_quota ?? 0)
+      const bonusQuota = Number(data?.bonus_quota ?? 0)
+      return {
+        quota,
+        // Legacy wallets recorded only a total quota; mirror the backend rule.
+        paidQuota:
+          paidQuota === 0 && bonusQuota === 0 && quota !== 0
+            ? quota
+            : paidQuota,
+      }
     },
     staleTime: 30_000,
   })
@@ -63,7 +76,8 @@ export function SubscriptionPlansPage() {
         <div className='mx-auto w-full max-w-6xl'>
           <SubscriptionPlansCard
             topupInfo={topupInfo}
-            userQuota={userQuotaQuery.data}
+            userQuota={userQuotaQuery.data?.quota}
+            userPaidQuota={userQuotaQuery.data?.paidQuota}
             onPurchaseSuccess={async () => {
               await queryClient.invalidateQueries({
                 queryKey: ['self', 'quota'],

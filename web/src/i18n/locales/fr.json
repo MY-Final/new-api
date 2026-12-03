@@ -4075,6 +4075,7 @@
     "Instances for all requests or for this channel's groups also apply.": "Les instances pour toutes les requêtes ou pour les groupes de ce canal s'appliquent aussi.",
     "Instances run from top to bottom. Those for all requests run first, then those for the request's group, then those a channel adds.": "Les instances s'exécutent de haut en bas : d'abord celles pour toutes les requêtes, puis celles du groupe de la requête, puis celles ajoutées par un canal.",
     "Insufficient balance": "Solde insuffisant",
+    "Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan": "Solde rechargeable insuffisant : le solde offert ne peut pas être utilisé pour acheter un forfait d'abonnement",
     "Insufficient permission to adjust this user": "Droits insuffisants pour modifier ce quota",
     "Integrations": "Intégrations",
     "Integrity check failed": "Échec du contrôle d’intégrité",

@@ -266,6 +266,11 @@ test('shows the new subscription after a successful purchase', async () => {
   await user.click(
     within(dialog).getByRole('button', { name: 'Pay with Balance' })
   )
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Pay with Balance',
+    })
+  )
   const area = await screen.findByRole('region', { name: 'My Subscriptions' })
   expect(
     within(area).getByText('Professional · Subscription #42')

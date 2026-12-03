@@ -1103,7 +1103,7 @@ func calcSubscriptionBalanceQuota(priceAmount float64) (int, error) {
 }
 
 // PurchaseSubscriptionWithBalance creates or renews a subscription by
-// deducting the user's wallet quota.
+// deducting the user's recharge (paid) quota. Gift quota is not eligible.
 func PurchaseSubscriptionWithBalance(userId int, planId int, replaceExisting bool) (*UserSubscriptionMutation, error) {
 	if userId <= 0 || planId <= 0 {
 		return nil, errors.New("invalid userId or planId")
@@ -1145,23 +1145,15 @@ func PurchaseSubscriptionWithBalance(userId int, planId int, replaceExisting boo
 		if user.BonusQuota == 0 && user.PaidQuota == 0 && user.Quota != 0 {
 			user.PaidQuota = user.Quota
 		}
-		if requiredQuota > 0 && user.Quota < requiredQuota {
-			return common.NewMessage("Insufficient balance")
+		if requiredQuota > 0 && user.PaidQuota < requiredQuota {
+			return common.NewMessage("Insufficient recharge balance: gift balance cannot be used to purchase a subscription plan")
 		}
 		if requiredQuota > 0 {
-			bonus := user.BonusQuota
-			if bonus < 0 {
-				bonus = 0
-			}
-			if bonus > requiredQuota {
-				bonus = requiredQuota
-			}
-			chargedAllocation = QuotaAllocation{Bonus: bonus, Paid: requiredQuota - bonus}
+			chargedAllocation = QuotaAllocation{Paid: requiredQuota}
 			if err := tx.Model(&User{}).Where("id = ?", userId).
 				Updates(map[string]interface{}{
-					"quota":       gorm.Expr("quota - ?", requiredQuota),
-					"bonus_quota": gorm.Expr("bonus_quota - ?", chargedAllocation.Bonus),
-					"paid_quota":  gorm.Expr("paid_quota - ?", chargedAllocation.Paid),
+					"quota":      user.Quota - requiredQuota,
+					"paid_quota": user.PaidQuota - requiredQuota,
 				}).Error; err != nil {
 				return err
 			}
