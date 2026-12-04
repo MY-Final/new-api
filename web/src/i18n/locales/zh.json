@@ -4515,7 +4515,7 @@
     "m": "分钟",
     "Magpie authorization failed. Please try again.": "Magpie 授权失败，请重试。",
     "Magpie can read your profile and wallet balance, and perform your daily check-in. It cannot change your account or model keys.": "Magpie 可读取你的个人资料和钱包余额，并执行每日签到；不能修改账户或模型密钥。",
-    "Magpie can read your profile, wallet balance, and subscription usage, and perform your daily check-in. It cannot change your account or model keys.": "Magpie 可读取你的个人资料、钱包余额和订阅用量，并执行每日签到；不能修改账户或模型密钥。",
+    "Magpie can read your profile, wallet balance, and subscription usage, and perform your daily check-in. It can reissue only its own API key for this device; it cannot change your account or other keys.": "Magpie 可读取你的个人资料、钱包余额和订阅用量，并执行每日签到；只能重签本设备上属于它自己的 API 密钥，不能修改账户或其他密钥。",
     "Magpie Plugin": "Magpie 插件",
     "Main balance": "主余额",
     "Main site ({{site}})": "主站（{{site}}）",
@@ -9510,6 +9510,10 @@
     "Zhipu": "智谱",
     "Zhipu GLM": "智谱GLM",
     "Zhipu V4": "智谱 V4",
-    "Zoom": "缩放"
+    "Zoom": "缩放",
+    "Created a desktop key": "创建桌面密钥",
+    "Changed a desktop key": "修改桌面密钥",
+    "Deleted a desktop key": "删除桌面密钥",
+    "Reissued Magpie's own key": "重签 Magpie 自己的密钥"
   }
 }

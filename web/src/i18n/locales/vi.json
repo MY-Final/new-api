@@ -4515,7 +4515,7 @@
     "m": "m",
     "Magpie authorization failed. Please try again.": "Ủy quyền Magpie thất bại. Vui lòng thử lại.",
     "Magpie can read your profile and wallet balance, and perform your daily check-in. It cannot change your account or model keys.": "Magpie có thể đọc hồ sơ và số dư ví của bạn, đồng thời thực hiện điểm danh hằng ngày. Nó không thể thay đổi tài khoản hoặc khóa mô hình.",
-    "Magpie can read your profile, wallet balance, and subscription usage, and perform your daily check-in. It cannot change your account or model keys.": "Magpie có thể đọc hồ sơ, số dư ví và mức sử dụng gói đăng ký của bạn, đồng thời thực hiện điểm danh hằng ngày. Nó không thể thay đổi tài khoản hoặc khóa mô hình.",
+    "Magpie can read your profile, wallet balance, and subscription usage, and perform your daily check-in. It can reissue only its own API key for this device; it cannot change your account or other keys.": "Magpie có thể đọc hồ sơ, số dư ví và mức sử dụng gói đăng ký của bạn, đồng thời thực hiện điểm danh hằng ngày. Nó chỉ có thể cấp lại khóa API của chính nó cho thiết bị này; không thể thay đổi tài khoản hoặc các khóa khác.",
     "Magpie Plugin": "Plugin Magpie",
     "Main balance": "Số dư chính",
     "Main site ({{site}})": "Trang chính ({{site}})",
@@ -9510,6 +9510,10 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Created a desktop key": "Đã tạo khóa máy tính để bàn",
+    "Changed a desktop key": "Đã thay đổi khóa máy tính để bàn",
+    "Deleted a desktop key": "Đã xóa khóa máy tính để bàn",
+    "Reissued Magpie's own key": "Đã cấp lại khóa riêng của Magpie"
   }
 }

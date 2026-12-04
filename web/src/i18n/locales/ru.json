@@ -4515,7 +4515,7 @@
     "m": "m",
     "Magpie authorization failed. Please try again.": "Не удалось авторизовать Magpie. Повторите попытку.",
     "Magpie can read your profile and wallet balance, and perform your daily check-in. It cannot change your account or model keys.": "Magpie может читать профиль и баланс кошелька, а также отмечаться ежедневно. Он не может изменять учетную запись или ключи моделей.",
-    "Magpie can read your profile, wallet balance, and subscription usage, and perform your daily check-in. It cannot change your account or model keys.": "Magpie может читать профиль, баланс кошелька и использование подписки, а также отмечаться ежедневно. Он не может изменять учетную запись или ключи моделей.",
+    "Magpie can read your profile, wallet balance, and subscription usage, and perform your daily check-in. It can reissue only its own API key for this device; it cannot change your account or other keys.": "Magpie может читать профиль, баланс кошелька и использование подписки, а также отмечаться ежедневно. Он может перевыпустить только собственный API-ключ для этого устройства и не может изменять учетную запись или другие ключи.",
     "Magpie Plugin": "Плагин Magpie",
     "Main balance": "Основной баланс",
     "Main site ({{site}})": "Основной сайт ({{site}})",
@@ -9510,6 +9510,10 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "Created a desktop key": "Создан ключ для компьютера",
+    "Changed a desktop key": "Изменён ключ для компьютера",
+    "Deleted a desktop key": "Удалён ключ для компьютера",
+    "Reissued Magpie's own key": "Перевыпущен собственный ключ Magpie"
   }
 }

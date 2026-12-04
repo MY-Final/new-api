@@ -4515,7 +4515,7 @@
     "m": "m",
     "Magpie authorization failed. Please try again.": "Magpie の認可に失敗しました。もう一度お試しください。",
     "Magpie can read your profile and wallet balance, and perform your daily check-in. It cannot change your account or model keys.": "Magpie はプロフィールとウォレット残高を読み取り、毎日のチェックインを実行できます。アカウントやモデルキーは変更できません。",
-    "Magpie can read your profile, wallet balance, and subscription usage, and perform your daily check-in. It cannot change your account or model keys.": "Magpie はプロフィール、ウォレット残高、サブスクリプションの使用量を読み取り、毎日のチェックインを実行できます。アカウントやモデルキーは変更できません。",
+    "Magpie can read your profile, wallet balance, and subscription usage, and perform your daily check-in. It can reissue only its own API key for this device; it cannot change your account or other keys.": "Magpie はプロフィール、ウォレット残高、サブスクリプションの使用量を読み取り、毎日のチェックインを実行できます。このデバイス用の自分自身の API キーのみ再発行でき、アカウントや他のキーは変更できません。",
     "Magpie Plugin": "Magpie プラグイン",
     "Main balance": "メイン残高",
     "Main site ({{site}})": "メインサイト（{{site}}）",
@@ -9510,6 +9510,10 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "Created a desktop key": "デスクトップキーを作成しました",
+    "Changed a desktop key": "デスクトップキーを変更しました",
+    "Deleted a desktop key": "デスクトップキーを削除しました",
+    "Reissued Magpie's own key": "Magpie 自身のキーを再発行しました"
   }
 }
