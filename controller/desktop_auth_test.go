@@ -3,6 +3,7 @@ package controller
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -19,9 +20,11 @@ import (
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func setupDesktopAuth(t *testing.T, kind, dsn string, upgrade, fullStartup bool) (*model.User, *gin.Engine) {
@@ -94,6 +97,7 @@ func setupDesktopAuth(t *testing.T, kind, dsn string, upgrade, fullStartup bool)
 	router.GET("/api/desktop/keys/:id", middleware.UserAuth(), DesktopGetKey)
 	router.PUT("/api/desktop/keys/:id", middleware.UserAuth(), DesktopUpdateKey)
 	router.DELETE("/api/desktop/keys/:id", middleware.UserAuth(), DesktopDeleteKey)
+	router.POST("/api/desktop/keys/rotate", middleware.UserAuth(), DesktopRotateKey)
 	router.POST("/api/desktop/keys/:id/reveal", middleware.UserAuth(), DesktopRevealKey)
 	router.GET("/api/user/self", middleware.UserAuth(), func(c *gin.Context) { common.ApiSuccess(c, gin.H{"id": c.GetInt("id")}) })
 	router.GET("/api/user/checkin", middleware.UserAuth(), func(c *gin.Context) { common.ApiSuccess(c, gin.H{"status": "ready"}) })
@@ -301,6 +305,165 @@ func TestMagpieBrowserAuthorizationLifecycle(t *testing.T) {
 	var remainingBindings int64
 	require.NoError(t, model.DB.Model(&model.DesktopToolKey{}).Where("installation_id = ?", installation.Id).Count(&remainingBindings).Error)
 	assert.Zero(t, remainingBindings)
+}
+
+// A Magpie PAT may read and reissue only its own installation's /v1 key: the
+// key in place rotates without a new row, a second installation's PAT cannot
+// reach it, and a deleted key (the console case) is signed again by the same
+// route.
+func TestMagpieAccessTokenManagesItsOwnKey(t *testing.T) {
+	user, router := setupDesktopAuth(t, "sqlite", "", false, false)
+	installID := uuid.NewString()
+	code, verifier := clientAuthorizationCode(t, router, user, model.MagpieClientID, installID, "vip")
+	first := clientExchange(t, router, code, verifier)
+	pat := first["access_token"].(string)
+	apiKey := first["api_key"].(string)
+
+	var installation model.DesktopInstallation
+	require.NoError(t, model.DB.Where("user_id = ? AND client_installation_id = ?", user.Id, "magpie:"+installID).First(&installation).Error)
+	var binding model.DesktopToolKey
+	require.NoError(t, model.DB.Where("installation_id = ? AND agent = ?", installation.Id, model.MagpieAPITokenAgent).First(&binding).Error)
+	firstTokenID := binding.TokenId
+
+	// The usage card's live group reads its own key.
+	listed := accessTokenRequest(router, "GET", "/api/desktop/keys", pat, "", "")
+	assert.Equal(t, 200, listed.Code, listed.Body.String())
+	assert.Contains(t, listed.Body.String(), model.MaskTokenKey(strings.TrimPrefix(apiKey, "sk-")))
+	// ...and only its own key. The account's other keys (the unrelated one the
+	// setup wrote, any dashboard key) are not what the user approved.
+	assert.NotContains(t, listed.Body.String(), model.MaskTokenKey("existing-key-must-remain"))
+	assert.Contains(t, listed.Body.String(), `"total":1`)
+	assert.Equal(t, 200, accessTokenRequest(router, "GET", fmt.Sprintf("/api/desktop/keys/%d", firstTokenID), pat, "", "").Code)
+	var foreign model.Token
+	require.NoError(t, model.DB.Where("name = ?", "existing unrelated key").First(&foreign).Error)
+	assert.Equal(t, 403, accessTokenRequest(router, "GET", fmt.Sprintf("/api/desktop/keys/%d", foreign.Id), pat, "", "").Code,
+		"a Magpie PAT cannot read a key that is not its own")
+
+	// The same user's second installation is a different device. Its own PAT
+	// reissues *its* key, never this device's: the route names the
+	// installation from the PAT and takes no key id.
+	otherCode, otherVerifier := clientAuthorizationCode(t, router, user, model.MagpieClientID, uuid.NewString(), "vip")
+	other := clientExchange(t, router, otherCode, otherVerifier)
+	otherPAT := other["access_token"].(string)
+	var otherBinding model.DesktopToolKey
+	require.NoError(t, model.DB.Where("agent = ?", model.MagpieAPITokenAgent).Where("installation_id <> ?", installation.Id).First(&otherBinding).Error)
+	otherRotated := accessTokenRequest(router, "POST", "/api/desktop/keys/rotate", otherPAT, "", "")
+	require.Equal(t, 200, otherRotated.Code, otherRotated.Body.String())
+	require.NoError(t, model.DB.Where("installation_id = ? AND agent = ?", installation.Id, model.MagpieAPITokenAgent).First(&binding).Error)
+	assert.Equal(t, firstTokenID, binding.TokenId, "the other device's PAT left this device's key alone")
+	assert.NotEqual(t, otherBinding.TokenId, binding.TokenId)
+
+	var before int64
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&before).Error)
+	// Reissuing keeps one row and one binding; the old key stops working.
+	rotated := accessTokenRequest(router, "POST", "/api/desktop/keys/rotate", pat, "", "")
+	require.Equal(t, 200, rotated.Code, rotated.Body.String())
+	data := desktopResponseData(t, rotated)
+	assert.Equal(t, float64(firstTokenID), data["id"])
+	newKey := data["key"].(string)
+	require.True(t, strings.HasPrefix(newKey, "sk-"))
+	assert.NotEqual(t, apiKey, newKey)
+	var rebound model.DesktopToolKey
+	require.NoError(t, model.DB.Where("installation_id = ? AND agent = ?", installation.Id, model.MagpieAPITokenAgent).First(&rebound).Error)
+	assert.Equal(t, firstTokenID, rebound.TokenId, "reissuing rotates the key without accumulating token rows")
+	var after int64
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&after).Error)
+	assert.EqualValues(t, before, after, "reissuing rotates the key without adding a row")
+	assert.Equal(t, "vip", data["group"], "a live key keeps the group the user chose for it")
+
+	// The old key is dead after the reissue; the new one is the row's.
+	assert.Error(t, model.DB.Where(&model.Token{Key: strings.TrimPrefix(apiKey, "sk-")}).First(&model.Token{}).Error)
+	require.NoError(t, model.DB.Where(&model.Token{Key: strings.TrimPrefix(newKey, "sk-")}).First(&model.Token{}).Error)
+
+	// The console case: the user deleted the key, and the binding row went with
+	// it, as DeleteUserAccessToken leaves it. The same PAT signs one again.
+	require.NoError(t, model.DB.Delete(&model.Token{}, firstTokenID).Error)
+	require.NoError(t, model.DB.Where("installation_id = ? AND agent = ?", installation.Id, model.MagpieAPITokenAgent).Delete(&model.DesktopToolKey{}).Error)
+	again := accessTokenRequest(router, "POST", "/api/desktop/keys/rotate", pat, "", "")
+	require.Equal(t, 200, again.Code, again.Body.String())
+	signed := desktopResponseData(t, again)["key"].(string)
+	require.True(t, strings.HasPrefix(signed, "sk-"))
+	assert.NotEqual(t, newKey, signed)
+	require.NoError(t, model.DB.Where(&model.Token{Key: strings.TrimPrefix(signed, "sk-")}).First(&model.Token{}).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&after).Error)
+	assert.EqualValues(t, before, after, "the deleted key's row is gone and one new key took its place")
+
+	// A dashboard PAT of the same user is not the installation's, even with a
+	// desktop key scope written into it: the installation must name it.
+	dashboardPAT, _ := createScopedAccessToken(t, user.Id, time.Now().Unix()+3600, "profile:read", model.DesktopKeysWriteScope)
+	assert.Equal(t, 401, accessTokenRequest(router, "POST", "/api/desktop/keys/rotate", dashboardPAT, "", "").Code)
+
+	// A key the user disabled in the console is not signed again behind their
+	// back: the plugin presses this by itself after a 401. The console-deletion
+	// case above re-signed a new row, so the live key is the binding's.
+	var live model.DesktopToolKey
+	require.NoError(t, model.DB.Where("installation_id = ? AND agent = ?", installation.Id, model.MagpieAPITokenAgent).First(&live).Error)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", live.TokenId).Update("status", common.TokenStatusDisabled).Error)
+	disabled := accessTokenRequest(router, "POST", "/api/desktop/keys/rotate", pat, "", "")
+	assert.Equal(t, 409, disabled.Code, disabled.Body.String())
+	assert.Contains(t, disabled.Body.String(), "DESKTOP_KEY_DISABLED")
+	var kept model.Token
+	require.NoError(t, model.DB.First(&kept, live.TokenId).Error)
+	assert.Equal(t, common.TokenStatusDisabled, kept.Status, "a disabled key stays disabled")
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", live.TokenId).Update("status", common.TokenStatusEnabled).Error)
+
+	// The model layer refuses a PAT that is not the one the installation is
+	// signed in with, independent of the middleware: a device reauthorized
+	// since leaves its old PAT unable to rotate the key.
+	var signedIn model.UserAccessToken
+	require.NoError(t, model.DB.Where("token_hash = ?", model.AccessTokenFingerprint(pat)).First(&signedIn).Error)
+	_, err := model.RotateMagpieAPIToken(signedIn.Id+1, user.Id, installation.Id, user.Group)
+	assert.ErrorIs(t, err, model.ErrDesktopAuthorization)
+
+	// Once the Magpie PAT itself is revoked, the route refuses it.
+	require.NoError(t, model.DB.Model(&model.UserAccessToken{}).Where("token_hash = ?", model.AccessTokenFingerprint(pat)).Update("expires_at", time.Now().Unix()-1).Error)
+	assert.Equal(t, 401, accessTokenRequest(router, "POST", "/api/desktop/keys/rotate", pat, "", "").Code)
+}
+
+// Signing the key again takes its row count under the transaction's own
+// handle. On the global DB the count waits on the transaction that holds the
+// only connection (SQLite configured with SQL_MAX_OPEN_CONNS=1), which is the
+// user's whole gateway, not just a test.
+func TestRotateMagpieAPITokenWithOneConnection(t *testing.T) {
+	user, router := setupDesktopAuth(t, "sqlite", "", false, false)
+	installID := uuid.NewString()
+	code, verifier := clientAuthorizationCode(t, router, user, model.MagpieClientID, installID, "vip")
+	first := clientExchange(t, router, code, verifier)
+	require.NotEmpty(t, first["access_token"])
+
+	var installation model.DesktopInstallation
+	require.NoError(t, model.DB.Where("user_id = ? AND client_installation_id = ?", user.Id, "magpie:"+installID).First(&installation).Error)
+	var binding model.DesktopToolKey
+	require.NoError(t, model.DB.Where("installation_id = ? AND agent = ?", installation.Id, model.MagpieAPITokenAgent).First(&binding).Error)
+	var pat model.UserAccessToken
+	require.NoError(t, model.DB.Where("desktop_installation_id = ?", installation.Id).First(&pat).Error)
+	// The console-deletion case: the binding names a row that is gone, so the
+	// route counts the account's keys before it creates one.
+	require.NoError(t, model.DB.Delete(&model.Token{}, binding.TokenId).Error)
+
+	pool, err := model.DB.DB()
+	require.NoError(t, err)
+	require.NoError(t, pool.Close())
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/one-connection.db"), &gorm.Config{})
+	require.NoError(t, err)
+	single, err := db.DB()
+	require.NoError(t, err)
+	single.SetMaxOpenConns(1)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserAccessToken{}, &model.DesktopInstallation{}, &model.DesktopToolKey{}, &model.Token{}))
+	t.Cleanup(func() { require.NoError(t, single.Close()) })
+	model.DB = db
+	// The installation and owner rows are what the route checks; the binding
+	// and the keys are read on this database.
+	require.NoError(t, db.Create(&model.User{Id: user.Id, Username: user.Username, Status: common.UserStatusEnabled, Group: user.Group, AuthVersion: user.AuthVersion}).Error)
+	require.NoError(t, db.Create(&model.UserAccessToken{Id: pat.Id, UserId: user.Id, DesktopInstallationId: installation.Id, ExpiresAt: time.Now().Unix() + 3600}).Error)
+	require.NoError(t, db.Create(&model.DesktopInstallation{Id: installation.Id, UserId: user.Id, ClientInstallationId: "magpie:" + installID, AccessTokenId: pat.Id, AuthVersion: user.AuthVersion}).Error)
+	require.NoError(t, db.Create(&model.DesktopToolKey{InstallationId: installation.Id, Agent: model.MagpieAPITokenAgent, TokenId: binding.TokenId}).Error)
+
+	rotated, err := model.RotateMagpieAPIToken(pat.Id, user.Id, installation.Id, user.Group)
+	require.NoError(t, err)
+	require.NotNil(t, rotated)
+	assert.NotZero(t, rotated.Id)
+	assert.NotEmpty(t, rotated.GetFullKey())
 }
 
 func TestMagpieAuthorizationRejectsUnavailableGroup(t *testing.T) {
