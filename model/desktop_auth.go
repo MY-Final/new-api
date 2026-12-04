@@ -393,6 +393,118 @@ func loadDesktopInstallation(tokenID, userID int) (*DesktopInstallation, error) 
 	return &installation, nil
 }
 
+// RotateMagpieAPIToken reissues the /v1 key of the named installation, for the
+// Magpie whose own PAT is calling. The installation must own the PAT and
+// belong to the same user, so it can only ever change that one device's key:
+// no key id comes from the caller. The row is updated in place, so the console
+// keeps one "Magpie · <device>" key per device rather than accumulating a new
+// one on every press; a key the user deleted in the console is signed again.
+//
+// Only the secret changes on a live row. The console lets the user rename the
+// key and hold it to some models (UpdateDesktopToken), so a rotate keeps the
+// name, the model limits and any other setting: the key is disabled or its
+// secret compromised, not reset. A key signed again after the console deleted
+// the row starts as the exchange's did, on the owner's current group.
+//
+// A key the user disabled is refused, not quietly brought back: a new secret
+// would not undo a disable on purpose, and the plugin would otherwise press
+// this on its own after any 401 and hand the user back a key they turned off.
+// ErrDesktopKeyDisabled says so, and the console is where it is enabled again.
+func RotateMagpieAPIToken(patID, userID, installationID int, userGroup string) (*Token, error) {
+	var rotated Token
+	err := DB.Session(&gorm.Session{Logger: DB.Logger.LogMode(logger.Silent)}).Transaction(func(tx *gorm.DB) error {
+		// Take the owner's lock first, the order ConfigureDesktopTool and
+		// DeleteUserAccessToken follow: two rotates of one account (two devices
+		// pressing at once) must not both read the count under the key limit and
+		// then both create a row.
+		var user User
+		if err := lockForUpdate(tx).Where("id = ?", userID).First(&user).Error; err != nil {
+			return ErrDesktopAuthorization
+		}
+		// The installation is named by id and owner, and the PAT asking must be
+		// the one it was signed in with: a token of the same user's other device
+		// cannot rotate this device's key.
+		var installation DesktopInstallation
+		if err := lockForUpdate(tx).Where("id = ? AND user_id = ? AND access_token_id = ?", installationID, userID, patID).First(&installation).Error; err != nil {
+			return ErrDesktopAuthorization
+		}
+
+		if !IsMagpieInstallation(&installation) {
+			return ErrDesktopAuthorization
+		}
+		var binding DesktopToolKey
+		err := lockForUpdate(tx).Where("installation_id = ? AND agent = ?", installation.Id, MagpieAPITokenAgent).First(&binding).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		now := common.GetTimestamp()
+		token := Token{}
+		if binding.TokenId != 0 {
+			err = lockForUpdate(tx).Where("id = ? AND user_id = ?", binding.TokenId, userID).First(&token).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				// The user deleted the key in the console: that is the case this
+				// route signs for, so it starts a new key rather than refusing.
+				token = Token{}
+			}
+		}
+		if token.Id != 0 && token.Status == common.TokenStatusDisabled {
+			// The user turned this key off in the console. Reissuing it is not
+			// what they asked for, and the plugin presses this by itself after a
+			// 401, so it would undo the choice unattended.
+			return ErrDesktopKeyDisabled
+		}
+		key, err := common.GenerateKey()
+		if err != nil {
+			return err
+		}
+		if token.Id == 0 {
+			// In the transaction's own handle, like every sibling's count: on the
+			// global DB a transaction holding the only connection (SQLite's
+			// SQL_MAX_OPEN_CONNS=1) would wait on itself.
+			count, err := CountUserTokensWithTx(tx, userID)
+			if err != nil {
+				return err
+			}
+			if count >= int64(operation_setting.GetMaxUserTokens()) {
+				return ErrDesktopKeyLimit
+			}
+			token = Token{
+				UserId:              userID,
+				Name:                "Magpie · " + installation.Name,
+				CreatedTime:         now,
+				AccessedTime:        now,
+				ExpiredTime:         now + clientCredentialLifetime,
+				UnlimitedQuota:      true,
+				AllowUserQuotaQuery: true,
+				Group:               userGroup,
+			}
+		} else if err := invalidateTokenCacheForMutation(token.Key); err != nil {
+			return err
+		}
+		token.Key = key
+		token.Status = common.TokenStatusEnabled
+		token.ExpiredTime = now + clientCredentialLifetime
+		if err := tx.Save(&token).Error; err != nil {
+			return err
+		}
+		binding.InstallationId = installation.Id
+		binding.Agent = MagpieAPITokenAgent
+		binding.TokenId = token.Id
+		if err := tx.Save(&binding).Error; err != nil {
+			return err
+		}
+		rotated = token
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &rotated, nil
+}
+
 // ValidateDesktopAccessToken also guards the existing profile/model endpoints.
 // Ordinary PATs retain their existing lifetime semantics.
 func ValidateDesktopAccessToken(tokenID, userID int) error {

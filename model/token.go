@@ -442,8 +442,15 @@ func decreaseTokenQuota(id int, quota int) (err error) {
 
 // CountUserTokens returns total number of tokens for the given user, used for pagination
 func CountUserTokens(userId int) (int64, error) {
+	return CountUserTokensWithTx(DB, userId)
+}
+
+// CountUserTokensWithTx counts inside the caller's transaction: a count that
+// goes through the global DB while the transaction holds the only connection
+// (SQLite's SQL_MAX_OPEN_CONNS=1) waits on the transaction itself.
+func CountUserTokensWithTx(tx *gorm.DB, userId int) (int64, error) {
 	var total int64
-	err := DB.Model(&Token{}).Where("user_id = ?", userId).Count(&total).Error
+	err := tx.Model(&Token{}).Where("user_id = ?", userId).Count(&total).Error
 	return total, err
 }
 

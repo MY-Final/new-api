@@ -82,10 +82,63 @@ func desktopModelsAllowed(requested, allowed []string) ([]string, bool) {
 	return result, true
 }
 
+// magpieInstallationKeyID is the key a Magpie installation is signed in with:
+// the row its DesktopToolKey binding names, or 0 when the console deleted it.
+// A Magpie PAT reaches only this key; the desktop app's key list covers them
+// all, and the two must not be the same reading.
+func magpieInstallationKeyID(installation *model.DesktopInstallation) int {
+	if installation == nil {
+		return 0
+	}
+	tokenID, err := model.DesktopInstallationKeyID(installation.Id)
+	if err != nil {
+		return 0
+	}
+	return tokenID
+}
+
+// magpieOwnKey refuses a request from a Magpie PAT that names any key but the
+// installation's own.
+func magpieOwnKey(c *gin.Context, installation *model.DesktopInstallation) (int, bool) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		writeAccessTokenError(c, 400, "DESKTOP_KEY_INVALID", "Invalid key.")
+		return 0, false
+	}
+	if model.IsMagpieInstallation(installation) && id != magpieInstallationKeyID(installation) {
+		writeAccessTokenError(c, 403, "DESKTOP_KEY_FORBIDDEN", "A Magpie authorization may read only its own key.")
+		return 0, false
+	}
+	return id, true
+}
+
 func DesktopListKeys(c *gin.Context) {
 	setAuthNoStore(c)
-	_, user, ok := desktopRequestContext(c)
+	installation, user, ok := desktopRequestContext(c)
 	if !ok {
+		return
+	}
+	if model.IsMagpieInstallation(installation) {
+		// This route is on a Magpie PAT's allowlist so the usage card can read
+		// the live group of its own key. It must not become a listing of every
+		// key the account has: name, group, quota and model limits of each are
+		// not what the user approved.
+		own := magpieInstallationKeyID(installation)
+		if own == 0 {
+			common.ApiSuccess(c, gin.H{"items": []model.DesktopKeySummary{}, "total": 0})
+			return
+		}
+		token, err := model.GetTokenByIds(own, user.Id)
+		if err != nil {
+			// The console deleted it between the two reads: the plugin rotates.
+			common.ApiSuccess(c, gin.H{"items": []model.DesktopKeySummary{}, "total": 0})
+			return
+		}
+		summary := model.SummarizeDesktopKey(token)
+		if agents, err := model.DesktopTokenBoundAgents(token.Id); err == nil {
+			summary.BoundAgents = agents
+		}
+		common.ApiSuccess(c, gin.H{"items": []model.DesktopKeySummary{summary}, "total": 1})
 		return
 	}
 	pageInfo := common.GetPageQuery(c)
@@ -109,13 +162,12 @@ func DesktopListKeys(c *gin.Context) {
 
 func DesktopGetKey(c *gin.Context) {
 	setAuthNoStore(c)
-	_, user, ok := desktopRequestContext(c)
+	installation, user, ok := desktopRequestContext(c)
 	if !ok {
 		return
 	}
-	id, err := strconv.Atoi(c.Param("id"))
-	if err != nil {
-		writeAccessTokenError(c, 400, "DESKTOP_KEY_INVALID", "Invalid key.")
+	id, ok := magpieOwnKey(c, installation)
+	if !ok {
 		return
 	}
 	token, err := model.GetTokenByIds(id, user.Id)
@@ -241,6 +293,49 @@ func DesktopDeleteKey(c *gin.Context) {
 	}
 	recordUserSecurityAudit(c, user.Id, "desktop.key.delete", map[string]any{"installation_id": installation.Id, "key_id": id})
 	common.ApiSuccess(c, nil)
+}
+
+// DesktopRotateKey reissues the /v1 key of the calling Magpie installation in
+// place: the user deleted its key in the console, or the plugin's usage card
+// cares to reissue it. Only that installation's own key rotates, never another
+// device's, and the response carries the new key once.
+func DesktopRotateKey(c *gin.Context) {
+	setAuthNoStore(c)
+	installation, user, ok := desktopRequestContext(c)
+	if !ok {
+		return
+	}
+	if !model.IsMagpieInstallation(installation) {
+		writeAccessTokenError(c, 403, "DESKTOP_KEY_ROTATE_DENIED", "Only a Magpie key can be reissued this way.")
+		return
+	}
+	token, err := model.RotateMagpieAPIToken(c.GetInt("access_token_id"), user.Id, installation.Id, user.Group)
+	if errors.Is(err, model.ErrDesktopKeyLimit) {
+		writeAccessTokenError(c, 409, "DESKTOP_KEY_LIMIT", "You have reached the maximum number of keys.")
+		return
+	}
+	if errors.Is(err, model.ErrDesktopKeyDisabled) {
+		writeAccessTokenError(c, 409, "DESKTOP_KEY_DISABLED", "This key was disabled in the console. Enable it there to sign in again.")
+		return
+	}
+	if errors.Is(err, model.ErrDesktopAuthorization) {
+		writeAccessTokenError(c, 403, "DESKTOP_AUTH_INVALID", "Desktop authorization is invalid.")
+		return
+	}
+	if err != nil {
+		writeSecurityOperationError(c, err)
+		return
+	}
+	recordUserSecurityAudit(c, user.Id, "desktop.key.rotate", map[string]any{"installation_id": installation.Id, "key_id": token.Id, "group": token.Group})
+	// Same shape as the exchange's api_key: the key the plugin puts in its
+	// requests, with the sk- prefix.
+	common.ApiSuccess(c, gin.H{
+		"id":     token.Id,
+		"name":   token.Name,
+		"key":    "sk-" + token.GetFullKey(),
+		"group":  token.Group,
+		"models": token.GetModelLimits(),
+	})
 }
 
 func DesktopRevealKey(c *gin.Context) {

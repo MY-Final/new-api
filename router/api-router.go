@@ -41,6 +41,9 @@ func SetApiRouter(router *gin.Engine) {
 		desktopRoute.GET("/keys/:id", middleware.UserAuth(), middleware.DisableCache(), controller.DesktopGetKey)
 		desktopRoute.PUT("/keys/:id", middleware.UserAuth(), middleware.UserCriticalRateLimit("desktop-keys"), middleware.DisableCache(), anonymousRequestBodyLimit, controller.DesktopUpdateKey)
 		desktopRoute.DELETE("/keys/:id", middleware.UserAuth(), middleware.UserCriticalRateLimit("desktop-keys"), middleware.DisableCache(), controller.DesktopDeleteKey)
+		// The calling Magpie installation's own /v1 key, reissued in place.
+		// The path names no key: the PAT can only rotate its own installation's.
+		desktopRoute.POST("/keys/rotate", middleware.UserAuth(), middleware.UserCriticalRateLimit("desktop-keys"), middleware.DisableCache(), controller.DesktopRotateKey)
 		desktopRoute.POST("/keys/:id/reveal", middleware.UserAuth(), middleware.UserCriticalRateLimit("desktop-keys"), middleware.DisableCache(), anonymousRequestBodyLimit, controller.DesktopRevealKey)
 		apiRouter.GET("/uptime/status", controller.GetUptimeKumaStatus)
 		apiRouter.GET("/models", middleware.UserAuth(), controller.DashboardListModels)

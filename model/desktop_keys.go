@@ -15,6 +15,7 @@ var (
 	ErrDesktopKeyInvalid     = errors.New("desktop key request is invalid")
 	ErrDesktopKeyInUse       = errors.New("desktop key is still bound to a coding tool")
 	ErrDesktopKeyLimit       = errors.New("desktop key limit reached")
+	ErrDesktopKeyDisabled    = errors.New("desktop key was disabled by the user")
 	ErrDesktopKeyModelDenied = errors.New("selected model is not available in the group")
 )
 
@@ -111,6 +112,20 @@ func UpdateDesktopToken(userID, tokenID int, name, group string, modelLimits []s
 		return nil, err
 	}
 	return token, nil
+}
+
+// DesktopInstallationKeyID is the key one Magpie installation has bound, 0
+// when the console deleted it.
+func DesktopInstallationKeyID(installationID int) (int, error) {
+	var binding DesktopToolKey
+	err := DB.Where("installation_id = ? AND agent = ?", installationID, MagpieAPITokenAgent).First(&binding).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return binding.TokenId, nil
 }
 
 // DeleteDesktopToken removes one key. It refuses while any coding-tool binding
