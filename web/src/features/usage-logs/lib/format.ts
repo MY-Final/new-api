@@ -210,8 +210,8 @@ export function getReasoningEffortVariant(
 export function getTimeColor(
   seconds: number
 ): 'success' | 'warning' | 'danger' {
-  if (seconds < 10) return 'success'
-  if (seconds < 30) return 'warning'
+  if (seconds <= 20) return 'success'
+  if (seconds <= 60) return 'warning'
   return 'danger'
 }
 
@@ -221,8 +221,8 @@ export function getTimeColor(
 export function getFirstResponseTimeColor(
   seconds: number
 ): 'success' | 'warning' | 'danger' {
-  if (seconds < 5) return 'success'
-  if (seconds < 10) return 'warning'
+  if (seconds <= 10) return 'success'
+  if (seconds <= 20) return 'warning'
   return 'danger'
 }
 
@@ -232,8 +232,8 @@ export function getFirstResponseTimeColor(
 export function getThroughputColor(
   tokensPerSecond: number
 ): 'success' | 'warning' | 'danger' {
-  if (tokensPerSecond >= 30) return 'success'
-  if (tokensPerSecond >= 15) return 'warning'
+  if (tokensPerSecond >= 20) return 'success'
+  if (tokensPerSecond >= 10) return 'warning'
   return 'danger'
 }
 
