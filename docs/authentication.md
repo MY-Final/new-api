@@ -216,6 +216,7 @@ Proof 同时绑定用户、登录会话、用户鉴权版本、会话版本和 s
 | `GET /api/desktop/keys/:id` | 桌面专用 PAT，读取单个密钥（掩码） |
 | `PUT /api/desktop/keys/:id` | 桌面专用 PAT，修改名称、分组与模型限制 |
 | `DELETE /api/desktop/keys/:id` | 桌面专用 PAT，删除未被工具引用的密钥 |
+| `POST /api/desktop/keys/rotate` | Magpie 专用 PAT，重签本机安装实例那把密钥（路径不带 key id，原地换 Key，旧 Key 立即失效；控制台删掉后也能签回来；被用户禁用的 Key 返回 409 `DESKTOP_KEY_DISABLED`，不会悄悄启用） |
 | `POST /api/desktop/keys/:id/reveal` | 桌面专用 PAT，读取完整密钥（独立高危 scope） |
 
 `start` 接受 `client_id`、安装实例 UUID `installation_id`、`device_name`、`redirect_uri`、`state`、`code_challenge` 和固定 `code_challenge_method: S256`。返回的 `authorization_url` 指向网站 `/desktop/authorize`，使用受信任的 `ServerAddress` 构造，不信任请求 Host 或转发头。
@@ -226,6 +227,8 @@ Proof 同时绑定用户、登录会话、用户鉴权版本、会话版本和 s
 额外路由白名单禁止桌面 PAT 调用普通 API 密钥读取、账户安全或后台接口；不能使用 PAT 取得网页批准 Proof。
 `desktop_installations` 记录用户、安装实例、当前 PAT 和安全版本；`desktop_tool_keys` 记录安装实例、工具与 API Key 的关系，密钥名称不作为授权依据。
 重新授权替换同账户、同安装实例的旧 PAT，保留工具密钥；账户安全版本变化后，旧桌面授权立即无效。
+
+Magpie 授权（`client_id=magpie`）只拿自己的那把 API 密钥：允许列表只放开它的 `GET /api/desktop/keys`、`GET /api/desktop/keys/:id`（额度卡读实时分组，列表只回本机这一把）和 `POST /api/desktop/keys/rotate`，作用域层不再放宽；别的 Key 读不到、改不动。
 
 工具仅允许 `codex`、`claude`、`opencode`，模型必须属于所选分组实际启用的模型。密钥管理接口只操作本账户密钥：列表/读取返回掩码，创建只在响应中返回一次明文，reveal 需要独立 scope，删除前会拒绝仍被工具引用的密钥。
 每个工具使用独立密钥，重复配置复用有效密钥并更新模型限制；已失效时才创建新密钥。
