@@ -74,6 +74,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/desktop/keys/:id":                          accessTokenScopeRule(model.DesktopKeysReadScope),
 	"PUT /api/desktop/keys/:id":                          accessTokenScopeRule(model.DesktopKeysWriteScope),
 	"DELETE /api/desktop/keys/:id":                       accessTokenScopeRule(model.DesktopKeysWriteScope),
+	"POST /api/desktop/keys/rotate":                      accessTokenScopeRule(model.DesktopKeysWriteScope),
 	"POST /api/desktop/keys/:id/reveal":                  accessTokenScopeRule(model.DesktopKeysRevealScope),
 	// router/api-router.go: top level
 	"GET /api/models":                        accessTokenScopeRule("profile:read"),

@@ -328,11 +328,20 @@ func enforceAccessTokenRoute(c *gin.Context, lookup *accessTokenLookup, abort bo
 	key := c.Request.Method + " " + c.FullPath()
 	if lookup.token != nil && lookup.token.DesktopInstallationId != 0 {
 		if model.IsMagpieInstallation(lookup.installation) {
+			// The switch is a Magpie token's whole grant: nothing else in the
+			// route table widens it, so the scopes layer below is not asked
+			// again (tokens issued before desktop_keys scopes existed keep
+			// working on the routes just added).
 			switch key {
 			case "GET /api/user/self", "GET /api/user/checkin", "POST /api/user/checkin",
 				"GET /api/subscription/self", "GET /api/subscription/plans",
+				// The Magpie plugin's own API key: listing it for the usage
+				// card's live group, and rotating it in place after the user
+				// deleted the key in the console (its old key dies then).
+				"GET /api/desktop/keys", "GET /api/desktop/keys/:id", "POST /api/desktop/keys/rotate",
 				"POST /api/desktop/auth/logout":
 				c.Set(magpieAccessTokenContextKey, true)
+				return true
 			default:
 				if abort {
 					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"success": false, "code": "ACCESS_TOKEN_SCOPE_DENIED", "message": "Magpie authorization cannot access this route."})

@@ -906,3 +906,49 @@ func TestApplyWebSocketSubprotocolAuthorizationReadsRepeatedHeaders(t *testing.T
 	assert.True(t, applyWebSocketSubprotocolAuthorization(header))
 	assert.Equal(t, "Bearer sk-later-field", header.Get("Authorization"))
 }
+
+// A Magpie PAT's grant is the switch in enforceAccessTokenRoute: it may read
+// and reissue its own installation's /v1 key, and nothing else opens up. The
+// routes are checked here, independent of the controller tests, because the
+// allowlist is what decides whether a request reaches its handler at all.
+func TestMagpiePATReachesOnlyItsOwnKeyRoutes(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, model.DB.AutoMigrate(&model.DesktopInstallation{}, &model.DesktopToolKey{}))
+	user := createMiddlewarePATUser(t, "magpie-route-rule", "magpie-route-rule-legacy")
+	raw, pat := createMiddlewareScopedToken(t, user.Id, time.Now().Unix()+3600, "profile:read")
+	require.NoError(t, model.DB.Model(&model.UserAccessToken{}).Where("id = ?", pat.Id).Update("desktop_installation_id", 1).Error)
+	installation := &model.DesktopInstallation{UserId: user.Id, ClientInstallationId: model.MagpieClientID + ":route-test", AccessTokenId: pat.Id, AuthVersion: 1}
+	require.NoError(t, model.DB.Create(installation).Error)
+	require.NoError(t, model.DB.Model(&model.UserAccessToken{}).Where("id = ?", pat.Id).Update("desktop_installation_id", installation.Id).Error)
+
+	ok := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"reached": c.FullPath()}) }
+	router := gin.New()
+	router.GET("/api/user/self", UserAuth(), ok)
+	router.GET("/api/desktop/keys", UserAuth(), ok)
+	router.GET("/api/desktop/keys/:id", UserAuth(), ok)
+	router.POST("/api/desktop/keys/rotate", UserAuth(), ok)
+	// A key route the switch does not name: another key's own operations.
+	router.DELETE("/api/desktop/keys/:id", UserAuth(), ok)
+	router.POST("/api/desktop/keys", UserAuth(), ok)
+
+	for _, test := range []struct {
+		method, path string
+		status       int
+	}{
+		{http.MethodGet, "/api/user/self", http.StatusOK},
+		{http.MethodGet, "/api/desktop/keys", http.StatusOK},
+		{http.MethodGet, "/api/desktop/keys/7", http.StatusOK},
+		{http.MethodPost, "/api/desktop/keys/rotate", http.StatusOK},
+		{http.MethodDelete, "/api/desktop/keys/7", http.StatusForbidden},
+		{http.MethodPost, "/api/desktop/keys", http.StatusForbidden},
+	} {
+		t.Run(test.method+" "+test.path, func(t *testing.T) {
+			request := httptest.NewRequest(test.method, test.path, nil)
+			request.Header.Set("Authorization", "Bearer "+raw)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			assert.Equal(t, test.status, response.Code, response.Body.String())
+		})
+	}
+}
