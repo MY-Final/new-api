@@ -55,7 +55,7 @@ func PrepareSubscriptionRequest(c *gin.Context, info *relaycommon.RelayInfo) err
 		info.UsingGroup = group
 		return nil
 	}
-	subscription, err := model.GetActiveSubscriptionForRoute(info.UserId, group)
+	subscription, err := model.GetActiveSubscriptionRouteWithContext(c, info.UserId, group)
 	if err != nil {
 		return err
 	}
@@ -75,10 +75,10 @@ func PrepareSubscriptionRequest(c *gin.Context, info *relaycommon.RelayInfo) err
 	if outputLimit < 1 || outputLimit > model.MaxSubscriptionOutputTokens {
 		return errors.New("subscription output token limit is invalid")
 	}
-	info.SubscriptionId = subscription.Id
+	info.SubscriptionId = subscription.SubscriptionId
 	info.SubscriptionOutputLimit = outputLimit
-	info.SubscriptionGroupRatio = subscription.RouteGroupRatios[group]
-	info.SubscriptionCostRatio = subscription.RouteGroupCostRatios[group]
+	info.SubscriptionGroupRatio = subscription.Ratio
+	info.SubscriptionCostRatio = subscription.CostRatio
 	info.SubscriptionAllowWalletOverflow = subscription.AllowWalletOverflow
 	return nil
 }
@@ -107,11 +107,11 @@ func bindAutoSubscriptionGroup(c *gin.Context, info *relaycommon.RelayInfo) (str
 	autoGroups := service.GetRequestAutoGroups(c, info.UserGroup)
 	subscriptionGroups := make([]string, 0, len(autoGroups))
 	for _, candidate := range autoGroups {
-		subscription, err := model.GetActiveSubscriptionForRoute(info.UserId, candidate)
+		covered, err := model.HasActiveSubscriptionForGroupWithContext(c, info.UserId, candidate)
 		if err != nil {
 			return "", err
 		}
-		if subscription != nil {
+		if covered {
 			subscriptionGroups = append(subscriptionGroups, candidate)
 		}
 	}

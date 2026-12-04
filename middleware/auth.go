@@ -685,7 +685,7 @@ func TokenAuth() func(c *gin.Context) {
 			}
 			return
 		}
-		if expired, expireErr := model.ExpireDueSubscriptionsForUser(token.UserId); expireErr != nil {
+		if expired, expireErr := model.ExpireDueSubscriptionsForUserWithContext(c, token.UserId); expireErr != nil {
 			common.SysError(common.LogText("failed to expire subscriptions for user %d during token authentication: %s", token.UserId, expireErr.Error()))
 			abortWithOpenAiMessage(c, http.StatusInternalServerError,
 				common.TranslateMessage(c, i18n.MsgDatabaseError))
@@ -734,7 +734,7 @@ func TokenAuth() func(c *gin.Context) {
 		tokenGroup := token.Group
 		if tokenGroup != "" {
 			// check common.UserUsableGroups[userGroup]
-			if _, ok := service.GetUserUsableGroupsForUser(userGroup, token.UserId)[tokenGroup]; !ok {
+			if _, ok := service.GetUserUsableGroupsForUserWithContext(c, userGroup, token.UserId)[tokenGroup]; !ok {
 				abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgAuthTokenGroupForbidden, map[string]any{"Group": tokenGroup}))
 				return
 			}

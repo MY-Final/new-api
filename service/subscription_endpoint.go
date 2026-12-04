@@ -31,7 +31,7 @@ func ValidateSubscriptionEndpoint(c *gin.Context, usingGroup string) *types.NewA
 	if IsFreeGroup(c, usingGroup) {
 		return nil
 	}
-	covered, err := model.HasActiveSubscriptionForGroup(userID, usingGroup)
+	covered, err := model.HasActiveSubscriptionForGroupWithContext(c, userID, usingGroup)
 	if err != nil {
 		return types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 	}

@@ -47,11 +47,27 @@ func GetUserUsableGroups(userGroup string) map[string]string {
 // subscription. These groups can be selected even when they are not part of the
 // normal UserUsableGroups configuration.
 func GetUserUsableGroupsForUser(userGroup string, userId int) map[string]string {
+	return getUserUsableGroupsForUser(nil, userGroup, userId)
+}
+
+// GetUserUsableGroupsForUserWithContext reuses the request snapshot of the
+// user's active subscriptions instead of querying them again.
+func GetUserUsableGroupsForUserWithContext(c *gin.Context, userGroup string, userId int) map[string]string {
+	return getUserUsableGroupsForUser(c, userGroup, userId)
+}
+
+func getUserUsableGroupsForUser(c *gin.Context, userGroup string, userId int) map[string]string {
 	groups := GetUserUsableGroups(userGroup)
 	if userId <= 0 {
 		return groups
 	}
-	routeGroups, err := model.GetActiveSubscriptionRouteGroups(userId)
+	var routeGroups []string
+	var err error
+	if c != nil {
+		routeGroups, err = model.GetActiveSubscriptionRouteGroupsWithContext(c, userId)
+	} else {
+		routeGroups, err = model.GetActiveSubscriptionRouteGroups(userId)
+	}
 	if err != nil {
 		common.SysError(common.LogText("failed to load active subscription route groups for user %d: %s", userId, err.Error()))
 		return groups
@@ -91,17 +107,17 @@ func IsUserSelectableGroupForUser(userGroup string, userId int, groupName string
 
 // GetUserAutoGroup 根据用户分组获取自动分组设置
 func GetUserAutoGroup(userGroup string) []string {
-	return getUserAutoGroup(userGroup, 0)
+	return getUserAutoGroup(nil, userGroup, 0)
 }
 
 func GetUserAutoGroupForUser(userGroup string, userId int) []string {
-	return getUserAutoGroup(userGroup, userId)
+	return getUserAutoGroup(nil, userGroup, userId)
 }
 
-func getUserAutoGroup(userGroup string, userId int) []string {
+func getUserAutoGroup(c *gin.Context, userGroup string, userId int) []string {
 	autoGroups := make([]string, 0)
 	seen := make(map[string]struct{})
-	usableGroups := GetUserUsableGroupsForUser(userGroup, userId)
+	usableGroups := getUserUsableGroupsForUser(c, userGroup, userId)
 	for _, group := range setting.GetAutoGroups() {
 		_, usable := usableGroups[group]
 		if group == "" || group == "auto" || !usable || !ratio_setting.ContainsGroupRatio(group) {
@@ -119,18 +135,18 @@ func getUserAutoGroup(userGroup string, userId int) []string {
 // FilterUserTokenAutoGroups applies current permissions before the current
 // per-token limit. It intentionally does not fall back to the global Auto list.
 func FilterUserTokenAutoGroups(userGroup string, groups []string) []string {
-	return filterUserTokenAutoGroups(userGroup, 0, groups)
+	return filterUserTokenAutoGroups(nil, userGroup, 0, groups)
 }
 
 func FilterUserTokenAutoGroupsForUser(userGroup string, userId int, groups []string) []string {
-	return filterUserTokenAutoGroups(userGroup, userId, groups)
+	return filterUserTokenAutoGroups(nil, userGroup, userId, groups)
 }
 
-func filterUserTokenAutoGroups(userGroup string, userId int, groups []string) []string {
+func filterUserTokenAutoGroups(c *gin.Context, userGroup string, userId int, groups []string) []string {
 	maxCount := setting.GetMaxTokenAutoGroups()
 	filtered := make([]string, 0, min(len(groups), maxCount))
 	seen := make(map[string]struct{})
-	usableGroups := GetUserUsableGroupsForUser(userGroup, userId)
+	usableGroups := getUserUsableGroupsForUser(c, userGroup, userId)
 	for _, group := range groups {
 		_, usable := usableGroups[group]
 		if group == "" || group == "auto" || !usable || !ratio_setting.ContainsGroupRatio(group) {
@@ -159,7 +175,7 @@ func GetRequestAutoGroups(c *gin.Context, userGroup string) []string {
 func GetRequestAutoGroupsForUser(c *gin.Context, userGroup string, userId int) []string {
 	value, ok := common.GetContextKey(c, constant.ContextKeyTokenAutoGroups)
 	if !ok {
-		return GetUserAutoGroupForUser(userGroup, userId)
+		return getUserAutoGroup(c, userGroup, userId)
 	}
 	groups, ok := value.([]string)
 	if !ok {
@@ -168,7 +184,7 @@ func GetRequestAutoGroupsForUser(c *gin.Context, userGroup string, userId int) [
 	if common.GetContextKeyBool(c, constant.ContextKeyIsPublicAccess) {
 		return groups
 	}
-	return FilterUserTokenAutoGroupsForUser(userGroup, userId, groups)
+	return filterUserTokenAutoGroups(c, userGroup, userId, groups)
 }
 
 // GetGroupsEnabledModels 按 groups 顺序获取各分组启用的模型并去重

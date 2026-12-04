@@ -114,7 +114,7 @@ func AcquireRequestConcurrency(c *gin.Context) (func(), *types.NewAPIError) {
 	if apiErr := service.ValidateSubscriptionEndpoint(c, usingGroup); apiErr != nil {
 		return noop, apiErr
 	}
-	subscriptionID, limit, err := model.GetActiveSubscriptionConcurrency(userID, usingGroup)
+	subscriptionID, limit, err := model.GetActiveSubscriptionConcurrencyWithContext(c, userID, usingGroup)
 	if err == nil && subscriptionID > 0 && limit > 0 {
 		scopes = append(scopes, concurrency.Scope{Name: fmt.Sprintf("subscription:%d", subscriptionID), Limit: limit})
 	}
