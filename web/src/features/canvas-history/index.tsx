@@ -24,6 +24,7 @@ import {
   ListChecks,
   Loader2,
   RotateCcw,
+  Search,
   Trash2,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -32,11 +33,18 @@ import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CopyButton } from '@/components/copy-button'
+import { EmptyState } from '@/components/empty-state'
 import { ImagePreviewDialog } from '@/components/image-preview-dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import {
   HISTORY_MAX_ENTRIES,
   STORAGE_KEYS,
@@ -57,6 +65,7 @@ import {
   subscribeHistoryChanges,
   type CanvasHistoryEntry,
 } from '@/features/canvas/lib/history'
+import { formatDateTimeStr } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -67,6 +76,7 @@ export function CanvasHistory() {
   const navigate = useNavigate()
   const userId = useAuthStore((state) => state.auth.user?.id)
   const [entries, setEntries] = useState<CanvasHistoryEntry[]>([])
+  const [query, setQuery] = useState('')
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [preview, setPreview] = useState<{
     src: string
@@ -89,6 +99,14 @@ export function CanvasHistory() {
   const busyActionRef = useRef<string | null>(null)
   const loadRequestRef = useRef(0)
   const [loadedUserId, setLoadedUserId] = useState<number | null | undefined>()
+  const normalizedQuery = query.trim().toLocaleLowerCase()
+  const matchesQuery = (entry: CanvasHistoryEntry, search: string) =>
+    [entry.prompt, entry.model, entry.group, entry.size].some((value) =>
+      value.toLocaleLowerCase().includes(search)
+    )
+  const filteredEntries = normalizedQuery
+    ? entries.filter((entry) => matchesQuery(entry, normalizedQuery))
+    : entries
 
   const setBusyActionValue = (value: string | null) => {
     busyActionRef.current = value
@@ -152,7 +170,7 @@ export function CanvasHistory() {
     if (busyActionRef.current || selectedIds.size === 0) return
     setBusyActionValue('batch-download')
     try {
-      for (const entry of entries) {
+      for (const entry of filteredEntries) {
         if (!selectedIds.has(entry.id)) continue
         const success = await downloadImage(
           entry.image,
@@ -166,6 +184,20 @@ export function CanvasHistory() {
     } finally {
       setBusyActionValue(null)
     }
+  }
+
+  const handleSearchChange = (value: string) => {
+    setQuery(value)
+    const nextQuery = value.trim().toLocaleLowerCase()
+    if (!nextQuery) return
+    const visibleIds = new Set(
+      entries
+        .filter((entry) => matchesQuery(entry, nextQuery))
+        .map((entry) => entry.id)
+    )
+    setSelectedIds(
+      (current) => new Set([...current].filter((id) => visibleIds.has(id)))
+    )
   }
 
   const handleConfirmDelete = async () => {
@@ -250,11 +282,12 @@ export function CanvasHistory() {
   }
 
   const allSelected =
-    entries.length > 0 && entries.every((item) => selectedIds.has(item.id))
+    filteredEntries.length > 0 &&
+    filteredEntries.every((item) => selectedIds.has(item.id))
 
   const toggleSelectAll = () => {
     setSelectedIds(
-      allSelected ? new Set() : new Set(entries.map((item) => item.id))
+      allSelected ? new Set() : new Set(filteredEntries.map((item) => item.id))
     )
   }
 
@@ -280,6 +313,8 @@ export function CanvasHistory() {
     try {
       await clearHistory(userId)
       setEntries([])
+      setSelectedIds(new Set())
+      setSelectMode(false)
       setBrokenIds(new Set())
       setClearOpen(false)
       toast.success(t('Drawing records cleared.'))
@@ -358,7 +393,7 @@ export function CanvasHistory() {
       data-testid='canvas-history-scroll'
       className='min-h-0 flex-1 overflow-y-auto p-6'
     >
-      <div className='mx-auto max-w-6xl'>
+      <div className='mx-auto max-w-7xl'>
         <div className='flex flex-wrap items-start justify-between gap-3'>
           <div>
             <h1 className='text-lg font-bold'>{t('Drawing Records')}</h1>
@@ -437,7 +472,28 @@ export function CanvasHistory() {
             </div>
           )}
         </div>
-
+        {entries.length > 0 && (
+          <div className='mt-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
+            <InputGroup className='w-full sm:max-w-md'>
+              <InputGroupAddon align='inline-start'>
+                <Search className='text-muted-foreground h-4 w-4' />
+              </InputGroupAddon>
+              <InputGroupInput
+                type='search'
+                value={query}
+                onChange={(event) => handleSearchChange(event.target.value)}
+                placeholder={t('Search...')}
+                aria-label={t('Search drawing records')}
+              />
+            </InputGroup>
+            <p className='text-muted-foreground text-xs' aria-live='polite'>
+              {t('Showing {{shown}} of {{total}} records', {
+                shown: filteredEntries.length,
+                total: entries.length,
+              })}
+            </p>
+          </div>
+        )}
         {migrationCount !== null && (
           <Alert className='mt-6'>
             <History className='h-4 w-4' />
@@ -474,15 +530,34 @@ export function CanvasHistory() {
             </AlertDescription>
           </Alert>
         )}
-
-        {entries.length === 0 ? (
-          <div className='border-border text-muted-foreground mt-6 flex h-64 flex-col items-center justify-center gap-2 rounded-xl border text-sm'>
-            <History className='h-8 w-8' />
-            <span>{t('No drawing records yet.')}</span>
-          </div>
-        ) : (
-          <div className='mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
-            {entries.map((entry) => {
+        {entries.length === 0 && (
+          <EmptyState
+            icon={History}
+            title={t('No drawing records yet.')}
+            bordered
+            className='mt-6'
+          />
+        )}
+        {entries.length > 0 && filteredEntries.length === 0 && (
+          <EmptyState
+            icon={Search}
+            title={t('No matching results')}
+            description={t(
+              'No results for "{{query}}". Try adjusting your search or filters.',
+              { query }
+            )}
+            action={
+              <Button variant='outline' onClick={() => handleSearchChange('')}>
+                {t('Clear search')}
+              </Button>
+            }
+            bordered
+            className='mt-6'
+          />
+        )}
+        {filteredEntries.length > 0 && (
+          <div className='mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3'>
+            {filteredEntries.map((entry) => {
               const broken = brokenIds.has(entry.id)
               const imageAlt = entry.prompt || t('Generated image')
               const imageNode = (
@@ -523,25 +598,27 @@ export function CanvasHistory() {
                 <Card
                   key={entry.id}
                   className={cn(
-                    'overflow-hidden',
+                    'group gap-0 overflow-hidden py-0 transition-shadow hover:shadow-md',
                     selectMode &&
                       selectedIds.has(entry.id) &&
-                      'ring-primary ring-2'
+                      'ring-primary ring-2 ring-offset-2'
                   )}
                 >
-                  <div className='bg-muted relative aspect-square'>
+                  <div className='bg-muted relative aspect-[4/3]'>
                     {media}
                     {selectMode ? (
                       <div className='absolute top-2 left-2'>
                         <Checkbox
                           checked={selectedIds.has(entry.id)}
                           onCheckedChange={() => toggleSelected(entry.id)}
-                          aria-label={t('Select {{name}}', { name: imageAlt })}
+                          aria-label={t('Select {{name}}', {
+                            name: imageAlt,
+                          })}
                           className='bg-background'
                         />
                       </div>
                     ) : (
-                      <div className='absolute top-2 right-2 flex gap-1'>
+                      <div className='absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'>
                         {!broken && (
                           <Button
                             variant='secondary'
@@ -569,9 +646,12 @@ export function CanvasHistory() {
                       </div>
                     )}
                   </div>
-                  <CardContent className='space-y-2 p-3'>
+                  <CardContent className='flex flex-1 flex-col gap-3 p-4'>
                     <div className='flex items-start gap-1'>
-                      <p className='text-muted-foreground line-clamp-2 min-w-0 flex-1 text-xs'>
+                      <p
+                        className='text-foreground line-clamp-2 min-w-0 flex-1 text-sm font-medium'
+                        title={entry.prompt}
+                      >
                         {entry.prompt || t('No prompt')}
                       </p>
                       {entry.prompt && (
@@ -582,18 +662,29 @@ export function CanvasHistory() {
                         />
                       )}
                     </div>
-                    <div className='text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-[11px]'>
-                      <span>{entry.model}</span>
-                      <span>{entry.group}</span>
-                      <span>{entry.size}</span>
-                      <span>{new Date(entry.createdAt).toLocaleString()}</span>
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <Badge
+                        variant='secondary'
+                        className='max-w-full truncate'
+                      >
+                        {entry.model}
+                      </Badge>
+                      <span className='text-muted-foreground text-xs'>
+                        {entry.group} · {entry.size}
+                      </span>
                     </div>
+                    <time
+                      dateTime={new Date(entry.createdAt).toISOString()}
+                      className='text-muted-foreground text-xs'
+                    >
+                      {formatDateTimeStr(new Date(entry.createdAt))}
+                    </time>
                     {entry.temporary && (
                       <p className='text-warning text-xs'>
                         {t('Temporary image link may expire.')}
                       </p>
                     )}
-                    <div className='flex flex-wrap gap-2'>
+                    <div className='mt-auto flex flex-wrap gap-1 border-t pt-2'>
                       <Button
                         variant='ghost'
                         size='sm'
@@ -647,7 +738,6 @@ export function CanvasHistory() {
             })}
           </div>
         )}
-
         <ImagePreviewDialog
           src={preview?.src ?? null}
           alt={preview?.alt}

@@ -298,6 +298,98 @@ describe('CanvasHistory', () => {
     expect(scrollContainer.className).toContain('min-h-0')
   })
 
+  test('searches prompts, models, groups, and sizes case-insensitively', async () => {
+    const secondEntry = {
+      ...entry,
+      id: 'entry-2',
+      prompt: 'a red boat',
+      model: 'gpt-image-2.6-flare',
+      group: 'codex-pro',
+      size: '4096x4096',
+    }
+    mocks.loadHistory.mockResolvedValueOnce([entry, secondEntry])
+    render(<CanvasHistory />)
+
+    const search = await screen.findByRole('searchbox', {
+      name: 'Search drawing records',
+    })
+    const searches = [
+      ['blue house', entry.prompt, secondEntry.prompt],
+      ['gpt-image-2.6', secondEntry.prompt, entry.prompt],
+      ['codex-pro', secondEntry.prompt, entry.prompt],
+      ['4096', secondEntry.prompt, entry.prompt],
+    ]
+    for (const [query, visiblePrompt, hiddenPrompt] of searches) {
+      fireEvent.change(search, { target: { value: query.toUpperCase() } })
+      expect(screen.getByAltText(visiblePrompt)).toBeVisible()
+      expect(screen.queryByAltText(hiddenPrompt)).not.toBeInTheDocument()
+      expect(screen.getByText('Showing 1 of 2 records')).toBeVisible()
+    }
+  })
+
+  test('clears an unmatched search and restores all records', async () => {
+    mocks.loadHistory.mockResolvedValueOnce([entry])
+    render(<CanvasHistory />)
+
+    const search = await screen.findByRole('searchbox', {
+      name: 'Search drawing records',
+    })
+    fireEvent.change(search, { target: { value: 'not-found' } })
+    expect(await screen.findByText('No matching results')).toBeVisible()
+    expect(screen.queryByAltText(entry.prompt)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+
+    expect(search).toHaveValue('')
+    expect(screen.getByAltText(entry.prompt)).toBeVisible()
+  })
+
+  test('selects and deletes only the filtered search results', async () => {
+    const secondEntry = { ...entry, id: 'entry-2', prompt: 'a red boat' }
+    mocks.loadHistory.mockResolvedValueOnce([entry, secondEntry])
+    render(<CanvasHistory />)
+
+    const search = await screen.findByRole('searchbox', {
+      name: 'Search drawing records',
+    })
+    fireEvent.change(search, { target: { value: 'red boat' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
+    expect(screen.getByText('Selected 1 item(s)')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }))
+    const dialog = await screen.findByRole('alertdialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() =>
+      expect(mocks.removeHistoryEntries).toHaveBeenCalledWith(7, [
+        secondEntry.id,
+      ])
+    )
+    expect(screen.getByText('No matching results')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+    expect(screen.getByAltText(entry.prompt)).toBeVisible()
+  })
+
+  test('drops hidden selections when the search changes', async () => {
+    const secondEntry = { ...entry, id: 'entry-2', prompt: 'a red boat' }
+    mocks.loadHistory.mockResolvedValueOnce([entry, secondEntry])
+    render(<CanvasHistory />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Select' }))
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: `Select ${entry.prompt}` })
+    )
+    fireEvent.change(
+      screen.getByRole('searchbox', { name: 'Search drawing records' }),
+      { target: { value: 'red boat' } }
+    )
+
+    expect(screen.getByText('Selected 0 item(s)')).toBeVisible()
+    expect(
+      screen.getByRole('checkbox', { name: 'Select all' })
+    ).not.toBeChecked()
+  })
+
   test('labels temporary image links clearly', async () => {
     mocks.loadHistory.mockResolvedValueOnce([{ ...entry, temporary: true }])
     render(<CanvasHistory />)
