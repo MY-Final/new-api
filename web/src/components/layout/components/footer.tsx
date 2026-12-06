@@ -20,6 +20,7 @@ import { Link } from '@tanstack/react-router'
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { HtmlContent } from '@/components/html-content'
 import { useContactSettings } from '@/features/contact/use-contact-settings'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
@@ -234,9 +235,10 @@ export function Footer(props: FooterProps) {
 
           {footerHtml ? (
             <div className='flex max-w-xl flex-col items-start gap-5'>
-              <div
+              <HtmlContent
+                variant='embedded'
+                content={footerHtml}
                 className='custom-footer text-muted-foreground text-sm leading-6'
-                dangerouslySetInnerHTML={{ __html: footerHtml }}
               />
               <ContactInfo />
             </div>
