@@ -37,6 +37,8 @@ const t = ((key: string, options?: Record<string, unknown>) => {
 const baseApiKey: ApiKey = {
   id: 1,
   name: 'test',
+  note: '',
+  color: '',
   key: 'sk-test',
   status: 1,
   remain_quota: 0,
@@ -55,6 +57,49 @@ const baseApiKey: ApiKey = {
 }
 
 describe('API key Auto group form mapping', () => {
+  test('maps API key notes and colors through create and edit payloads', () => {
+    const values = {
+      ...getApiKeyFormDefaultValues(false),
+      name: 'production',
+      note: 'Production application',
+      color: 'purple',
+    }
+
+    expect(transformFormDataToPayload(values)).toMatchObject({
+      name: 'production',
+      note: 'Production application',
+      color: 'purple',
+    })
+    expect(
+      transformApiKeyToFormDefaults({
+        ...baseApiKey,
+        note: values.note,
+        color: values.color,
+      })
+    ).toMatchObject({
+      note: values.note,
+      color: values.color,
+    })
+    expect(
+      getApiKeyFormSchema(t).safeParse({
+        ...values,
+        note: 'x'.repeat(201),
+      }).success
+    ).toBe(false)
+    expect(
+      getApiKeyFormSchema(t).safeParse({
+        ...values,
+        color: 'rainbow',
+      }).success
+    ).toBe(false)
+    expect(
+      getApiKeyFormSchema(t).safeParse({
+        ...values,
+        color: 'purple',
+      }).success
+    ).toBe(true)
+  })
+
   test('treats legacy token responses without auto_groups as inheritance', () => {
     const legacyApiKey: Record<string, unknown> = { ...baseApiKey }
     delete legacyApiKey.auto_groups

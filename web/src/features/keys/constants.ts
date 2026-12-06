@@ -72,6 +72,21 @@ export const API_KEY_STATUS_OPTIONS = Object.values(API_KEY_STATUSES).map(
 
 export const DEFAULT_GROUP = '' as const
 
+export const API_KEY_COLORS = [
+  'blue',
+  'green',
+  'purple',
+  'orange',
+  'pink',
+  'slate',
+  'red',
+  'amber',
+  'cyan',
+  'teal',
+  'indigo',
+  'yellow',
+] as const
+
 // ============================================================================
 // Error Messages (i18n keys: use t(ERROR_MESSAGES.xxx) when displaying)
 // ============================================================================

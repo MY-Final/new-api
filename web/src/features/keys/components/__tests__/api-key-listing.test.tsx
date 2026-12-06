@@ -86,6 +86,46 @@ await i18n.init({
 })
 const clients: QueryClient[] = []
 
+function NameTable(props: { apiKey: ApiKey }) {
+  const columns = useApiKeysColumns(now).filter(
+    (column) => 'accessorKey' in column && column.accessorKey === 'name'
+  )
+  const table = useReactTable({
+    columns,
+    data: [props.apiKey],
+    getCoreRowModel: getCoreRowModel(),
+  })
+  return (
+    <table>
+      <thead>
+        {table.getHeaderGroups().map((group) => (
+          <tr key={group.id}>
+            {group.headers.map((header) => (
+              <th key={header.id}>
+                {flexRender(
+                  header.column.columnDef.header,
+                  header.getContext()
+                )}
+              </th>
+            ))}
+          </tr>
+        ))}
+      </thead>
+      <tbody>
+        {table.getRowModel().rows.map((row) => (
+          <tr key={row.id}>
+            {row.getVisibleCells().map((cell) => (
+              <td key={cell.id}>
+                {flexRender(cell.column.columnDef.cell, cell.getContext())}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
 function QuotaTable(props: { apiKey: ApiKey }) {
   const columns = useApiKeysColumns(now).filter(
     (column) => column.id === 'quota'
@@ -152,6 +192,41 @@ afterEach(() => {
   localStorage.clear()
   clients.splice(0).forEach((client) => client.clear())
   useSystemConfigStore.getState().setConfig({ currency: testCurrency })
+})
+
+it('shows the note and a left color border beside the API key name', () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={new QueryClient()}>
+        <NameTable
+          apiKey={{ ...key, note: 'Production app', color: 'purple' }}
+        />
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+
+  expect(screen.getByText('production')).toBeVisible()
+  expect(screen.getByText('Production app')).toBeVisible()
+  expect(screen.queryByText('Purple')).not.toBeInTheDocument()
+  expect(screen.getByText('production').parentElement).toHaveClass('border-l-2')
+  expect(screen.getByText('production').parentElement).toHaveStyle({
+    borderLeftColor: 'var(--color-purple-500)',
+  })
+})
+
+it('shows a custom hexadecimal left color border', () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={new QueryClient()}>
+        <NameTable apiKey={{ ...key, color: '#12abef' }} />
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+
+  expect(screen.getByText('production').parentElement).toHaveStyle({
+    borderLeftColor: '#12abef',
+  })
+  expect(screen.queryByText('#12abef')).not.toBeInTheDocument()
 })
 
 it('shows desktop remaining and used amounts side by side without labels, with the currency only in the header', () => {

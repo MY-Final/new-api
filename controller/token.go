@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -21,6 +22,33 @@ import (
 type tokenAutoGroupsInput struct {
 	Set    bool
 	Groups []string
+}
+
+func validTokenColor(color string) bool {
+	switch color {
+	case "", "blue", "green", "purple", "orange", "pink", "slate",
+		"red", "amber", "cyan", "teal", "indigo", "yellow":
+		return true
+	default:
+		return len(color) == 7 && strings.HasPrefix(color, "#") &&
+			strings.Trim(color[1:], "0123456789abcdefABCDEF") == ""
+	}
+}
+
+func validateTokenMetadata(c *gin.Context, token *model.Token) bool {
+	if len(token.Name) > 50 {
+		common.ApiErrorT(c, "Token name is too long")
+		return false
+	}
+	if utf8.RuneCountInString(token.Note) > 200 {
+		common.ApiErrorT(c, "Note cannot exceed 200 characters")
+		return false
+	}
+	if !validTokenColor(token.Color) {
+		common.ApiErrorT(c, "Invalid token color")
+		return false
+	}
+	return true
 }
 
 func (input *tokenAutoGroupsInput) UnmarshalJSON(data []byte) error {
@@ -334,8 +362,7 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	token := request.Token
-	if len(token.Name) > 50 {
-		common.ApiErrorT(c, "Token name is too long")
+	if !validateTokenMetadata(c, &token) {
 		return
 	}
 	if token.MaxConcurrency < 0 {
@@ -384,6 +411,8 @@ func AddToken(c *gin.Context) {
 	cleanToken := model.Token{
 		UserId:             c.GetInt("id"),
 		Name:               token.Name,
+		Note:               token.Note,
+		Color:              token.Color,
 		Key:                key,
 		CreatedTime:        common.GetTimestamp(),
 		AccessedTime:       common.GetTimestamp(),
@@ -456,8 +485,7 @@ func UpdateToken(c *gin.Context) {
 	if token.Id > 0 {
 		params["id"] = token.Id
 	}
-	if len(token.Name) > 50 {
-		common.ApiErrorT(c, "Token name is too long")
+	if !validateTokenMetadata(c, &token) {
 		return
 	}
 	if token.MaxConcurrency < 0 {
@@ -501,6 +529,8 @@ func UpdateToken(c *gin.Context) {
 	} else {
 		// If you add more fields, please also update token.Update()
 		cleanToken.Name = token.Name
+		cleanToken.Note = token.Note
+		cleanToken.Color = token.Color
 		cleanToken.ExpiredTime = token.ExpiredTime
 		cleanToken.RemainQuota = token.RemainQuota
 		cleanToken.UnlimitedQuota = token.UnlimitedQuota
@@ -537,6 +567,8 @@ func UpdateToken(c *gin.Context) {
 			changed bool
 		}{
 			{"name", previous.Name != cleanToken.Name},
+			{"note", previous.Note != cleanToken.Note},
+			{"color", previous.Color != cleanToken.Color},
 			{"expired_time", previous.ExpiredTime != cleanToken.ExpiredTime},
 			{"remain_quota", previous.RemainQuota != cleanToken.RemainQuota},
 			{"unlimited_quota", previous.UnlimitedQuota != cleanToken.UnlimitedQuota},

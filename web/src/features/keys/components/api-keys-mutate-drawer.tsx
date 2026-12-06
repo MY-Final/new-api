@@ -86,6 +86,7 @@ import {
   transformApiKeyToFormDefaults,
 } from '../lib'
 import type { ApiKey, CreatedApiKey } from '../types'
+import { ApiKeyColorPicker } from './api-key-color-picker'
 import { ApiKeyGroupCombobox } from './api-key-group-combobox'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
@@ -397,6 +398,42 @@ export function ApiKeysMutateDrawer({
                     <FormLabel>{t('Name')}</FormLabel>
                     <FormControl>
                       <Input {...field} placeholder={t('Enter a name')} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='note'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Note')}</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        {...field}
+                        rows={2}
+                        maxLength={200}
+                        placeholder={t('Add an optional note')}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='color'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Color')}</FormLabel>
+                    <FormControl>
+                      <ApiKeyColorPicker
+                        value={field.value}
+                        onChange={field.onChange}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

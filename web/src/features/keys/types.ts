@@ -25,6 +25,8 @@ import { z } from 'zod'
 export const apiKeySchema = z.object({
   id: z.number(),
   name: z.string(),
+  note: z.string().optional().default(''),
+  color: z.string().optional().default(''),
   key: z.string(),
   status: z.number(), // 1: enabled, 2: disabled, 3: expired, 4: exhausted
   remain_quota: z.number(),
@@ -92,6 +94,8 @@ export interface CreatedApiKey {
 
 export interface ApiKeyFormData {
   name: string
+  note: string
+  color: string
   remain_quota: number
   expired_time: number
   unlimited_quota: boolean

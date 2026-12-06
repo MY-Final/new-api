@@ -42,6 +42,8 @@ type tokenPageResponse struct {
 type tokenResponseItem struct {
 	ID     int    `json:"id"`
 	Name   string `json:"name"`
+	Note   string `json:"note"`
+	Color  string `json:"color"`
 	Key    string `json:"key"`
 	Status int    `json:"status"`
 }
@@ -72,6 +74,8 @@ type legacyToken struct {
 	UsedQuota          int     `gorm:"default:0"`
 	Group              string  `gorm:"column:group;default:''"`
 	CrossGroupRetry    bool
+	Note               string         `gorm:"type:varchar(200);not null;default:''"`
+	Color              string         `gorm:"type:varchar(16);not null;default:''"`
 	DeletedAt          gorm.DeletedAt `gorm:"index"`
 }
 
@@ -372,6 +376,11 @@ func runTokenMigrationCompatibilityTest(t *testing.T, db *gorm.DB, dialect strin
 	}
 	require.True(t, db.Migrator().HasColumn(&model.Token{}, "allow_user_quota_query"))
 	assert.False(t, migratedToken.AllowUserQuotaQuery, "tokens created before the upgrade keep user quota queries off")
+	for range 2 {
+		migrateTokenControllerTestDB(t, db)
+	}
+	assert.Empty(t, migratedToken.Note)
+	assert.Empty(t, migratedToken.Color)
 
 	inserted := model.Token{
 		UserId:             8,
@@ -465,6 +474,76 @@ func TestGetAllTokensMasksKeyInResponse(t *testing.T) {
 	if strings.Contains(recorder.Body.String(), token.Key) {
 		t.Fatalf("list response leaked raw token key: %s", recorder.Body.String())
 	}
+}
+
+func TestTokenMetadataLifecycle(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	token := seedToken(t, db, 1, "metadata", "metadata-key")
+	token.Note = "Before update"
+	token.Color = "blue"
+	require.NoError(t, token.Update())
+
+	ctx, recorder := newAuthenticatedContext(t, http.MethodPut, "/api/token/", map[string]any{
+		"id": token.Id, "name": "metadata", "note": "Updated note", "color": "purple",
+		"unlimited_quota": true, "expired_time": -1, "group": "default",
+	}, 1)
+	UpdateToken(ctx)
+	response := decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	var updated tokenResponseItem
+	require.NoError(t, common.Unmarshal(response.Data, &updated))
+	assert.Equal(t, "Updated note", updated.Note)
+	assert.Equal(t, "purple", updated.Color)
+
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/", map[string]any{
+		"id": token.Id, "name": "metadata", "note": "", "color": "",
+		"unlimited_quota": true, "expired_time": -1, "group": "default",
+	}, 1)
+	UpdateToken(ctx)
+	require.True(t, decodeAPIResponse(t, recorder).Success)
+	var cleared model.Token
+	require.NoError(t, db.First(&cleared, token.Id).Error)
+	assert.Empty(t, cleared.Note)
+	assert.Empty(t, cleared.Color)
+}
+
+func TestAddTokenValidatesMetadata(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		field string
+		value any
+	}{
+		{name: "note too long", field: "note", value: strings.Repeat("x", 201)},
+		{name: "invalid color", field: "color", value: "rainbow"},
+		{name: "short hex color", field: "color", value: "#abc"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			db := setupTokenControllerTestDB(t)
+			seedToken(t, db, 2, "other-user", "other-user-key")
+			request := map[string]any{
+				"name": "metadata", "unlimited_quota": true, "expired_time": -1, "group": "default",
+			}
+			request[test.field] = test.value
+			ctx, recorder := newAuthenticatedContext(t, http.MethodPost, "/api/token/", request, 1)
+			AddToken(ctx)
+			response := decodeAPIResponse(t, recorder)
+			assert.False(t, response.Success)
+			if test.field == "note" {
+				assert.Contains(t, recorder.Body.String(), "200")
+			} else {
+				assert.Contains(t, recorder.Body.String(), "Invalid token color")
+			}
+		})
+	}
+}
+
+func TestTokenMetadataAcceptsCustomColorAndUnicodeNote(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	token := seedToken(t, db, 1, "metadata", "metadata-custom-key")
+	token.Note = strings.Repeat("界", 200)
+	token.Color = "#12AbEf"
+	require.NoError(t, token.Update())
+	assert.True(t, validTokenColor(token.Color))
 }
 
 func TestSearchTokensMasksKeyInResponse(t *testing.T) {

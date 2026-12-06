@@ -21,7 +21,7 @@ import { z } from 'zod'
 
 import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
 
-import { DEFAULT_GROUP } from '../constants'
+import { API_KEY_COLORS, DEFAULT_GROUP } from '../constants'
 import type { ApiKey, ApiKeyFormData } from '../types'
 
 // ============================================================================
@@ -35,6 +35,15 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
   return z
     .object({
       name: z.string().min(1, t('Please enter a name')),
+      note: z.string().max(200, t('Note cannot exceed 200 characters')),
+      color: z.union(
+        [
+          z.literal(''),
+          z.enum(API_KEY_COLORS),
+          z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        ],
+        t('Invalid token color')
+      ),
       remain_quota_dollars: z.number().optional(),
       expired_time: z.date().nullable(),
       unlimited_quota: z.boolean(),
@@ -107,6 +116,8 @@ export type ApiKeyFormValues = z.infer<ReturnType<typeof getApiKeyFormSchema>>
 
 export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
   name: '',
+  note: '',
+  color: '',
   remain_quota_dollars: 10,
   expired_time: null,
   unlimited_quota: true,
@@ -145,6 +156,8 @@ export function transformFormDataToPayload(
 ): ApiKeyFormData {
   return {
     name: data.name,
+    note: data.note,
+    color: data.color,
     remain_quota: data.unlimited_quota
       ? 0
       : parseQuotaFromDollars(data.remain_quota_dollars || 0),
@@ -183,6 +196,8 @@ export function transformApiKeyToFormDefaults(
 
   return {
     name: apiKey.name,
+    note: apiKey.note || '',
+    color: apiKey.color || '',
     remain_quota_dollars: apiKey.unlimited_quota
       ? 0
       : quotaUnitsToDollars(apiKey.remain_quota),

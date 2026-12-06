@@ -25,6 +25,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { useMediaQuery } from '@/hooks'
 import { toIntlLocale } from '@/i18n/languages'
 import { getCurrencyDisplay } from '@/lib/currency'
+import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { API_KEY_STATUSES } from '../constants'
@@ -82,9 +83,33 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
       {
         accessorKey: 'name',
         header: t('Name'),
-        cell: ({ row }) => (
-          <span className='font-medium'>{row.getValue('name')}</span>
-        ),
+        cell: ({ row }) => {
+          const apiKey = row.original
+          return (
+            <div
+              className={cn(
+                'flex min-w-0 flex-col gap-1',
+                apiKey.color && 'border-l-2 py-0.5 pl-3'
+              )}
+              style={
+                apiKey.color
+                  ? {
+                      borderLeftColor: apiKey.color.startsWith('#')
+                        ? apiKey.color
+                        : `var(--color-${apiKey.color}-500)`,
+                    }
+                  : undefined
+              }
+            >
+              <span className='truncate font-medium'>{apiKey.name}</span>
+              {apiKey.note && (
+                <span className='text-muted-foreground line-clamp-2 text-xs whitespace-normal'>
+                  {apiKey.note}
+                </span>
+              )}
+            </div>
+          )
+        },
         size: 180,
         meta: { mobileTitle: true },
       },

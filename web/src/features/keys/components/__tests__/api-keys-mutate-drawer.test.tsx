@@ -172,6 +172,7 @@ function findButton(text: string, required = true): HTMLButtonElement | null {
 }
 
 function getControlByLabel(labelText: 'Name' | 'Quantity'): HTMLInputElement
+function getControlByLabel(labelText: 'Note'): HTMLTextAreaElement
 function getControlByLabel(labelText: 'Group'): HTMLButtonElement
 function getControlByLabel(labelText: 'Auto group order'): HTMLElement
 function getControlByLabel(labelText: string): HTMLElement {
@@ -195,7 +196,10 @@ function getControlByLabel(labelText: string): HTMLElement {
   return control
 }
 
-function changeInput(input: HTMLInputElement, value: string): void {
+function changeInput(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string
+): void {
   fireEvent.input(input, { target: { value } })
 }
 
@@ -230,6 +234,44 @@ afterEach(() => {
 })
 
 describe('API keys mutate drawer Auto group integration', () => {
+  test.each([
+    { color: 'purple', custom: false },
+    { color: '#12abef', custom: true },
+  ])(
+    'submits a note and the selected $color color',
+    async ({ color, custom }) => {
+      const createdPayloads: Array<Record<string, unknown>> = []
+      installApiFixtures(createdPayloads)
+      await renderCreateDrawer()
+
+      changeInput(getControlByLabel('Name'), 'metadata')
+      changeInput(getControlByLabel('Note'), 'Production application')
+      if (custom) {
+        fireEvent.change(screen.getByLabelText('Custom color'), {
+          target: { value: color },
+        })
+      } else {
+        fireEvent.click(screen.getByRole('button', { name: 'Purple' }))
+      }
+      if (custom) {
+        expect(screen.getByLabelText('Custom color')).toHaveValue(color)
+      } else {
+        expect(screen.getByRole('button', { name: 'Purple' })).toHaveAttribute(
+          'aria-pressed',
+          'true'
+        )
+      }
+
+      fireEvent.click(findButton('Save changes', true))
+      await waitFor(() => expect(createdPayloads).toHaveLength(1))
+      expect(createdPayloads[0]).toMatchObject({
+        name: 'metadata',
+        note: 'Production application',
+        color,
+      })
+    }
+  )
+
   test('shows subscription discounts beside the original ratio in the create drawer', async () => {
     installApiFixtures([], {
       billing_preference: 'subscription_first',
@@ -357,6 +399,8 @@ describe('API key expiry across editing sessions', () => {
       const first: ApiKey = {
         id: 1,
         name: 'expiring',
+        note: '',
+        color: '',
         key: '',
         status: 1,
         remain_quota: 0,
