@@ -26,6 +26,8 @@ import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 
+import { api } from '@/lib/api'
+
 import { usageLogSchema, type UsageLog } from '../../data/schema'
 import { useCommonLogsColumns } from '../columns/common-logs-columns'
 import { UsageLogsMobileList } from '../usage-logs-mobile-card'
@@ -295,6 +297,18 @@ it('retains the user avatar and model badge in the mobile summary', () => {
   expect(screen.getByText('P')).toBeVisible()
   const modelButton = screen.getByRole('button', { name: `Model: ${longName}` })
   expect(modelButton.querySelector('[data-slot="status-badge"]')).not.toBeNull()
+})
+
+it('loads the user Gravatar in the mobile log summary when the email is accessible', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue({
+    data: { success: true, data: { email: 'user@example.com' } },
+  })
+
+  renderLogs()
+
+  await waitFor(() => {
+    expect(api.get).toHaveBeenCalledWith('/api/user/2')
+  })
 })
 
 it('omits unused token and throughput placeholders for async jobs', () => {
