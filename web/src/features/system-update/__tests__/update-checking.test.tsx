@@ -163,7 +163,10 @@ describe('administrator update entry', () => {
     })
     expect(buttons).toHaveLength(2)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(within(buttons[0]).getByText('v1.0.0-rc.35')).toHaveClass('truncate')
+    expect(within(buttons[0]).getByText('v1.0.0-rc.35')).toHaveClass(
+      'whitespace-nowrap',
+      'max-w-48'
+    )
     expect(within(buttons[0]).getByText('Update available')).toHaveClass(
       'hidden',
       '@min-[22rem]/system-brand:inline-flex'
@@ -429,8 +432,8 @@ describe('version label presentation', () => {
     ).toBeInTheDocument()
   })
 
-  test('keeps a long version accessible in the tooltip while constraining its visible label', async () => {
-    const version = 'v1.0.0+long-build-metadata-for-a-custom-deployment'
+  test('shows release version numbers without truncating the visible label', async () => {
+    const version = 'v1.0.0-cicd-test.101'
     client.setQueryData(STATUS_QUERY_KEY, { version })
     render(<SystemUpdateAction presentation='version' />, { wrapper: Wrapper })
     const trigger = screen.getByRole('button', {
@@ -438,11 +441,12 @@ describe('version label presentation', () => {
     })
     expect(trigger).toHaveAttribute('title', expect.stringContaining(version))
     expect(within(trigger).getByText(version)).toHaveClass(
-      'truncate',
-      'max-w-32',
+      'whitespace-nowrap',
+      'max-w-48',
       'hidden',
       '@min-[22rem]/system-brand:inline'
     )
+    expect(within(trigger).getByText(version)).not.toHaveClass('truncate')
     await waitFor(() => expect(trigger).toHaveAttribute('aria-busy', 'false'))
   })
 })
