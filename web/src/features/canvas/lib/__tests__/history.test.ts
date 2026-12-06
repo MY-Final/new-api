@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import 'fake-indexeddb/auto'
+import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -31,6 +32,7 @@ import {
 } from '../history'
 
 const DATABASE_NAME = 'new-api-canvas-history'
+const originalIndexedDB = globalThis.indexedDB
 
 function createEntry(id: string, createdAt: number): CanvasHistoryEntry {
   return {
@@ -46,23 +48,19 @@ function createEntry(id: string, createdAt: number): CanvasHistoryEntry {
   }
 }
 
-beforeEach(async () => {
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(DATABASE_NAME)
-    request.addEventListener('success', () => resolve(), { once: true })
-    request.addEventListener('error', () => reject(request.error), {
-      once: true,
-    })
-    request.addEventListener(
-      'blocked',
-      () => reject(new Error('database delete blocked')),
-      { once: true }
-    )
+afterEach(() => {
+  vi.restoreAllMocks()
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    value: originalIndexedDB,
   })
 })
 
-afterEach(() => {
-  vi.restoreAllMocks()
+beforeEach(() => {
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    value: new IDBFactory(),
+  })
 })
 
 describe('Canvas history storage', () => {
@@ -95,6 +93,19 @@ describe('Canvas history storage', () => {
 
     await expect(loadHistory(1)).resolves.toEqual([createEntry('same-id', 1)])
     await expect(loadHistory(2)).resolves.toEqual([createEntry('same-id', 2)])
+  })
+
+  test('keeps the newest batch when an older history record is restored', async () => {
+    await saveHistoryEntries(1, [createEntry('newest', 3)])
+
+    await expect(
+      saveHistoryEntries(1, [createEntry('older', 1)])
+    ).resolves.toEqual({ success: true })
+
+    await expect(loadHistory(1)).resolves.toEqual([
+      createEntry('newest', 3),
+      createEntry('older', 1),
+    ])
   })
 
   test('ignores malformed records instead of exposing invalid data', async () => {

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 export const API_ENDPOINTS = {
+  MODELS: '/v1/models',
   IMAGES_GENERATIONS: '/v1/images/generations',
   IMAGES_EDITS: '/v1/images/edits',
 } as const
@@ -57,9 +58,11 @@ export const DEFAULT_RESOLUTION = '1024P'
 export const DEFAULT_COUNT = 1
 export const COUNT_MAX = 10
 export const HISTORY_MAX_ENTRIES = 50
+export const REFERENCE_IMAGE_MAX_BYTES = 10 * 1024 * 1024
 
 export const STORAGE_KEYS = {
   API_KEY: 'canvas_api_key',
+  KEY_INFO: 'canvas_key_info',
   GROUP: 'canvas_group',
   MODEL: 'canvas_model',
   PROMPT: 'canvas_prompt',

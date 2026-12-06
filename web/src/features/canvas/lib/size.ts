@@ -43,6 +43,8 @@ export function getRecommendedImageSizes(model: string): readonly string[] {
     case 'gpt-image-1-mini':
     case 'gpt-image-1.5':
     case 'gpt-image-2':
+    case 'gpt-image-2.6-sunburst':
+    case 'gpt-image-2.6-flare':
     case 'gpt-image-2.5-sunburst':
     case 'gpt-image-2.5-flare':
       return ['1024x1024', '1024x1536', '1536x1024']

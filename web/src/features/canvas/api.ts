@@ -147,12 +147,25 @@ export async function editImage(
 }
 
 export async function getAvailableModels(
-  group: string
+  apiKey: string,
+  signal?: AbortSignal
 ): Promise<ModelOption[]> {
-  const res = await api.get('/api/user/models', { params: { group } })
-  const data = res.data?.data
-  if (!Array.isArray(data)) return []
-  return data.map((name: string) => ({ name }))
+  const response = await relayFetch<{
+    success?: boolean
+    message?: string
+    data?: Array<{
+      id?: string
+    }>
+  }>(API_ENDPOINTS.MODELS, { cache: 'no-store' }, apiKey, signal)
+  if (response.success === false) {
+    throw new Error(response.message || 'Failed to load models')
+  }
+  return (response.data ?? []).flatMap((item) => {
+    if (typeof item.id !== 'string' || item.id === '') return []
+    return {
+      name: item.id,
+    }
+  })
 }
 
 export async function getAvailableGroups(): Promise<GroupOption[]> {

@@ -36,7 +36,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 
 interface ApiKeyImportCardProps {
   hasPendingRestore: boolean
-  onImported: (apiKey: string, group: string) => void
+  onImported: (apiKey: string, group: string, name: string) => void
   onGoToKeys: () => void
 }
 
@@ -61,7 +61,29 @@ export function ApiKeyImportCard(props: ApiKeyImportCardProps) {
           setLoadFailed(true)
           return
         }
-        setKeys(result.data?.items ?? [])
+        const firstPage = result.data?.items ?? []
+        const total = result.data?.total ?? firstPage.length
+        if (firstPage.length === 0 || firstPage.length >= total) {
+          setKeys(firstPage)
+          return
+        }
+        const remainingPages = Math.ceil(
+          (total - firstPage.length) / firstPage.length
+        )
+        const pages = await Promise.all(
+          Array.from({ length: remainingPages }, (_, index) =>
+            getApiKeys({ p: index + 2, size: firstPage.length })
+          )
+        )
+        if (cancelled) return
+        if (pages.some((page) => !page.success)) {
+          setLoadFailed(true)
+          return
+        }
+        setKeys([
+          ...firstPage,
+          ...pages.flatMap((page) => page.data?.items ?? []),
+        ])
       } catch (error) {
         if (cancelled) return
         setLoadFailed(true)
@@ -98,7 +120,7 @@ export function ApiKeyImportCard(props: ApiKeyImportCardProps) {
         setSelectedId(null)
         return
       }
-      props.onImported(`sk-${result.data.key}`, key.group ?? '')
+      props.onImported(`sk-${result.data.key}`, key.group ?? '', key.name)
     } catch (error) {
       handleServerError(error, t('Unable to import the API key to Canvas.'))
       setSelectedId(null)

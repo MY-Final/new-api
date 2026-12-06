@@ -274,6 +274,9 @@ describe('Canvas restore flow', () => {
     mocks.saveHistoryEntries.mockResolvedValue({ success: true })
     render(<Canvas />)
 
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Advanced options' })
+    )
     await screen.findByText('Recommended sizes for this model')
     fireEvent.click(screen.getByRole('button', { name: '1792 × 1024' }))
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
@@ -298,6 +301,9 @@ describe('Canvas restore flow', () => {
     )
     render(<Canvas />)
 
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Advanced options' })
+    )
     await screen.findByText('Recommended sizes for this model')
     fireEvent.click(screen.getByRole('button', { name: '16:9' }))
     expect(
@@ -352,6 +358,79 @@ describe('Canvas restore flow', () => {
       '[data-canvas-workspace]'
     )
     expect(workspace).toHaveClass('flex-col', 'lg:flex-row')
+    expect(workspace).toHaveClass('overflow-y-auto', 'lg:overflow-hidden')
+  })
+
+  test('scrolls the settings independently while keeping Generate visible', async () => {
+    sessionStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.API_KEY, 7),
+      'canvas-key'
+    )
+    render(<Canvas />)
+
+    const generate = await screen.findByRole('button', { name: 'Generate' })
+    const formCard = screen
+      .getByText('Generate Image')
+      .closest('[data-slot=card]')
+    const formBody = screen
+      .getByPlaceholderText('Describe the image you want to create...')
+      .closest('[data-canvas-form-body]')
+
+    expect(formCard).toHaveClass('min-h-0', 'lg:h-full')
+    expect(formBody).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(formBody?.contains(generate)).toBe(false)
+    expect(generate.closest('[data-canvas-form-footer]')).toHaveClass(
+      'shrink-0'
+    )
+  })
+
+  test('keeps the selected reference and Generate visible after adding an image', async () => {
+    sessionStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.API_KEY, 7),
+      'canvas-key'
+    )
+    localStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.MODEL, 7),
+      'image-model'
+    )
+    mocks.editImage.mockResolvedValue({ data: [] })
+    mocks.saveHistoryEntries.mockResolvedValue({ success: true })
+    render(<Canvas />)
+
+    const prompt = await screen.findByPlaceholderText(
+      'Describe the image you want to create...'
+    )
+    fireEvent.change(prompt, { target: { value: 'make it red' } })
+    const input = document.querySelector<HTMLInputElement>(
+      'input[type=file][accept="image/*"]'
+    )
+    expect(input).not.toBeNull()
+    fireEvent.change(input as HTMLInputElement, {
+      target: {
+        files: [new File(['image'], 'reference.png', { type: 'image/png' })],
+      },
+    })
+
+    expect(await screen.findByAltText('reference.png')).toBeVisible()
+    const formBody = screen
+      .getByPlaceholderText('Describe the image you want to create...')
+      .closest('[data-canvas-form-body]')
+    const generate = screen.getByRole('button', { name: 'Generate' })
+    expect(formBody).toHaveClass('overflow-y-auto')
+    expect(generate).toBeEnabled()
+    expect(formBody?.contains(generate)).toBe(false)
+
+    fireEvent.click(generate)
+
+    await waitFor(() =>
+      expect(mocks.editImage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          images: [expect.objectContaining({ name: 'reference.png' })],
+        }),
+        'canvas-key',
+        expect.anything()
+      )
+    )
   })
 })
 
@@ -360,6 +439,10 @@ describe('Canvas workspace persistence', () => {
     sessionStorage.setItem(
       getCanvasStorageKey(STORAGE_KEYS.API_KEY, 7),
       'canvas-key'
+    )
+    sessionStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.KEY_INFO, 7),
+      JSON.stringify({ name: 'Saved Key', group: 'vip' })
     )
     sessionStorage.setItem(
       getCanvasStorageKey(STORAGE_KEYS.PROMPT, 7),
@@ -464,6 +547,64 @@ describe('Canvas workspace persistence', () => {
 })
 
 describe('Canvas generation loop', () => {
+  test('keeps the previous result visible and controls locked during generation', async () => {
+    sessionStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.API_KEY, 7),
+      'canvas-key'
+    )
+    sessionStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.RESTORE, 7),
+      JSON.stringify({ userId: 7, model: 'image-model', prompt: 'cats' })
+    )
+    seedLastBatch(['entry-1'])
+    let rejectGeneration: (error: Error) => void = () => undefined
+    mocks.generateImages.mockReturnValue(
+      new Promise((_, reject) => {
+        rejectGeneration = reject
+      })
+    )
+    render(<Canvas />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate' }))
+
+    expect(screen.getByAltText('Generated image')).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Switch API Key' })
+    ).toBeDisabled()
+    expect(screen.getByPlaceholderText('Type or select a model')).toBeDisabled()
+    expect(
+      screen.getByPlaceholderText('Describe the image you want to create...')
+    ).toBeDisabled()
+
+    rejectGeneration(new Error('Generation failed'))
+
+    expect(await screen.findByText('Generation failed')).toBeVisible()
+    expect(screen.getByAltText('Generated image')).toBeVisible()
+  })
+
+  test('moves quantity and recommended sizes into advanced options', async () => {
+    sessionStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.API_KEY, 7),
+      'canvas-key'
+    )
+    sessionStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.RESTORE, 7),
+      JSON.stringify({ userId: 7, model: 'dall-e-3', prompt: 'cats' })
+    )
+    render(<Canvas />)
+
+    const advanced = await screen.findByRole('button', {
+      name: 'Advanced options',
+    })
+    expect(advanced).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.queryByRole('spinbutton', { name: 'Quantity' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(advanced)
+    expect(advanced).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('spinbutton', { name: 'Quantity' })).toBeVisible()
+  })
+
   test('opens a generated image preview using the keyboard', async () => {
     sessionStorage.setItem(
       getCanvasStorageKey(STORAGE_KEYS.API_KEY, 7),
@@ -614,5 +755,19 @@ describe('Canvas API key import', () => {
     expect(
       await screen.findByText('No API key imported yet.')
     ).toBeInTheDocument()
+  })
+
+  test('opens drawing history from the Canvas header', async () => {
+    sessionStorage.setItem(
+      getCanvasStorageKey(STORAGE_KEYS.API_KEY, 7),
+      'canvas-key'
+    )
+    render(<Canvas />)
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Drawing History' })
+    )
+
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: '/canvas-history' })
   })
 })

@@ -41,6 +41,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
@@ -61,12 +62,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
-import {
-  editImage,
-  generateImages,
-  getAvailableGroups,
-  getAvailableModels,
-} from './api'
+import { editImage, generateImages, getAvailableModels } from './api'
 import { ApiKeyImportCard } from './components/api-key-import-card'
 import {
   ASPECT_RATIO_VALUES,
@@ -87,14 +83,19 @@ import {
   persistImageSource,
   saveHistoryEntries,
 } from './lib/history'
+import { addReferenceImages } from './lib/reference-images'
 import {
   getImageSize,
   getRecommendedImageSizes,
   parseImageSize,
 } from './lib/size'
-import type { GroupOption, ImageResponse, ModelOption } from './types'
+import type { ImageResponse, ModelOption } from './types'
 
 const MAX_REFERENCE_IMAGES = 4
+
+type CanvasKeyInfo = { name: string; group: string }
+
+type ModelLoadState = 'loading' | 'ready' | 'error'
 
 type CanvasRestorePayload = {
   userId?: number
@@ -147,7 +148,7 @@ function CanvasResults({
         variant='secondary'
         size='icon-sm'
         onClick={() => onUseAsReference(src)}
-        disabled={referenceLoadingSrc !== null}
+        disabled={loading || referenceLoadingSrc !== null}
         aria-label={t('Use as reference image')}
         className='bg-background/80'
       >
@@ -177,14 +178,17 @@ function CanvasResults({
     </div>
   )
 
-  if (loading) {
-    return (
-      <div className='flex h-full min-h-40 items-center justify-center'>
-        <Loader2 className='text-muted-foreground h-6 w-6 animate-spin' />
-      </div>
-    )
-  }
   if (results.length === 0) {
+    if (loading) {
+      return (
+        <div className='flex h-full min-h-40 items-center justify-center gap-2'>
+          <Loader2 className='text-muted-foreground h-6 w-6 animate-spin' />
+          <span className='text-muted-foreground text-sm'>
+            {t('Generating...')}
+          </span>
+        </div>
+      )
+    }
     return (
       <div className='border-border text-muted-foreground flex h-full min-h-40 items-center justify-center rounded-xl border text-sm'>
         {t('Generated images will appear here.')}
@@ -194,7 +198,7 @@ function CanvasResults({
   if (results.length === 1) {
     return (
       <div className='flex h-full min-h-40 items-center justify-center overflow-auto'>
-        <div className='group relative h-full w-full'>
+        <div className='group relative h-full max-h-[70vh] w-full'>
           <Button
             type='button'
             variant='ghost'
@@ -206,6 +210,7 @@ function CanvasResults({
               src={results[0]}
               alt={t('Generated image')}
               className='h-full w-full object-contain'
+              loading='lazy'
             />
           </Button>
           {renderActions(results[0], 0)}
@@ -233,6 +238,7 @@ function CanvasResults({
               src={src}
               alt={`${t('Generated image')} ${index + 1}`}
               className='h-full w-full object-contain'
+              loading='lazy'
             />
           </Button>
           {renderActions(src, index)}
@@ -247,6 +253,7 @@ export function Canvas() {
   const navigate = useNavigate()
   const userId = useAuthStore((state) => state.auth.user?.id)
   const [apiKey, setApiKey] = useState<string | null>(null)
+  const [keyInfo, setKeyInfo] = useState<CanvasKeyInfo | null>(null)
   const [sessionUserId, setSessionUserId] = useState<number | null>(null)
   const [group, setGroup] = useState(DEFAULT_GROUP)
   const [model, setModel] = useState(DEFAULT_MODEL)
@@ -258,8 +265,10 @@ export function Canvas() {
   const [prompt, setPrompt] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [previewUrls, setPreviewUrls] = useState<string[]>([])
-  const [groups, setGroups] = useState<GroupOption[]>([])
   const [models, setModels] = useState<ModelOption[]>([])
+  const [modelLoadState, setModelLoadState] =
+    useState<ModelLoadState>('loading')
+  const [modelsReloadToken, setModelsReloadToken] = useState(0)
   const [results, setResults] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -269,12 +278,14 @@ export function Canvas() {
   const [referenceLoadingSrc, setReferenceLoadingSrc] = useState<string | null>(
     null
   )
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const settingsHydratedRef = useRef(false)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     setApiKey(null)
+    setKeyInfo(null)
     setSessionUserId(null)
     setHasPendingRestore(false)
     setGroup(DEFAULT_GROUP)
@@ -285,8 +296,8 @@ export function Canvas() {
     setN(DEFAULT_COUNT)
     setPrompt('')
     setFiles([])
-    setGroups([])
     setModels([])
+    setModelLoadState('loading')
     setResults([])
     setError('')
     setPreviewSrc(null)
@@ -298,7 +309,7 @@ export function Canvas() {
     if (!userId) return () => undefined
 
     let key: string | null = null
-    let savedGroup: string | null = null
+    let savedKeyInfo: CanvasKeyInfo | null = null
     let savedModel: string | null = null
     let savedPrompt: string | null = null
     let savedAspectRatio: string | null = null
@@ -309,14 +320,21 @@ export function Canvas() {
       key = sessionStorage.getItem(
         getCanvasStorageKey(STORAGE_KEYS.API_KEY, userId)
       )
+      const rawKeyInfo = sessionStorage.getItem(
+        getCanvasStorageKey(STORAGE_KEYS.KEY_INFO, userId)
+      )
+      if (rawKeyInfo) {
+        const parsed = JSON.parse(rawKeyInfo) as Partial<CanvasKeyInfo>
+        if (
+          typeof parsed.name === 'string' &&
+          typeof parsed.group === 'string'
+        ) {
+          savedKeyInfo = { name: parsed.name, group: parsed.group }
+        }
+      }
       savedPrompt = sessionStorage.getItem(
         getCanvasStorageKey(STORAGE_KEYS.PROMPT, userId)
       )
-      savedGroup =
-        sessionStorage.getItem(
-          getCanvasStorageKey(STORAGE_KEYS.GROUP, userId)
-        ) ??
-        localStorage.getItem(getCanvasStorageKey(STORAGE_KEYS.GROUP, userId))
       savedModel = localStorage.getItem(
         getCanvasStorageKey(STORAGE_KEYS.MODEL, userId)
       )
@@ -344,8 +362,10 @@ export function Canvas() {
       // Unavailable storage must not block Canvas; defaults remain in place.
     }
     setApiKey(key)
+    setKeyInfo(savedKeyInfo)
     setSessionUserId(userId)
-    if (savedGroup) setGroup(savedGroup)
+    if (savedKeyInfo) setGroup(savedKeyInfo.group)
+    else setGroup('')
     if (savedModel) setModel(savedModel)
     if (savedPrompt) setPrompt(savedPrompt)
     if (
@@ -369,12 +389,6 @@ export function Canvas() {
       setN(restoredCount)
     }
     settingsHydratedRef.current = true
-    getAvailableGroups()
-      .then((nextGroups) => {
-        if (!cancelled) setGroups(nextGroups)
-      })
-      .catch(() => undefined)
-
     if (lastBatchIds.length > 0) {
       loadHistory(userId)
         .then((entries) => {
@@ -499,17 +513,27 @@ export function Canvas() {
   }, [prompt, userId])
 
   useEffect(() => {
-    if (!userId || !group) return () => undefined
+    if (!userId || !apiKey) return () => undefined
     let cancelled = false
-    getAvailableModels(group)
+    setModelLoadState('loading')
+    const controller = new AbortController()
+    getAvailableModels(apiKey, controller.signal)
       .then((list) => {
-        if (!cancelled) setModels(list)
+        if (cancelled) return
+        setModels(list)
+        setModelLoadState('ready')
+        setModel((current) =>
+          current === '' && list.length > 0 ? list[0].name : current
+        )
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!cancelled) setModelLoadState('error')
+      })
     return () => {
       cancelled = true
+      controller.abort()
     }
-  }, [group, userId])
+  }, [apiKey, modelsReloadToken, userId])
 
   useEffect(() => {
     const urls = files.map((file) => URL.createObjectURL(file))
@@ -520,11 +544,9 @@ export function Canvas() {
   }, [files])
 
   const addFiles = (incoming: File[]) => {
-    if (incoming.length === 0) return
-    if (incoming.length + files.length > MAX_REFERENCE_IMAGES) {
-      toast.warning(t('Reference image limit reached.'))
-    }
-    setFiles((prev) => [...prev, ...incoming].slice(0, MAX_REFERENCE_IMAGES))
+    setFiles((current) =>
+      addReferenceImages(current, incoming, MAX_REFERENCE_IMAGES)
+    )
   }
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -558,7 +580,11 @@ export function Canvas() {
     setFiles((prev) => prev.filter((item) => item !== file))
   }
 
-  const handleImportedKey = (importedKey: string, importedGroup: string) => {
+  const handleImportedKey = (
+    importedKey: string,
+    importedGroup: string,
+    importedName: string
+  ) => {
     if (!userId || sessionUserId !== userId) return
     try {
       sessionStorage.setItem(
@@ -569,12 +595,19 @@ export function Canvas() {
         getCanvasStorageKey(STORAGE_KEYS.GROUP, userId),
         importedGroup
       )
+      sessionStorage.setItem(
+        getCanvasStorageKey(STORAGE_KEYS.KEY_INFO, userId),
+        JSON.stringify({ name: importedName, group: importedGroup })
+      )
     } catch {
       toast.error(t('Unable to import the API key to Canvas.'))
       return
     }
     setApiKey(importedKey)
+    const nextKeyInfo = { name: importedName, group: importedGroup }
+    setKeyInfo(nextKeyInfo)
     if (importedGroup) setGroup(importedGroup)
+    else setGroup('')
     toast.success(t('Imported to Canvas'))
   }
 
@@ -584,6 +617,9 @@ export function Canvas() {
       sessionStorage.removeItem(
         getCanvasStorageKey(STORAGE_KEYS.API_KEY, userId)
       )
+      sessionStorage.removeItem(
+        getCanvasStorageKey(STORAGE_KEYS.KEY_INFO, userId)
+      )
     } catch {
       // Ignore unavailable session storage; clearing state switches the key.
     }
@@ -591,7 +627,7 @@ export function Canvas() {
   }
 
   const handleUseAsReference = async (src: string) => {
-    if (referenceLoadingSrc !== null) return
+    if (loading || referenceLoadingSrc !== null) return
     if (files.length >= MAX_REFERENCE_IMAGES) {
       toast.warning(t('Reference image limit reached.'))
       return
@@ -674,8 +710,8 @@ export function Canvas() {
     const controller = new AbortController()
     abortRef.current = controller
     setLoading(true)
+    setModels([])
     setError('')
-    setResults([])
     try {
       const response =
         files.length > 0
@@ -747,6 +783,13 @@ export function Canvas() {
     abortRef.current?.abort()
   }
 
+  useEffect(
+    () => () => {
+      abortRef.current?.abort()
+    },
+    []
+  )
+
   if (!apiKey || sessionUserId !== userId) {
     return (
       <Main className='p-0'>
@@ -761,10 +804,14 @@ export function Canvas() {
     )
   }
 
-  const groupOptions = groups.map((item) => ({
-    value: item.name,
-    label: item.desc ? `${item.name} (${item.desc})` : item.name,
-  }))
+  const groupOptions = group
+    ? [
+        {
+          value: group,
+          label: group,
+        },
+      ]
+    : []
   const modelOptions = models.map((item) => ({
     value: item.name,
     label: item.name,
@@ -786,63 +833,116 @@ export function Canvas() {
             <h1 className='text-lg font-semibold'>{t('Canvas')}</h1>
           </div>
           <div className='flex items-center gap-2'>
-            <span className='text-muted-foreground text-xs'>
-              {t('Using imported API key')}
+            <span className='text-muted-foreground max-w-32 truncate text-xs sm:max-w-48'>
+              {keyInfo?.name || t('Using imported API key')}
+              {keyInfo?.group ? ` · ${keyInfo.group}` : ''}
             </span>
             <Button
               variant='ghost'
               size='sm'
               className='h-7 px-2 text-xs'
               onClick={handleSwitchKey}
+              disabled={loading}
             >
               {t('Switch API Key')}
+            </Button>
+            <Button
+              variant='ghost'
+              size='sm'
+              className='h-7 px-2 text-xs'
+              onClick={() => navigate({ to: '/canvas-history' })}
+            >
+              {t('Drawing History')}
             </Button>
           </div>
         </div>
 
         <div
           data-canvas-workspace
-          className='flex min-h-0 flex-1 flex-col gap-6 overflow-auto p-4 sm:p-6 lg:flex-row'
+          className='flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 sm:p-6 lg:flex-row lg:overflow-hidden'
         >
-          <Card className='w-full shrink-0 self-start lg:max-w-md'>
-            <CardHeader>
+          <Card className='flex h-[min(70svh,42rem)] min-h-0 w-full shrink-0 flex-col lg:h-full lg:max-w-md'>
+            <CardHeader className='shrink-0'>
               <CardTitle>{t('Generate Image')}</CardTitle>
               <CardDescription>
                 {t('Text to image or reference image editing.')}
               </CardDescription>
             </CardHeader>
-            <CardContent className='space-y-4'>
+            <CardContent
+              data-canvas-form-body
+              className='min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pb-1'
+            >
               <div className='space-y-2'>
-                <label className='text-sm font-medium'>{t('Group')}</label>
+                <label htmlFor='canvas-group' className='text-sm font-medium'>
+                  {t('Key group')}
+                </label>
                 <ComboboxInput
+                  id='canvas-group'
                   className='w-full'
                   options={groupOptions}
                   value={group}
-                  onValueChange={(value) => setGroup(value)}
+                  onValueChange={() => undefined}
+                  disabled
                   placeholder={t('Select a group')}
                   emptyText={t('No group found.')}
                 />
               </div>
 
               <div className='space-y-2'>
-                <label className='text-sm font-medium'>{t('Model')}</label>
+                <label htmlFor='canvas-model' className='text-sm font-medium'>
+                  {t('Model')}
+                </label>
                 <ComboboxInput
+                  id='canvas-model'
                   className='w-full'
                   options={modelOptions}
                   value={model}
                   onValueChange={(value) => setModel(value)}
                   allowCustomValue
+                  disabled={loading || modelLoadState === 'loading'}
                   placeholder={t('Type or select a model')}
                   emptyText={t('No model found.')}
                 />
+                {modelLoadState === 'loading' && (
+                  <p className='text-muted-foreground flex items-center gap-1 text-xs'>
+                    <Loader2 className='h-3 w-3 animate-spin' />
+                    {t('Loading...')}
+                  </p>
+                )}
+                {modelLoadState === 'error' && (
+                  <div className='text-destructive flex items-center gap-2 text-xs'>
+                    <AlertCircle className='h-3 w-3' />
+                    <span>
+                      {t('Failed to load models available for this key.')}
+                    </span>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='sm'
+                      className='h-6 px-2'
+                      onClick={() => setModelsReloadToken((token) => token + 1)}
+                    >
+                      {t('Retry')}
+                    </Button>
+                  </div>
+                )}
+                {modelLoadState === 'ready' && models.length === 0 && (
+                  <p className='text-muted-foreground text-xs'>
+                    {t('No image models available for this key.')}
+                  </p>
+                )}
               </div>
 
               <div className='space-y-2'>
-                <label className='text-sm font-medium'>{t('Prompt')}</label>
+                <label htmlFor='canvas-prompt' className='text-sm font-medium'>
+                  {t('Prompt')}
+                </label>
                 <Textarea
+                  id='canvas-prompt'
                   rows={4}
                   value={prompt}
                   onChange={(event) => setPrompt(event.target.value)}
+                  disabled={loading}
                   placeholder={t('Describe the image you want to create...')}
                 />
               </div>
@@ -863,6 +963,7 @@ export function Canvas() {
                   size='sm'
                   className='flex-wrap'
                   aria-label={t('Aspect Ratio')}
+                  disabled={loading}
                 >
                   {ASPECT_RATIO_VALUES.map((value) => (
                     <ToggleGroupItem key={value} value={value}>
@@ -884,9 +985,9 @@ export function Canvas() {
                   }}
                   variant='outline'
                   size='sm'
-                  disabled={aspectRatio === 'auto' && !customSize}
                   className='flex-wrap'
                   aria-label={t('Resolution')}
+                  disabled={loading || aspectRatio === 'auto'}
                 >
                   {RESOLUTIONS.map((item) => (
                     <ToggleGroupItem key={item.value} value={item.value}>
@@ -903,31 +1004,6 @@ export function Canvas() {
                 <p className='text-muted-foreground text-xs'>
                   {t('Supported sizes vary by model. Use Auto if unsure.')}
                 </p>
-                {recommendedSizes.length > 0 && (
-                  <div className='space-y-2'>
-                    <p className='text-muted-foreground text-xs'>
-                      {t('Recommended sizes for this model')}
-                    </p>
-                    <div className='flex flex-wrap gap-2'>
-                      {recommendedSizes.map((size) => (
-                        <Button
-                          key={size}
-                          type='button'
-                          size='sm'
-                          variant={
-                            effectiveSize === size ? 'secondary' : 'outline'
-                          }
-                          onClick={() => {
-                            setCustomSize(size)
-                            setCustomSizeOpen(true)
-                          }}
-                        >
-                          {size.replace('x', ' × ')}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                )}
                 {files.length === 0 &&
                   effectiveSize &&
                   ['dall-e', 'dall-e-2', 'dall-e-3'].includes(model.trim()) &&
@@ -969,11 +1045,13 @@ export function Canvas() {
                 </CollapsibleTrigger>
                 <CollapsibleContent className='space-y-2 pt-2'>
                   <ComboboxInput
+                    id='canvas-custom-size'
                     className='w-full'
                     options={sizeOptions}
                     value={customSize}
                     onValueChange={(value) => setCustomSize(value)}
                     allowCustomValue
+                    disabled={loading}
                     placeholder={t('Select a size')}
                     emptyText={t('No size found.')}
                   />
@@ -983,6 +1061,7 @@ export function Canvas() {
                       variant='ghost'
                       size='sm'
                       className='h-7 px-2 text-xs'
+                      disabled={loading}
                       onClick={() => setCustomSize('')}
                     >
                       {t('Clear custom size')}
@@ -992,56 +1071,123 @@ export function Canvas() {
               </Collapsible>
 
               <div className='space-y-2'>
-                <label className='text-sm font-medium'>{t('Quantity')}</label>
-                <InputGroup className='w-full'>
-                  <InputGroupAddon align='inline-start'>
-                    <InputGroupButton
-                      size='icon-xs'
-                      onClick={() => setN((prev) => Math.max(1, prev - 1))}
-                      disabled={n <= 1}
-                      aria-label={t('Decrease')}
-                    >
-                      <Minus />
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    type='number'
-                    min={1}
-                    max={COUNT_MAX}
-                    value={n}
-                    aria-label={t('Quantity')}
-                    className='text-center tabular-nums'
-                    onChange={(event) =>
-                      setN(
-                        Math.max(
-                          1,
-                          Math.min(COUNT_MAX, Number(event.target.value) || 1)
-                        )
-                      )
+                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                  <CollapsibleTrigger
+                    render={
+                      <Button
+                        type='button'
+                        variant='ghost'
+                        size='sm'
+                        className='-ml-2 h-7 gap-1 px-2 text-xs'
+                      />
                     }
-                  />
-                  <InputGroupAddon align='inline-end'>
-                    <InputGroupButton
-                      size='icon-xs'
-                      onClick={() =>
-                        setN((prev) => Math.min(COUNT_MAX, prev + 1))
-                      }
-                      disabled={n >= COUNT_MAX}
-                      aria-label={t('Increase')}
-                    >
-                      <Plus />
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                </InputGroup>
+                  >
+                    <ChevronDown
+                      className={cn(
+                        'h-3.5 w-3.5 transition-transform',
+                        advancedOpen && 'rotate-180'
+                      )}
+                    />
+                    {t('Advanced options')}
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className='space-y-4 pt-2'>
+                    <div className='space-y-2'>
+                      <label
+                        htmlFor='canvas-quantity'
+                        className='text-sm font-medium'
+                      >
+                        {t('Quantity')}
+                      </label>
+                      <InputGroup className='w-full'>
+                        <InputGroupAddon align='inline-start'>
+                          <InputGroupButton
+                            size='icon-xs'
+                            onClick={() =>
+                              setN((prev) => Math.max(1, prev - 1))
+                            }
+                            disabled={loading || n <= 1}
+                            aria-label={t('Decrease')}
+                          >
+                            <Minus />
+                          </InputGroupButton>
+                        </InputGroupAddon>
+                        <InputGroupInput
+                          id='canvas-quantity'
+                          type='number'
+                          min={1}
+                          max={COUNT_MAX}
+                          value={n}
+                          aria-label={t('Quantity')}
+                          className='text-center tabular-nums'
+                          disabled={loading}
+                          onChange={(event) =>
+                            setN(
+                              Math.max(
+                                1,
+                                Math.min(
+                                  COUNT_MAX,
+                                  Number(event.target.value) || 1
+                                )
+                              )
+                            )
+                          }
+                        />
+                        <InputGroupAddon align='inline-end'>
+                          <InputGroupButton
+                            size='icon-xs'
+                            onClick={() =>
+                              setN((prev) => Math.min(COUNT_MAX, prev + 1))
+                            }
+                            disabled={loading || n >= COUNT_MAX}
+                            aria-label={t('Increase')}
+                          >
+                            <Plus />
+                          </InputGroupButton>
+                        </InputGroupAddon>
+                      </InputGroup>
+                    </div>
+                    {recommendedSizes.length > 0 && (
+                      <div className='space-y-2'>
+                        <p className='text-muted-foreground text-xs'>
+                          {t('Recommended sizes for this model')}
+                        </p>
+                        <div className='flex flex-wrap gap-2'>
+                          {recommendedSizes.map((size) => (
+                            <Button
+                              key={size}
+                              type='button'
+                              size='sm'
+                              variant={
+                                effectiveSize === size ? 'secondary' : 'outline'
+                              }
+                              disabled={loading}
+                              onClick={() => {
+                                setCustomSize(size)
+                                setCustomSizeOpen(true)
+                              }}
+                            >
+                              {size.replace('x', ' × ')}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </CollapsibleContent>
+                </Collapsible>
               </div>
 
               <div className='space-y-2'>
-                <label className='text-sm font-medium'>
+                <label
+                  htmlFor='canvas-reference'
+                  className='text-sm font-medium'
+                >
                   {t('Reference Image')}
                 </label>
                 <div
+                  id='canvas-reference'
                   role='button'
                   tabIndex={0}
+                  aria-disabled={loading}
                   onClick={() => fileInputRef.current?.click()}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -1052,10 +1198,11 @@ export function Canvas() {
                   onPaste={handlePaste}
                   onDragOver={(event) => event.preventDefault()}
                   onDrop={handleDrop}
-                  className='border-border text-muted-foreground hover:border-primary/60 hover:text-foreground flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed p-4 text-center text-xs transition-colors'
+                  className='border-border text-muted-foreground hover:border-primary/60 hover:text-foreground flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed p-4 text-center text-xs transition-colors aria-disabled:pointer-events-none aria-disabled:opacity-50'
                 >
                   <ImagePlus className='h-5 w-5' />
                   <span>{t('Click, drop, or paste images here')}</span>
+                  <span>{t('PNG, JPEG, or WebP · Max 10 MB each')}</span>
                 </div>
                 <input
                   ref={fileInputRef}
@@ -1064,6 +1211,7 @@ export function Canvas() {
                   multiple
                   className='hidden'
                   onChange={handleFileChange}
+                  disabled={loading}
                 />
                 {previewUrls.length > 0 && (
                   <div className='grid grid-cols-3 gap-2'>
@@ -1083,6 +1231,7 @@ export function Canvas() {
                             type='button'
                             variant='secondary'
                             size='icon-xs'
+                            disabled={loading}
                             onClick={() => removeFile(file)}
                             aria-label={t('Remove')}
                             className='bg-background/80 absolute top-1 right-1 rounded p-0.5 transition-opacity group-hover:opacity-100 focus:opacity-100 [@media(hover:hover)]:opacity-0'
@@ -1103,14 +1252,20 @@ export function Canvas() {
                   </p>
                 )}
               </div>
-
+            </CardContent>
+            <CardFooter
+              data-canvas-form-footer
+              className='shrink-0 flex-col gap-2 border-t-0 bg-transparent'
+            >
               {error && (
-                <div className='text-destructive flex items-start gap-2 text-sm'>
-                  <AlertCircle className='mt-0.5 h-4 w-4' />
+                <div
+                  role='alert'
+                  className='text-destructive flex max-h-20 items-start gap-2 overflow-y-auto text-sm'
+                >
+                  <AlertCircle className='mt-0.5 h-4 w-4 shrink-0' />
                   <span>{error}</span>
                 </div>
               )}
-
               <Button
                 className='w-full'
                 onClick={() => void handleGenerate()}
@@ -1143,13 +1298,19 @@ export function Canvas() {
                   </kbd>
                 </p>
               )}
-            </CardContent>
+            </CardFooter>
           </Card>
 
-          <div className='flex min-h-64 min-w-0 flex-1 flex-col'>
+          <div className='flex h-[70vh] min-h-64 min-w-0 flex-1 flex-col lg:h-auto'>
             <div className='mb-4 flex flex-wrap items-center gap-2'>
               <ImagePlus className='text-muted-foreground h-5 w-5' />
               <h2 className='text-base font-semibold'>{t('Result')}</h2>
+              {loading && (
+                <span className='text-muted-foreground flex items-center gap-1 text-xs'>
+                  <Loader2 className='h-3 w-3 animate-spin' />
+                  {t('Generating...')}
+                </span>
+              )}
               <div className='ml-auto flex items-center gap-2'>
                 {results.length > 0 && !loading && (
                   <Button
@@ -1180,7 +1341,7 @@ export function Canvas() {
                 )}
               </div>
             </div>
-            <div className='min-h-0 flex-1'>
+            <div className='min-h-0 flex-1 overflow-hidden'>
               <CanvasResults
                 loading={loading}
                 results={results}

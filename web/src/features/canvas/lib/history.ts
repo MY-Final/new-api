@@ -394,6 +394,30 @@ export async function saveHistoryEntries(
   }
 
   try {
+    const transaction = database.transaction(HISTORY_STORE_NAME, 'readwrite')
+    const transactionDone = transactionResult(transaction)
+    const store = transaction.objectStore(HISTORY_STORE_NAME)
+    for (const entry of validEntries) {
+      store.put({ ...entry, userId } satisfies StoredCanvasHistoryEntry)
+    }
+    const keysRequest = store
+      .index(HISTORY_INDEX_NAME)
+      .getAllKeys(historyRange(userId))
+    keysRequest.addEventListener('success', () => {
+      const keys = keysRequest.result as IDBValidKey[]
+      const excess = keys.length - HISTORY_MAX_ENTRIES
+      for (const key of keys.slice(0, Math.max(0, excess))) store.delete(key)
+    })
+    await transactionDone
+    publishHistoryEvent('updated', userId)
+    return { success: true }
+  } catch (cause) {
+    if (!isQuotaError(cause)) {
+      return { success: false, reason: 'failed' }
+    }
+  }
+
+  try {
     const current = await readUserEntries(database, userId)
     for (
       let dropCount = 0;

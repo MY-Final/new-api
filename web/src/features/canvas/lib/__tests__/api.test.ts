@@ -18,13 +18,62 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
-import { editImage, generateImages } from '../../api'
+import { editImage, generateImages, getAvailableModels } from '../../api'
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
 describe('Canvas image requests', () => {
+  test('keeps every model authorized for the selected API key', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [
+          {
+            id: 'image-model',
+            supported_endpoint_types: ['image-generation', 'openai'],
+          },
+          {
+            id: 'gpt-image-2.6-flare',
+            supported_endpoint_types: ['openai'],
+          },
+          {
+            id: 'gpt-image-2.6-sunburst',
+            supported_endpoint_types: ['openai'],
+          },
+          { id: 'custom-model' },
+        ],
+      }),
+    } as Response)
+
+    await expect(getAvailableModels('selected-key')).resolves.toEqual([
+      { name: 'image-model' },
+      { name: 'gpt-image-2.6-flare' },
+      { name: 'gpt-image-2.6-sunburst' },
+      { name: 'custom-model' },
+    ])
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/v1/models',
+      expect.objectContaining({
+        headers: { Authorization: 'Bearer selected-key' },
+      })
+    )
+  })
+
+  test('surfaces a model-list failure returned with HTTP 200', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: false, message: 'Invalid API key' }),
+    } as Response)
+
+    await expect(getAvailableModels('invalid-key')).rejects.toThrow(
+      'Invalid API key'
+    )
+  })
+
   test('sends all selected reference images in an edit request', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,

@@ -30,6 +30,12 @@ describe('canvas size mapping', () => {
     ])
     expect(getRecommendedImageSizes('gpt-image-1.5')).toContain('1536x1024')
     expect(getRecommendedImageSizes('gpt-image-2')).toContain('1024x1536')
+    expect(getRecommendedImageSizes('gpt-image-2.6-flare')).toContain(
+      '1536x1024'
+    )
+    expect(getRecommendedImageSizes('gpt-image-2.6-sunburst')).toContain(
+      '1024x1536'
+    )
     expect(getRecommendedImageSizes('custom-image-model')).toEqual([])
   })
 
