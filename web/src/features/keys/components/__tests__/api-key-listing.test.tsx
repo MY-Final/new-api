@@ -600,7 +600,7 @@ it.each([true, false])(
   }
 )
 
-it('keeps CC Switch and Canvas import outside the overflow menu', async () => {
+it('keeps client imports outside the overflow menu', async () => {
   const { post } = await renderKeysPage()
   const user = userEvent.setup()
 
@@ -608,6 +608,10 @@ it('keeps CC Switch and Canvas import outside the overflow menu', async () => {
   expect(
     screen.getByRole('button', { name: 'Import to Canvas' })
   ).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Import to Magpie' })
+  ).toBeInTheDocument()
+  expect(post).not.toHaveBeenCalled()
 
   await user.click(screen.getByRole('button', { name: 'Open menu' }))
   expect(
@@ -616,10 +620,27 @@ it('keeps CC Switch and Canvas import outside the overflow menu', async () => {
   expect(
     screen.queryByRole('menuitem', { name: 'Import to Canvas' })
   ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'Import to Magpie' })
+  ).not.toBeInTheDocument()
   await user.keyboard('{Escape}')
 
   await user.click(screen.getByRole('button', { name: 'CC Switch' }))
   await waitFor(() => expect(post).toHaveBeenCalledWith('/api/token/7/key'))
+})
+
+it('fetches the full API key before opening the Magpie import dialog', async () => {
+  const { post } = await renderKeysPage()
+  const user = userEvent.setup()
+
+  expect(post).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: 'Import to Magpie' }))
+
+  await waitFor(() => expect(post).toHaveBeenCalledWith('/api/token/7/key'))
+  const magpieDialog = await screen.findByRole('dialog', {
+    name: 'Import to Magpie',
+  })
+  expect(within(magpieDialog).getByLabelText('Name')).toHaveValue('production')
 })
 
 it('keeps full mobile information without group or quota section headings', async () => {

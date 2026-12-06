@@ -27,6 +27,7 @@ import {
   ArrowRightLeft,
   Copy,
   ImagePlus,
+  Bird,
   Link,
   Loader2,
 } from 'lucide-react'
@@ -152,6 +153,14 @@ export function DataTableRowActions<TData>({
     setOpen('cc-switch')
   }
 
+  const handleOpenMagpie = async () => {
+    const realKey = await resolveRealKey(apiKey.id)
+    if (!realKey) return
+    setResolvedKey(realKey)
+    setCurrentRow(apiKey)
+    setOpen('magpie')
+  }
+
   const handleImportToCanvas = async () => {
     const realKey = await resolveRealKey(apiKey.id)
     if (!realKey) return
@@ -268,6 +277,23 @@ export function DataTableRowActions<TData>({
           <ArrowRightLeft />
         </TooltipTrigger>
         <TooltipContent>{t('CC Switch')}</TooltipContent>
+      </Tooltip>
+
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant='ghost'
+              size='icon-sm'
+              onClick={handleOpenMagpie}
+              disabled={isRealKeyLoading}
+              aria-label={t('Import to Magpie')}
+            />
+          }
+        >
+          <Bird />
+        </TooltipTrigger>
+        <TooltipContent>{t('Import to Magpie')}</TooltipContent>
       </Tooltip>
 
       <Tooltip>

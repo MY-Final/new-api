@@ -21,9 +21,11 @@ import { ApiKeysDeleteDialog } from './api-keys-delete-dialog'
 import { ApiKeysMutateDrawer } from './api-keys-mutate-drawer'
 import { useApiKeys } from './api-keys-provider'
 import { CCSwitchDialog } from './dialogs/cc-switch-dialog'
+import { MagpieImportDialog } from './dialogs/magpie-import-dialog'
 
 export function ApiKeysDialogs() {
-  const { open, setOpen, currentRow, resolvedKey, setCreatedKeys } = useApiKeys()
+  const { open, setOpen, currentRow, resolvedKey, setCreatedKeys } =
+    useApiKeys()
 
   return (
     <>
@@ -45,6 +47,12 @@ export function ApiKeysDialogs() {
       <CCSwitchDialog
         open={open === 'cc-switch'}
         onOpenChange={(isOpen) => !isOpen && setOpen(null)}
+        tokenKey={resolvedKey}
+      />
+      <MagpieImportDialog
+        open={open === 'magpie'}
+        onOpenChange={(isOpen) => !isOpen && setOpen(null)}
+        apiKeyName={currentRow?.name || ''}
         tokenKey={resolvedKey}
       />
     </>
