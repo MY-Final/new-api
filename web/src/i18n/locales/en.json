@@ -7785,7 +7785,6 @@
     "subscription route group must not exceed 64 characters": "subscription route group must not exceed 64 characters",
     "Subscription Usage": "Subscription Usage",
     "Subscriptions": "Subscriptions",
-    "Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.": "Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.",
     "Subscriptions that can still consume quota": "Subscriptions that can still consume quota",
     "Subtract": "Subtract",
     "succeeded": "succeeded",

@@ -624,9 +624,6 @@ func executeTaskSubmission(c *gin.Context, relayInfo *relaycommon.RelayInfo) (*t
 	if apiErr := service.LoadFreeGroupSetting(c); apiErr != nil {
 		return nil, service.TaskErrorFromAPIError(apiErr)
 	}
-	if apiErr := service.ValidateSubscriptionEndpoint(c, relayInfo.UsingGroup); apiErr != nil {
-		return nil, service.TaskErrorWrapperLocal(apiErr, string(apiErr.GetErrorCode()), apiErr.StatusCode)
-	}
 	return executeTaskSubmissionWith(c, relayInfo, relay.RelayTaskSubmit)
 }
 

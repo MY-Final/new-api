@@ -33,9 +33,6 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.N
 			types.ErrOptionWithSkipRetry(),
 		)
 	}
-	if apiErr := service.ValidateSubscriptionEndpoint(c, info.UsingGroup); apiErr != nil {
-		return apiErr
-	}
 	meta := &types.TokenCountMeta{TokenType: types.TokenTypeTokenizer}
 	if info.Request != nil && constant.CountToken {
 		meta = info.Request.GetTokenCountMeta()

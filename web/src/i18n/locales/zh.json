@@ -7785,7 +7785,6 @@
     "subscription route group must not exceed 64 characters": "订阅路由分组不能超过 64 个字符",
     "Subscription Usage": "订阅用量",
     "Subscriptions": "订阅",
-    "Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.": "当前订阅仅支持 OpenAI、Claude、Responses 和 Gemini 的文本生成接口，使用订阅资金时其他接口不可用。",
     "Subscriptions that can still consume quota": "仍可消耗额度的订阅",
     "Subtract": "减少",
     "succeeded": "已成功",

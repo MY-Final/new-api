@@ -7785,7 +7785,6 @@
     "subscription route group must not exceed 64 characters": "le groupe de routage d’abonnement ne doit pas dépasser 64 caractères",
     "Subscription Usage": "Utilisation de l'abonnement",
     "Subscriptions": "Abonnements",
-    "Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.": "Les abonnements prennent actuellement en charge les API de génération de texte OpenAI, Claude, Responses et Gemini. Les autres routes ne sont pas disponibles avec le financement par abonnement.",
     "Subscriptions that can still consume quota": "Abonnements pouvant encore consommer du quota",
     "Subtract": "Soustraire",
     "succeeded": "réussi",

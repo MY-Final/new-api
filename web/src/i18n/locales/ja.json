@@ -7785,7 +7785,6 @@
     "subscription route group must not exceed 64 characters": "サブスクリプションのルーティンググループは 64 文字以内にしてください",
     "Subscription Usage": "サブスクリプション使用量",
     "Subscriptions": "サブスクリプション",
-    "Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.": "現在のサブスクリプションは OpenAI、Claude、Responses、Gemini のテキスト生成 API に対応しています。サブスクリプション資金では他のエンドポイントを利用できません。",
     "Subscriptions that can still consume quota": "まだクォータを消費できるサブスクリプション",
     "Subtract": "減算",
     "succeeded": "成功",

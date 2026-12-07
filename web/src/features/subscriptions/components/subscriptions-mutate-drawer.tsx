@@ -894,12 +894,6 @@ export function SubscriptionsMutateDrawer({
                 />
               </div>
 
-              <p className='text-muted-foreground text-xs leading-5'>
-                {t(
-                  'Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.'
-                )}
-              </p>
-
               <div className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
                 <FormField
                   control={form.control}

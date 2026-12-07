@@ -497,11 +497,6 @@ export function SubscriptionPurchaseDialog(props: Props) {
 
           <p className='text-muted-foreground text-xs'>
             {t(
-              'Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.'
-            )}
-          </p>
-          <p className='text-muted-foreground text-xs'>
-            {t(
               'Renewing the same plan extends the current expiry. Switching to a different plan ends the current subscription when the new plan takes effect; any remaining quota is not refunded.'
             )}
           </p>

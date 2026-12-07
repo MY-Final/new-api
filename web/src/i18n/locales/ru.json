@@ -7785,7 +7785,6 @@
     "subscription route group must not exceed 64 characters": "группа маршрутизации подписки не должна превышать 64 символа",
     "Subscription Usage": "Использование подписки",
     "Subscriptions": "Подписки",
-    "Subscriptions currently support OpenAI, Claude, Responses and Gemini text generation APIs. Other endpoints are unavailable with subscription funding.": "Сейчас подписки поддерживают API генерации текста OpenAI, Claude, Responses и Gemini. Другие эндпоинты недоступны при оплате из подписки.",
     "Subscriptions that can still consume quota": "Подписки, которые ещё могут расходовать квоту",
     "Subtract": "Вычесть",
     "succeeded": "успешно",
