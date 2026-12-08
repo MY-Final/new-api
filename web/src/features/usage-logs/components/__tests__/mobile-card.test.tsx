@@ -311,6 +311,20 @@ it('loads the user Gravatar in the mobile log summary when the email is accessib
   })
 })
 
+it('skips fetching /api/user/:id when the log already provides user_email (including empty)', () => {
+  const getSpy = vi.spyOn(api, 'get')
+
+  renderLogs({
+    logs: [
+      { ...log, id: 1, user_id: 2, user_email: 'alice@example.com' },
+      { ...log, id: 2, user_id: 3, user_email: '' },
+    ],
+  })
+
+  expect(getSpy).not.toHaveBeenCalledWith('/api/user/2')
+  expect(getSpy).not.toHaveBeenCalledWith('/api/user/3')
+})
+
 it('omits unused token and throughput placeholders for async jobs', () => {
   renderLogs({
     logs: [

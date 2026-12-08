@@ -2,7 +2,11 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
-import { getEmailAvatarUrls, getGravatarUrl } from '@/lib/gravatar'
+import {
+  clearAvatarResolutionCache,
+  getEmailAvatarUrls,
+  getGravatarUrl,
+} from '@/lib/gravatar'
 
 import { UserAvatar } from '../user-avatar'
 
@@ -12,6 +16,7 @@ let loadedImage: HTMLImageElement
 let loadedImages: HTMLImageElement[]
 
 beforeEach(() => {
+  clearAvatarResolutionCache()
   loadedImages = []
   vi.stubGlobal(
     'Image',
@@ -30,6 +35,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearAvatarResolutionCache()
   vi.unstubAllGlobals()
 })
 
@@ -47,10 +53,10 @@ describe('getGravatarUrl', () => {
 })
 
 describe('getEmailAvatarUrls', () => {
-  test('adds the QQ avatar after Gravatar for a numeric QQ email', () => {
+  test('prioritizes the QQ avatar before Gravatar for a numeric QQ email', () => {
     expect(getEmailAvatarUrls('123456789@qq.com')).toEqual([
-      getGravatarUrl('123456789@qq.com'),
       'https://q1.qlogo.cn/g?b=qq&nk=123456789&s=100',
+      getGravatarUrl('123456789@qq.com'),
     ])
   })
 
@@ -72,7 +78,7 @@ describe('UserAvatar', () => {
     })
   })
 
-  test('loads the Gravatar image when the user has an email', async () => {
+  test('loads the Gravatar image with lazy loading when the user has an email', async () => {
     render(<UserAvatar name='Alice' email='user@example.com' alt='Alice' />)
 
     act(() => {
@@ -82,6 +88,8 @@ describe('UserAvatar', () => {
 
     const image = await screen.findByRole('img', { name: 'Alice' })
     expect(image).toHaveAttribute('src', getGravatarUrl('user@example.com'))
+    expect(image).toHaveAttribute('loading', 'lazy')
+    expect(image).toHaveAttribute('decoding', 'async')
   })
 
   test('keeps the existing fallback visible when the Gravatar request fails', async () => {
@@ -98,27 +106,44 @@ describe('UserAvatar', () => {
     )
   })
 
-  test('falls back from Gravatar to the QQ avatar when Gravatar is unavailable', async () => {
-    render(<UserAvatar name='Alice' email='123456789@qq.com' />)
+  test('falls back from QQ avatar to Gravatar when the QQ avatar is unavailable and caches the winner', async () => {
+    const first = render(<UserAvatar name='Alice' email='123456789@qq.com' />)
 
+    expect(loadedImages[0].src).toBe(
+      'https://q1.qlogo.cn/g?b=qq&nk=123456789&s=100'
+    )
     act(() => loadedImages[0].onerror?.(new Event('error')))
     act(() => {
-      Object.defineProperty(loadedImage, 'naturalWidth', { value: 1 })
-      loadedImage.onload?.(new Event('load'))
+      Object.defineProperty(loadedImages[1], 'naturalWidth', { value: 1 })
+      loadedImages[1].onload?.(new Event('load'))
     })
 
     expect(await screen.findByRole('img', { name: 'Alice' })).toHaveAttribute(
       'src',
-      'https://q1.qlogo.cn/g?b=qq&nk=123456789&s=100'
+      getGravatarUrl('123456789@qq.com')
     )
+
+    first.unmount()
+    loadedImages = []
+
+    render(<UserAvatar name='Alice' email='123456789@qq.com' />)
+    expect(loadedImages).toHaveLength(1)
+    expect(loadedImages[0].src).toBe(getGravatarUrl('123456789@qq.com'))
   })
 
-  test('shows the text fallback when a Gmail Gravatar is unavailable', async () => {
-    render(<UserAvatar name='Alice' email='user@gmail.com' />)
+  test('skips image requests on subsequent renders after all candidates fail', async () => {
+    const first = render(<UserAvatar name='Alice' email='user@gmail.com' />)
 
     act(() => loadedImages[0].onerror?.(new Event('error')))
 
     expect(await screen.findByText('A')).toBeVisible()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
+
+    first.unmount()
+    loadedImages = []
+
+    render(<UserAvatar name='Alice' email='user@gmail.com' />)
+    expect(loadedImages).toHaveLength(0)
+    expect(screen.getByText('A')).toBeVisible()
   })
 })

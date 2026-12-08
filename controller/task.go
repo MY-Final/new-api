@@ -453,12 +453,19 @@ func tasksToDto(tasks []*model.Task, fillUser bool, viewerRole int) []*dto.TaskD
 	}
 	result := make([]*dto.TaskDto, len(tasks))
 	for i, task := range tasks {
+		var userEmail *string
 		if fillUser {
 			if user, ok := userIDMap[task.UserId]; ok {
 				task.Username = user.Username
+				email := user.Email
+				userEmail = &email
+			} else if task.UserId != 0 {
+				empty := ""
+				userEmail = &empty
 			}
 		}
 		item := relay.TaskModel2Dto(task)
+		item.UserEmail = userEmail
 		item.LegacyVideoAvailable = legacyVideoAvailable(task)
 		item.ResultDiscarded = task.PrivateData.ResultDiscarded
 		if task.Status == model.TaskStatusSuccess {

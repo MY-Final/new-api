@@ -244,3 +244,53 @@ func TestAcquireLogExportLock(t *testing.T) {
 		})
 	}
 }
+
+func TestAdminLogsBatchPopulateUserEmail(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, _ := newAuditTestDatabase(t, "sqlite", "")
+	useLogExportDatabases(t, db, db, common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.Channel{}, &model.Log{}))
+
+	require.NoError(t, db.Create(&model.User{Id: 1, Username: "alice", Password: "hashed-password", Email: "alice@example.com", AffCode: "aff-alice"}).Error)
+	require.NoError(t, db.Create(&model.User{Id: 2, Username: "bob", Password: "hashed-password", Email: "", AffCode: "aff-bob"}).Error)
+	now := time.Now().Unix()
+	require.NoError(t, db.Create(&model.Log{UserId: 1, Username: "alice", CreatedAt: now - 10, Type: model.LogTypeConsume}).Error)
+	require.NoError(t, db.Create(&model.Log{UserId: 2, Username: "bob", CreatedAt: now - 5, Type: model.LogTypeConsume}).Error)
+
+	adminResp := callLogHandler(t, GetAllLogs, 99, common.RoleAdminUser, "")[0]
+	require.Equal(t, true, adminResp["success"])
+	items, ok := adminResp["data"].(map[string]any)["items"].([]any)
+	require.True(t, ok)
+	require.Len(t, items, 2)
+
+	emailsByUser := make(map[string]any, len(items))
+	for _, raw := range items {
+		row := raw.(map[string]any)
+		val, exists := row["user_email"]
+		require.True(t, exists, "admin log rows should include user_email when users table is queried")
+		emailsByUser[row["username"].(string)] = val
+	}
+	assert.Equal(t, "alice@example.com", emailsByUser["alice"])
+	assert.Equal(t, "", emailsByUser["bob"])
+
+	selfResp := callLogHandler(t, GetUserLogs, 1, common.RoleCommonUser, "")[0]
+	require.Equal(t, true, selfResp["success"])
+	selfItems := selfResp["data"].(map[string]any)["items"].([]any)
+	require.Len(t, selfItems, 1)
+	_, hasSelfEmail := selfItems[0].(map[string]any)["user_email"]
+	assert.False(t, hasSelfEmail, "self log rows should omit user_email")
+
+	taskItems := tasksToDto([]*model.Task{
+		{TaskID: "t-1", UserId: 1},
+		{TaskID: "t-2", UserId: 2},
+	}, true, common.RoleAdminUser)
+	require.Len(t, taskItems, 2)
+	require.NotNil(t, taskItems[0].UserEmail)
+	assert.Equal(t, "alice@example.com", *taskItems[0].UserEmail)
+	require.NotNil(t, taskItems[1].UserEmail)
+	assert.Equal(t, "", *taskItems[1].UserEmail)
+
+	selfTaskItems := tasksToDto([]*model.Task{{TaskID: "t-1", UserId: 1}}, false, common.RoleCommonUser)
+	require.Len(t, selfTaskItems, 1)
+	assert.Nil(t, selfTaskItems[0].UserEmail)
+}

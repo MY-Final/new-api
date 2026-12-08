@@ -7,18 +7,20 @@ import { getUserInfo } from '../api'
 interface LogUserAvatarProps {
   userId: number
   name: string
+  email?: string
   sensitiveVisible: boolean
   className?: string
 }
 
 export function LogUserAvatar(props: LogUserAvatarProps) {
+  const hasProvidedEmail = props.email !== undefined
   const { data } = useQuery({
     queryKey: ['usage-logs', 'user-info', props.userId],
     queryFn: async () => {
       const result = await getUserInfo(props.userId)
       return result.success ? result.data : null
     },
-    enabled: props.sensitiveVisible && props.userId > 0,
+    enabled: props.sensitiveVisible && props.userId > 0 && !hasProvidedEmail,
     staleTime: 5 * 60 * 1000,
     retry: false,
     meta: { errorToast: false },
@@ -35,7 +37,7 @@ export function LogUserAvatar(props: LogUserAvatarProps) {
   return (
     <UserAvatar
       name={props.name}
-      email={data?.email}
+      email={hasProvidedEmail ? props.email : data?.email}
       className={props.className}
     />
   )

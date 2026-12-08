@@ -2,7 +2,12 @@ import { useState } from 'react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
-import { getEmailAvatarUrls } from '@/lib/gravatar'
+import {
+  getCachedAvatarResolution,
+  getEmailAvatarUrls,
+  normalizeAvatarEmail,
+  setCachedAvatarResolution,
+} from '@/lib/gravatar'
 import { cn } from '@/lib/utils'
 
 interface UserAvatarProps {
@@ -15,25 +20,51 @@ interface UserAvatarProps {
 }
 
 export function UserAvatar(props: UserAvatarProps) {
-  return <EmailAvatar key={props.email} {...props} />
+  const normalizedEmail = normalizeAvatarEmail(props.email)
+  return <EmailAvatar key={normalizedEmail ?? ''} {...props} />
 }
 
 function EmailAvatar(props: UserAvatarProps) {
+  const normalizedEmail = normalizeAvatarEmail(props.email)
+  const cached = getCachedAvatarResolution(normalizedEmail)
+  const urls = cached.hit ? [] : getEmailAvatarUrls(normalizedEmail)
+
   const [urlIndex, setUrlIndex] = useState(0)
-  const urls = getEmailAvatarUrls(props.email)
+  const activeUrl = cached.hit ? cached.url : urls[urlIndex]
 
   return (
     <Avatar className={props.className}>
-      <AvatarImage
-        src={urls[urlIndex]}
-        alt={props.alt || props.name}
-        className={props.imageClassName}
-        onLoadingStatusChange={(status) => {
-          if (status === 'error' && urlIndex < urls.length) {
-            setUrlIndex((index) => index + 1)
-          }
-        }}
-      />
+      {activeUrl && (
+        <AvatarImage
+          src={activeUrl}
+          alt={props.alt || props.name}
+          loading='lazy'
+          decoding='async'
+          className={props.imageClassName}
+          onLoadingStatusChange={(status) => {
+            if (!normalizedEmail) return
+            if (status === 'loaded') {
+              setCachedAvatarResolution(normalizedEmail, activeUrl)
+              return
+            }
+            if (status !== 'error') return
+
+            if (cached.hit) {
+              setCachedAvatarResolution(normalizedEmail, null)
+              setUrlIndex((index) => index + 1)
+              return
+            }
+
+            const nextIndex = urlIndex + 1
+            if (nextIndex < urls.length) {
+              setUrlIndex(nextIndex)
+            } else {
+              setCachedAvatarResolution(normalizedEmail, null)
+              setUrlIndex(nextIndex)
+            }
+          }}
+        />
+      )}
       <AvatarFallback
         className={cn('font-semibold text-white', props.fallbackClassName)}
         style={getUserAvatarStyle(props.name)}

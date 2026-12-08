@@ -144,6 +144,7 @@ export function useTaskLogsColumns(
                   <LogUserAvatar
                     userId={log.user_id}
                     name={displayName}
+                    email={log.user_email}
                     sensitiveVisible={sensitiveVisible}
                     className='ring-border/60 size-6 ring-1 max-sm:hidden'
                   />

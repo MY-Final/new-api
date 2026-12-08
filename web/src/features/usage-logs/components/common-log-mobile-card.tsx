@@ -294,6 +294,7 @@ export function CommonLogMobileCard<TData>(props: {
                     <LogUserAvatar
                       userId={log.user_id}
                       name={log.username}
+                      email={log.user_email}
                       sensitiveVisible={context.sensitiveVisible}
                       className='ring-border/60 size-6 shrink-0 ring-1'
                     />
