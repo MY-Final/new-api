@@ -37,9 +37,6 @@ export function SubscriptionUsageRecordCard(
   const planLabel = record.plan_title || t('Subscription')
   const tokenLabel =
     record.token_name || (record.token_id > 0 ? `#${record.token_id}` : '')
-  const channelLabel =
-    record.channel_name ||
-    (record.channel_id > 0 ? `#${record.channel_id}` : '')
 
   return (
     <div className='rounded-lg border p-3 sm:p-4'>
@@ -83,11 +80,6 @@ export function SubscriptionUsageRecordCard(
         {tokenLabel && (
           <span className='truncate'>
             {t('Token')}: {tokenLabel}
-          </span>
-        )}
-        {channelLabel && (
-          <span className='truncate'>
-            {t('Channel')}: {channelLabel}
           </span>
         )}
         <span className='flex min-w-0 items-center gap-1'>

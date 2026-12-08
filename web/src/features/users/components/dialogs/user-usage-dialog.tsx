@@ -136,6 +136,7 @@ export function UserUsageDialog(props: UserUsageDialogProps) {
               ...props.usageFilters,
             }}
             queryKey='admin-user-requests'
+            showChannel
           />
         </section>
       </>

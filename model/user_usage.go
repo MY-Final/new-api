@@ -101,7 +101,7 @@ type UserUsageRequest struct {
 	CreatedAt        int64  `json:"created_at"`
 	RequestID        string `json:"request_id"`
 	ModelName        string `json:"model_name"`
-	ChannelID        int    `json:"channel_id"`
+	ChannelID        int    `json:"channel_id,omitempty"`
 	ChannelName      string `json:"channel_name,omitempty"`
 	Success          bool   `json:"success"`
 	InputTokens      int64  `json:"input_tokens"`
@@ -160,12 +160,13 @@ type UserUsageDailyActivity struct {
 }
 
 type UserUsageFilter struct {
-	UserID    int
-	Start     int64
-	End       int64
-	Username  string
-	ModelName string
-	ChannelID int
+	UserID         int
+	Start          int64
+	End            int64
+	Username       string
+	ModelName      string
+	ChannelID      int
+	IncludeChannel bool
 }
 
 type usageLogOther struct {
@@ -461,18 +462,20 @@ func GetUserUsageRequests(filter UserUsageFilter, page, pageSize int) (*UserUsag
 		Page:     page,
 		PageSize: pageSize,
 	}
-	channelNames, err := usageChannelNames(logs)
-	if err != nil {
-		return nil, err
+	var channelNames map[int]string
+	if filter.IncludeChannel {
+		var err error
+		channelNames, err = usageChannelNames(logs)
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, log := range logs {
 		metrics := usageLogMetrics(log)
-		result.Items = append(result.Items, UserUsageRequest{
+		item := UserUsageRequest{
 			CreatedAt:        log.CreatedAt,
 			RequestID:        log.RequestId,
 			ModelName:        log.ModelName,
-			ChannelID:        log.ChannelId,
-			ChannelName:      channelNames[log.ChannelId],
 			Success:          true,
 			InputTokens:      metrics.InputTokens,
 			OutputTokens:     metrics.OutputTokens,
@@ -481,7 +484,12 @@ func GetUserUsageRequests(filter UserUsageFilter, page, pageSize int) (*UserUsag
 			ReasoningTokens:  metrics.ReasoningTokens,
 			TotalTokens:      metrics.TotalTokens,
 			UserCost:         metrics.ConsumedQuota,
-		})
+		}
+		if filter.IncludeChannel {
+			item.ChannelID = log.ChannelId
+			item.ChannelName = channelNames[log.ChannelId]
+		}
+		result.Items = append(result.Items, item)
 	}
 	return result, nil
 }

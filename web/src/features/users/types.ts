@@ -169,7 +169,7 @@ export interface UserUsageRequest {
   created_at: number
   request_id: string
   model_name: string
-  channel_id: number
+  channel_id?: number
   channel_name?: string
   success: boolean
   input_tokens: number

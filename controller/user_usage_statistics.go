@@ -56,32 +56,35 @@ func parseUsageStatisticsRange(c *gin.Context) (int64, int64, bool) {
 	return startTimestamp, endTimestamp, true
 }
 
-func parseUsageStatisticsFilter(c *gin.Context, userID int) (model.UserUsageFilter, bool) {
+func parseUsageStatisticsFilter(c *gin.Context, userID int, allowAdminFilters bool) (model.UserUsageFilter, bool) {
 	startTimestamp, endTimestamp, ok := parseUsageStatisticsRange(c)
 	if !ok {
 		return model.UserUsageFilter{}, false
 	}
-	channelID := 0
+	filter := model.UserUsageFilter{
+		UserID:         userID,
+		Start:          startTimestamp,
+		End:            endTimestamp,
+		ModelName:      c.Query("model_name"),
+		IncludeChannel: allowAdminFilters,
+	}
+	if !allowAdminFilters {
+		return filter, true
+	}
+	filter.Username = c.Query("username")
 	if value := c.Query("channel"); value != "" {
 		parsed, err := strconv.Atoi(value)
 		if err != nil || parsed <= 0 {
 			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
 			return model.UserUsageFilter{}, false
 		}
-		channelID = parsed
+		filter.ChannelID = parsed
 	}
-	return model.UserUsageFilter{
-		UserID:    userID,
-		Start:     startTimestamp,
-		End:       endTimestamp,
-		Username:  c.Query("username"),
-		ModelName: c.Query("model_name"),
-		ChannelID: channelID,
-	}, true
+	return filter, true
 }
 
 func GetUserUsageStatistics(c *gin.Context) {
-	filter, ok := parseUsageStatisticsFilter(c, 0)
+	filter, ok := parseUsageStatisticsFilter(c, 0, true)
 	if !ok {
 		return
 	}
@@ -117,7 +120,7 @@ func GetManagedUserUsageStatistics(c *gin.Context) {
 	if !ok {
 		return
 	}
-	filter, ok := parseUsageStatisticsFilter(c, userID)
+	filter, ok := parseUsageStatisticsFilter(c, userID, true)
 	if !ok {
 		return
 	}
@@ -129,8 +132,8 @@ func GetManagedUserUsageStatistics(c *gin.Context) {
 	common.ApiSuccess(c, usage)
 }
 
-func getUsageRequests(c *gin.Context, userID int) {
-	filter, ok := parseUsageStatisticsFilter(c, userID)
+func getUsageRequests(c *gin.Context, userID int, allowAdminFilters bool) {
+	filter, ok := parseUsageStatisticsFilter(c, userID, allowAdminFilters)
 	if !ok {
 		return
 	}
@@ -148,11 +151,11 @@ func GetManagedUserUsageRequests(c *gin.Context) {
 	if !ok {
 		return
 	}
-	getUsageRequests(c, userID)
+	getUsageRequests(c, userID, true)
 }
 
 func GetMyUsageStatistics(c *gin.Context) {
-	filter, ok := parseUsageStatisticsFilter(c, c.GetInt("id"))
+	filter, ok := parseUsageStatisticsFilter(c, c.GetInt("id"), false)
 	if !ok {
 		return
 	}
@@ -165,5 +168,5 @@ func GetMyUsageStatistics(c *gin.Context) {
 }
 
 func GetMyUsageRequests(c *gin.Context) {
-	getUsageRequests(c, c.GetInt("id"))
+	getUsageRequests(c, c.GetInt("id"), false)
 }

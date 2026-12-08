@@ -107,6 +107,72 @@ func TestGetMyUsageIgnoresUserIDQueryParameter(t *testing.T) {
 	require.Equal(t, int64(30), response.Data.Summary.UserCost)
 }
 
+func TestGetMyUsageRequestsHidesChannelInfoAndIgnoresChannelFilter(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Channel{}))
+	channel := model.Channel{Name: "hl-GPT-Fast", Type: 1, Key: "test-key"}
+	require.NoError(t, db.Create(&channel).Error)
+	user := model.User{Username: "usage-req-user", Password: "password123", Role: common.RoleCommonUser, AffCode: "usage-req-user-aff"}
+	require.NoError(t, db.Create(&user).Error)
+	require.NoError(t, model.LOG_DB.Create(&model.Log{
+		UserId: user.Id, CreatedAt: 1500, Type: model.LogTypeConsume, PromptTokens: 10,
+		CompletionTokens: 5, Quota: 25, ModelName: "gpt-6.2-sol", ChannelId: channel.Id,
+		RequestId: "req-channel-hide-1",
+	}).Error)
+
+	// Self endpoint must omit channel_id / channel_name and ignore ?channel= filter.
+	selfRecorder := httptest.NewRecorder()
+	selfCtx, _ := gin.CreateTestContext(selfRecorder)
+	selfCtx.Set("id", user.Id)
+	selfCtx.Request = httptest.NewRequest(
+		http.MethodGet,
+		"/api/statistics/my/requests?start_timestamp=1000&end_timestamp=2000&channel=999999",
+		nil,
+	)
+	GetMyUsageRequests(selfCtx)
+
+	rawBody := selfRecorder.Body.String()
+	assert.NotContains(t, rawBody, `"channel_id"`)
+	assert.NotContains(t, rawBody, `"channel_name"`)
+	assert.NotContains(t, rawBody, "hl-GPT-Fast")
+
+	var selfResp struct {
+		Success bool                     `json:"success"`
+		Message string                   `json:"message"`
+		Data    *model.UserUsageRequests `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(selfRecorder.Body.Bytes(), &selfResp))
+	require.True(t, selfResp.Success, selfResp.Message)
+	require.NotNil(t, selfResp.Data)
+	require.Len(t, selfResp.Data.Items, 1)
+	assert.Zero(t, selfResp.Data.Items[0].ChannelID)
+	assert.Empty(t, selfResp.Data.Items[0].ChannelName)
+
+	// Admin endpoint still includes channel_id and channel_name.
+	adminRecorder := httptest.NewRecorder()
+	adminCtx, _ := gin.CreateTestContext(adminRecorder)
+	adminCtx.Set("role", common.RoleAdminUser)
+	adminCtx.Params = gin.Params{{Key: "id", Value: fmt.Sprintf("%d", user.Id)}}
+	adminCtx.Request = httptest.NewRequest(
+		http.MethodGet,
+		fmt.Sprintf("/api/statistics/users/%d/requests?start_timestamp=1000&end_timestamp=2000", user.Id),
+		nil,
+	)
+	GetManagedUserUsageRequests(adminCtx)
+
+	var adminResp struct {
+		Success bool                     `json:"success"`
+		Message string                   `json:"message"`
+		Data    *model.UserUsageRequests `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(adminRecorder.Body.Bytes(), &adminResp))
+	require.True(t, adminResp.Success, adminResp.Message)
+	require.NotNil(t, adminResp.Data)
+	require.Len(t, adminResp.Data.Items, 1)
+	assert.Equal(t, channel.Id, adminResp.Data.Items[0].ChannelID)
+	assert.Equal(t, "hl-GPT-Fast", adminResp.Data.Items[0].ChannelName)
+}
+
 func TestAdminSubscriptionTokenUsagePermissions(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.SubscriptionPlan{}, &model.SubscriptionOrder{}))

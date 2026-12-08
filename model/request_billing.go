@@ -174,8 +174,8 @@ type SubscriptionUsageRecord struct {
 	ModelName      string `json:"model_name"`
 	TokenId        int    `json:"token_id"`
 	TokenName      string `json:"token_name"`
-	ChannelId      int    `json:"channel_id"`
-	ChannelName    string `json:"channel_name"`
+	ChannelId      int    `json:"channel_id,omitempty"`
+	ChannelName    string `json:"channel_name,omitempty"`
 	Quota          int    `json:"quota"`
 	RefundedQuota  int    `json:"refunded_quota"`
 	CreatedAt      int64  `json:"created_at"`
@@ -268,9 +268,6 @@ func ListUserSubscriptionUsage(userId int, filter SubscriptionUsageFilter, pageI
 	if filter.TokenId > 0 {
 		query = query.Where("token_id = ?", filter.TokenId)
 	}
-	if filter.ChannelId > 0 {
-		query = query.Where("channel_id = ?", filter.ChannelId)
-	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -294,22 +291,6 @@ func ListUserSubscriptionUsage(userId int, filter SubscriptionUsageFilter, pageI
 	if err != nil {
 		return nil, 0, err
 	}
-	channelIds := make([]int, 0, len(records))
-	for _, record := range records {
-		if record.ChannelId > 0 {
-			channelIds = append(channelIds, record.ChannelId)
-		}
-	}
-	channelNames := make(map[int]string)
-	if len(channelIds) > 0 {
-		var channels []Channel
-		if err := DB.Select("id", "name").Where("id IN ?", channelIds).Find(&channels).Error; err != nil {
-			return nil, 0, err
-		}
-		for _, channel := range channels {
-			channelNames[channel.Id] = channel.Name
-		}
-	}
 
 	result := make([]SubscriptionUsageRecord, 0, len(records))
 	for _, record := range records {
@@ -323,8 +304,6 @@ func ListUserSubscriptionUsage(userId int, filter SubscriptionUsageFilter, pageI
 			ModelName:      record.ModelName,
 			TokenId:        record.TokenId,
 			TokenName:      record.TokenName,
-			ChannelId:      record.ChannelId,
-			ChannelName:    channelNames[record.ChannelId],
 			Quota:          max(record.Quota-record.RefundedQuota, 0),
 			RefundedQuota:  record.RefundedQuota,
 			CreatedAt:      record.CreatedAt,

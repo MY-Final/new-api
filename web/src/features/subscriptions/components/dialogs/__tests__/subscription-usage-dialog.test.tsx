@@ -154,7 +154,7 @@ describe('SubscriptionUsageDialog', () => {
     expect(screen.getByText('Refunded')).toBeVisible()
     expect(screen.getByText('Refunded quota: 🥚 0.025')).toBeVisible()
     expect(screen.getByText('Token: CLI')).toBeVisible()
-    expect(screen.getByText('Channel: Primary channel')).toBeVisible()
+    expect(screen.queryByText(/Primary channel/)).not.toBeInTheDocument()
     expect(screen.getByText('request-one')).toBeVisible()
   })
 
@@ -176,7 +176,7 @@ describe('SubscriptionUsageDialog', () => {
     expect(screen.getByText('All models')).toBeVisible()
     expect(screen.getByText('All subscriptions')).toBeVisible()
     expect(screen.getByText('All tokens')).toBeVisible()
-    expect(screen.getByText('All channels')).toBeVisible()
+    expect(screen.queryByText('All channels')).not.toBeInTheDocument()
   })
 
   test('reloads the record list when a model filter is selected', async () => {

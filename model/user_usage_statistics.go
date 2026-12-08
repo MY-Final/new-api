@@ -35,7 +35,7 @@ type SubscriptionUsageFilterOptions struct {
 	Models        []string                              `json:"models"`
 	Subscriptions []SubscriptionUsageSubscriptionOption `json:"subscriptions"`
 	Tokens        []SubscriptionUsageTokenOption        `json:"tokens"`
-	Channels      []SubscriptionUsageChannelOption      `json:"channels"`
+	Channels      []SubscriptionUsageChannelOption      `json:"channels,omitempty"`
 }
 
 type UserUsagePeriodStat struct {
@@ -163,7 +163,6 @@ func GetUserUsageStatistics(userId int, now time.Time) (*UserUsageStatistics, er
 			Models:        []string{},
 			Subscriptions: []SubscriptionUsageSubscriptionOption{},
 			Tokens:        []SubscriptionUsageTokenOption{},
-			Channels:      []SubscriptionUsageChannelOption{},
 		},
 	}
 	dailyIndexes := make(map[string]int, 30)
@@ -273,7 +272,6 @@ func loadSubscriptionUsageFilterOptions(userId int) (SubscriptionUsageFilterOpti
 		Models:        []string{},
 		Subscriptions: []SubscriptionUsageSubscriptionOption{},
 		Tokens:        []SubscriptionUsageTokenOption{},
-		Channels:      []SubscriptionUsageChannelOption{},
 	}
 
 	if err := subscriptionUsageQuery(userId).
@@ -320,28 +318,5 @@ func loadSubscriptionUsageFilterOptions(userId int) (SubscriptionUsageFilterOpti
 		options.Tokens = append(options.Tokens, SubscriptionUsageTokenOption{Id: row.TokenId, Name: row.TokenName})
 	}
 
-	var channelIds []int
-	if err := subscriptionUsageQuery(userId).
-		Where("channel_id > 0").
-		Distinct("channel_id").
-		Order("channel_id ASC").
-		Pluck("channel_id", &channelIds).Error; err != nil {
-		return options, err
-	}
-	if len(channelIds) > 0 {
-		var channels []Channel
-		if err := DB.Select("id", "name").Where("id IN ?", channelIds).Find(&channels).Error; err != nil {
-			return options, err
-		}
-		channelNames := make(map[int]string, len(channels))
-		for _, channel := range channels {
-			channelNames[channel.Id] = channel.Name
-		}
-		for _, channelId := range channelIds {
-			options.Channels = append(options.Channels, SubscriptionUsageChannelOption{
-				Id: channelId, Name: channelNames[channelId],
-			})
-		}
-	}
 	return options, nil
 }

@@ -155,6 +155,7 @@ describe('UserUsageDialog', () => {
 
     expect(await screen.findByText('model-a')).toBeInTheDocument()
     expect(screen.getByText('Period Summary')).toBeInTheDocument()
+    expect(screen.getByText('Channel')).toBeInTheDocument()
     expect(screen.getAllByText('Input Tokens').length).toBeGreaterThan(0)
     expect(screen.getAllByText('User Cost').length).toBeGreaterThan(0)
     expect(getUserUsageMock).toHaveBeenCalledWith(

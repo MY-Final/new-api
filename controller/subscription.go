@@ -96,7 +96,6 @@ func GetSubscriptionSelfUsage(c *gin.Context) {
 		ModelName      string `form:"model_name" binding:"max=255"`
 		SubscriptionId int    `form:"subscription_id" binding:"gte=0"`
 		TokenId        int    `form:"token_id" binding:"gte=0"`
-		ChannelId      int    `form:"channel_id" binding:"gte=0"`
 	}
 	if err := c.ShouldBindQuery(&query); err != nil {
 		common.ApiErrorT(c, "Invalid parameters")
@@ -107,7 +106,6 @@ func GetSubscriptionSelfUsage(c *gin.Context) {
 		ModelName:      query.ModelName,
 		SubscriptionId: query.SubscriptionId,
 		TokenId:        query.TokenId,
-		ChannelId:      query.ChannelId,
 	}, page)
 	if err != nil {
 		common.ApiError(c, err)

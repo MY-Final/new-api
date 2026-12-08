@@ -247,8 +247,7 @@ func TestGetUserUsageStatisticsSeparatesPeriodsAndLedger(t *testing.T) {
 	assert.Equal(t, plan.Title, statistics.FilterOptions.Subscriptions[0].PlanTitle)
 	require.Len(t, statistics.FilterOptions.Tokens, 1)
 	assert.Equal(t, SubscriptionUsageTokenOption{Id: 11, Name: "CLI"}, statistics.FilterOptions.Tokens[0])
-	require.Len(t, statistics.FilterOptions.Channels, 1)
-	assert.Equal(t, SubscriptionUsageChannelOption{Id: channel.Id, Name: channel.Name}, statistics.FilterOptions.Channels[0])
+	assert.Empty(t, statistics.FilterOptions.Channels)
 
 	records, total, err := ListUserSubscriptionUsage(user.Id, SubscriptionUsageFilter{
 		ModelName: "model-a", SubscriptionId: subscription.Id, TokenId: 11, ChannelId: channel.Id,
@@ -258,5 +257,6 @@ func TestGetUserUsageStatisticsSeparatesPeriodsAndLedger(t *testing.T) {
 	require.Len(t, records, 1)
 	assert.Equal(t, plan.Title, records[0].PlanTitle)
 	assert.Equal(t, "CLI", records[0].TokenName)
-	assert.Equal(t, channel.Name, records[0].ChannelName)
+	assert.Zero(t, records[0].ChannelId)
+	assert.Empty(t, records[0].ChannelName)
 }

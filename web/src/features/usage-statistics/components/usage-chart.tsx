@@ -149,12 +149,31 @@ export function UsageChart(props: UsageChartProps) {
     )
   }
 
+  const periodTotal = useMemo(
+    () => chartData.reduce((sum, item) => sum + item.value, 0),
+    [chartData]
+  )
+
   return (
-    <section className='overflow-hidden rounded-lg border'>
-      <div className='border-b px-3 py-2 text-sm font-medium'>
-        {props.title}
+    <section className='bg-card overflow-hidden rounded-xl border shadow-xs'>
+      <div className='flex items-center justify-between gap-2 border-b px-4 py-2.5'>
+        <div className='flex min-w-0 items-center gap-2 text-sm font-medium'>
+          <span
+            className='size-2 shrink-0 rounded-full'
+            style={{ backgroundColor: props.color }}
+            aria-hidden='true'
+          />
+          <span className='truncate'>{props.title}</span>
+        </div>
+        {chartData.length > 0 && (
+          <span className='text-muted-foreground shrink-0 font-mono text-xs font-semibold tabular-nums'>
+            {props.metric === 'cost'
+              ? formatQuota(periodTotal)
+              : formatNumber(periodTotal)}
+          </span>
+        )}
       </div>
-      <div className='h-52 p-1.5 sm:h-60 sm:p-2'>{content}</div>
+      <div className='h-52 p-2 sm:h-60 sm:p-2.5'>{content}</div>
     </section>
   )
 }

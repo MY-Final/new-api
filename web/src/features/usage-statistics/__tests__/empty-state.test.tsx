@@ -26,7 +26,7 @@ import {
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { getMyUsage } from '../api'
+import { getMyUsage, getUserUsageRequests } from '../api'
 import { UsageStatistics } from '../index'
 import type { UserUsage } from '../types'
 
@@ -38,7 +38,16 @@ vi.mock('../api', () => ({
   })),
 }))
 
+vi.mock('@/lib/use-chart-theme', () => ({
+  useChartTheme: () => ({ resolvedTheme: 'light', themeReady: true }),
+}))
+
+vi.mock('@visactor/react-vchart', () => ({
+  VChart: () => null,
+}))
+
 const getMyUsageMock = vi.mocked(getMyUsage)
+const getUserUsageRequestsMock = vi.mocked(getUserUsageRequests)
 
 const emptyUsage: UserUsage = {
   user: {
@@ -109,5 +118,90 @@ describe('usage statistics empty state', () => {
     expect(screen.queryByText('Period Summary')).not.toBeInTheDocument()
     expect(screen.queryByText('Usage Trends')).not.toBeInTheDocument()
     expect(screen.queryByText('Request Details')).not.toBeInTheDocument()
+  })
+
+  it('hides the channel column in request details on the user page', async () => {
+    getMyUsageMock.mockResolvedValue({
+      success: true,
+      data: {
+        ...emptyUsage,
+        summary: {
+          ...emptyUsage.summary,
+          request_count: 1,
+          input_tokens: 100,
+          output_tokens: 50,
+          total_tokens: 150,
+          user_cost: 20,
+        },
+        daily: [
+          {
+            day: '2026-12-08',
+            request_count: 1,
+            prompt_tokens: 100,
+            completion_tokens: 50,
+            input_tokens: 100,
+            output_tokens: 50,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            reasoning_tokens: 0,
+            total_tokens: 150,
+            consumed_quota: 20,
+            refunded_quota: 0,
+            net_quota: 20,
+            user_cost: 20,
+          },
+        ],
+        models: [
+          {
+            model_name: 'gpt-6.2-sol',
+            request_count: 1,
+            prompt_tokens: 100,
+            completion_tokens: 50,
+            input_tokens: 100,
+            output_tokens: 50,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            reasoning_tokens: 0,
+            total_tokens: 150,
+            consumed_quota: 20,
+            refunded_quota: 0,
+            net_quota: 20,
+            user_cost: 20,
+          },
+        ],
+      },
+    })
+    getUserUsageRequestsMock.mockResolvedValue({
+      success: true,
+      data: {
+        items: [
+          {
+            created_at: 1765177286,
+            request_id: 'req-1',
+            model_name: 'gpt-6.2-sol',
+            channel_id: 9,
+            channel_name: 'hl-GPT-Fast',
+            success: true,
+            input_tokens: 100,
+            output_tokens: 50,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            reasoning_tokens: 0,
+            total_tokens: 150,
+            user_cost: 20,
+          },
+        ],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      },
+    })
+
+    await renderUsageStatistics()
+
+    expect(await screen.findByText('Request Details')).toBeInTheDocument()
+    expect(await screen.findByText('req-1')).toBeInTheDocument()
+    expect(screen.queryByText('Channel')).not.toBeInTheDocument()
+    expect(screen.queryByText('hl-GPT-Fast')).not.toBeInTheDocument()
   })
 })

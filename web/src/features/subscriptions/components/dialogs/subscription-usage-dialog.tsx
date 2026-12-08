@@ -99,8 +99,7 @@ export function SubscriptionUsageDialog(props: SubscriptionUsageDialogProps) {
   const hasFilters =
     filters.modelName != null ||
     filters.subscriptionId != null ||
-    filters.tokenId != null ||
-    filters.channelId != null
+    filters.tokenId != null
 
   function selectFilters(nextFilters: SubscriptionUsageRecordFilters) {
     setFilters(nextFilters)

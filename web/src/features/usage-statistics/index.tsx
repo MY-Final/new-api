@@ -27,6 +27,7 @@ import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import { dateToUnixTimestamp, getRollingDateRange } from '@/lib/time'
 
@@ -128,8 +129,29 @@ export function UsageStatistics() {
     )
   } else {
     usageContent = (
-      <div className='text-muted-foreground rounded-lg border p-8 text-center text-sm'>
-        {t('Loading...')}
+      <div className='space-y-6' aria-busy='true' aria-label={t('Loading...')}>
+        <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
+          {Array.from({ length: 8 }, (_, index) => (
+            <div
+              key={index}
+              className='bg-card space-y-2.5 rounded-xl border p-4 shadow-xs'
+            >
+              <Skeleton className='h-3.5 w-20' />
+              <Skeleton className='h-6 w-28' />
+            </div>
+          ))}
+        </div>
+        <div className='grid gap-3 lg:grid-cols-3'>
+          {Array.from({ length: 3 }, (_, index) => (
+            <div
+              key={index}
+              className='bg-card rounded-xl border p-4 shadow-xs'
+            >
+              <Skeleton className='mb-3 h-4 w-24' />
+              <Skeleton className='h-48 w-full' />
+            </div>
+          ))}
+        </div>
       </div>
     )
   }
@@ -147,13 +169,13 @@ export function UsageStatistics() {
         />
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='mx-auto w-full max-w-7xl space-y-4'>
+        <div className='mx-auto w-full max-w-7xl space-y-6'>
           {showTodayStrip && <TodayUsageStrip summary={today} />}
 
           {usageContent}
 
           {(!usageQuery.data || hasUsage) && (
-            <section className='space-y-2'>
+            <section className='space-y-3'>
               <h3 className='text-sm font-semibold'>{t('Request Details')}</h3>
               <UsageRequestsTable
                 key={`${selectedParams.start_timestamp}-${selectedParams.end_timestamp}`}

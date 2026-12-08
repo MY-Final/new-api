@@ -30,7 +30,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
@@ -49,6 +49,7 @@ import {
   formatPercent,
   formatQuota,
 } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 import { isRangeCoveringToday, type UsageDateRange } from '../lib/usage-range'
 import type { UserUsage, UserUsageAggregate } from '../types'
@@ -64,19 +65,19 @@ interface UsageMetricProps {
 export function UsageMetric(props: UsageMetricProps) {
   const Icon = props.icon
   return (
-    <div className='min-w-0 rounded-lg border px-3 py-2.5'>
-      <div className='flex min-w-0 items-center gap-2'>
+    <div className='bg-card hover:border-border/80 min-w-0 rounded-xl border p-3.5 shadow-xs transition-colors sm:p-4'>
+      <div className='flex min-w-0 items-center justify-between gap-2'>
+        <span className='text-muted-foreground truncate text-xs font-medium'>
+          {props.label}
+        </span>
         {Icon && (
           <IconBadge tone={props.tone ?? 'neutral'} size='sm'>
             <Icon />
           </IconBadge>
         )}
-        <span className='text-muted-foreground truncate text-xs font-medium tracking-wide uppercase'>
-          {props.label}
-        </span>
       </div>
       <div
-        className='text-foreground mt-1.5 truncate font-mono text-lg font-semibold tabular-nums'
+        className='text-foreground mt-2 truncate font-mono text-lg font-semibold tracking-tight tabular-nums sm:text-xl'
         title={props.value}
       >
         {props.value}
@@ -107,14 +108,14 @@ export function TodayUsageStrip(props: { summary?: UserUsageAggregate }) {
   ]
 
   return (
-    <section className='bg-muted/25 flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border px-3 py-2'>
-      <div className='flex items-center gap-1.5 text-sm font-semibold'>
-        <CalendarDays
-          className='text-muted-foreground size-4'
-          aria-hidden='true'
-        />
+    <section className='bg-card flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border px-4 py-3 shadow-xs'>
+      <div className='flex items-center gap-2 text-sm font-semibold'>
+        <IconBadge tone='info' size='sm'>
+          <CalendarDays aria-hidden='true' />
+        </IconBadge>
         {t('Today')}
       </div>
+      <div className='bg-border hidden h-4 w-px sm:block' aria-hidden='true' />
       {metrics.map(([label, value]) => (
         <div key={label} className='flex items-baseline gap-1.5'>
           <span className='text-muted-foreground text-xs'>{label}</span>
@@ -181,7 +182,7 @@ export function SummaryMetrics(props: { summary: UserUsageAggregate }) {
   ]
 
   return (
-    <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+    <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
       {metrics.map((metric) => (
         <UsageMetric
           key={metric.label}
@@ -209,7 +210,10 @@ function RankedMetricHead(props: {
   const isActive = props.metric === props.activeMetric
   return (
     <TableHead
-      className='text-right'
+      className={cn(
+        'text-right text-xs font-medium',
+        isActive ? 'text-foreground' : 'text-muted-foreground'
+      )}
       aria-sort={isActive ? 'descending' : undefined}
     >
       {props.label}
@@ -223,7 +227,10 @@ function RankedMetricHead(props: {
   )
 }
 
-export function ModelUsageTable(props: { data: UserUsage['models'] }) {
+export function ModelUsageTable(props: {
+  data: UserUsage['models']
+  header?: ReactNode
+}) {
   const { t } = useTranslation()
   const [sortBy, setSortBy] = useState<ModelSortBy>('user_cost')
   const models = useMemo(() => {
@@ -243,15 +250,19 @@ export function ModelUsageTable(props: { data: UserUsage['models'] }) {
 
   if (props.data.length === 0) {
     return (
-      <div className='text-muted-foreground flex min-h-20 items-center justify-center rounded-lg border text-sm'>
-        {t('No usage data')}
+      <div className='space-y-3'>
+        {props.header}
+        <div className='bg-card text-muted-foreground flex min-h-24 items-center justify-center rounded-xl border text-sm shadow-xs'>
+          {t('No usage data')}
+        </div>
       </div>
     )
   }
 
   return (
-    <div className='space-y-2'>
-      <div className='flex justify-end'>
+    <div className='space-y-3'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <div>{props.header}</div>
         <Tabs
           value={sortBy}
           onValueChange={(value) => setSortBy(value as ModelSortBy)}
@@ -263,29 +274,31 @@ export function ModelUsageTable(props: { data: UserUsage['models'] }) {
           </TabsList>
         </Tabs>
       </div>
-      <div className='overflow-x-auto rounded-lg border'>
-        <Table className='min-w-[520px] md:min-w-[760px] lg:min-w-[1120px]'>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t('Model')}</TableHead>
+      <div className='bg-card overflow-x-auto rounded-xl border shadow-xs'>
+        <Table className='min-w-[520px] md:min-w-[740px] lg:min-w-[1040px]'>
+          <TableHeader className='bg-muted/40'>
+            <TableRow className='hover:bg-transparent'>
+              <TableHead className='text-muted-foreground text-xs font-medium'>
+                {t('Model')}
+              </TableHead>
               <RankedMetricHead
                 metric='request_count'
                 activeMetric={sortBy}
                 label={t('Requests')}
               />
-              <TableHead className='hidden text-right md:table-cell'>
+              <TableHead className='text-muted-foreground hidden text-right text-xs font-medium md:table-cell'>
                 {t('Input Tokens')}
               </TableHead>
-              <TableHead className='hidden text-right md:table-cell'>
+              <TableHead className='text-muted-foreground hidden text-right text-xs font-medium md:table-cell'>
                 {t('Output Tokens')}
               </TableHead>
-              <TableHead className='hidden text-right lg:table-cell'>
+              <TableHead className='text-muted-foreground hidden text-right text-xs font-medium lg:table-cell'>
                 {t('Cache Read')}
               </TableHead>
-              <TableHead className='hidden text-right lg:table-cell'>
+              <TableHead className='text-muted-foreground hidden text-right text-xs font-medium lg:table-cell'>
                 {t('Cache Write')}
               </TableHead>
-              <TableHead className='hidden text-right lg:table-cell'>
+              <TableHead className='text-muted-foreground hidden text-right text-xs font-medium lg:table-cell'>
                 {t('Reasoning')}
               </TableHead>
               <RankedMetricHead
@@ -305,47 +318,76 @@ export function ModelUsageTable(props: { data: UserUsage['models'] }) {
               const share =
                 metricTotal > 0 ? (item[sortBy] / metricTotal) * 100 : 0
               return (
-                <TableRow key={item.model_name || '__empty_model__'}>
-                  <TableCell className='max-w-56'>
+                <TableRow
+                  key={item.model_name || '__empty_model__'}
+                  className='hover:bg-muted/30 transition-colors'
+                >
+                  <TableCell className='max-w-60'>
                     <div
-                      className='truncate font-medium'
+                      className='truncate font-mono text-xs font-medium'
                       title={item.model_name}
                     >
                       {item.model_name || '-'}
                     </div>
-                    <div className='mt-1 flex items-center gap-2'>
+                    <div className='mt-1.5 flex items-center gap-2'>
                       <Progress
                         value={share}
-                        className='w-24 flex-none gap-0'
+                        className='h-1.5 w-24 flex-none gap-0'
                         aria-hidden='true'
                       />
-                      <span className='text-muted-foreground text-xs tabular-nums'>
+                      <span className='text-muted-foreground font-mono text-[11px] tabular-nums'>
                         {formatPercent(share)}
                       </span>
                     </div>
                   </TableCell>
-                  <TableCell className='text-right tabular-nums'>
+                  <TableCell className='text-right font-mono text-xs tabular-nums'>
                     {formatNumber(item.request_count)}
                   </TableCell>
-                  <TableCell className='hidden text-right tabular-nums md:table-cell'>
+                  <TableCell
+                    className={cn(
+                      'hidden text-right font-mono text-xs tabular-nums md:table-cell',
+                      item.input_tokens === 0 && 'text-muted-foreground/50'
+                    )}
+                  >
                     {formatNumber(item.input_tokens)}
                   </TableCell>
-                  <TableCell className='hidden text-right tabular-nums md:table-cell'>
+                  <TableCell
+                    className={cn(
+                      'hidden text-right font-mono text-xs tabular-nums md:table-cell',
+                      item.output_tokens === 0 && 'text-muted-foreground/50'
+                    )}
+                  >
                     {formatNumber(item.output_tokens)}
                   </TableCell>
-                  <TableCell className='hidden text-right tabular-nums lg:table-cell'>
+                  <TableCell
+                    className={cn(
+                      'hidden text-right font-mono text-xs tabular-nums lg:table-cell',
+                      item.cache_read_tokens === 0 && 'text-muted-foreground/50'
+                    )}
+                  >
                     {formatNumber(item.cache_read_tokens)}
                   </TableCell>
-                  <TableCell className='hidden text-right tabular-nums lg:table-cell'>
+                  <TableCell
+                    className={cn(
+                      'hidden text-right font-mono text-xs tabular-nums lg:table-cell',
+                      item.cache_write_tokens === 0 &&
+                        'text-muted-foreground/50'
+                    )}
+                  >
                     {formatNumber(item.cache_write_tokens)}
                   </TableCell>
-                  <TableCell className='hidden text-right tabular-nums lg:table-cell'>
+                  <TableCell
+                    className={cn(
+                      'hidden text-right font-mono text-xs tabular-nums lg:table-cell',
+                      item.reasoning_tokens === 0 && 'text-muted-foreground/50'
+                    )}
+                  >
                     {formatNumber(item.reasoning_tokens)}
                   </TableCell>
-                  <TableCell className='text-right tabular-nums'>
+                  <TableCell className='text-right font-mono text-xs font-medium tabular-nums'>
                     {formatNumber(item.total_tokens)}
                   </TableCell>
-                  <TableCell className='text-right font-medium tabular-nums'>
+                  <TableCell className='text-foreground text-right font-mono text-xs font-semibold tabular-nums'>
                     {formatQuota(item.user_cost)}
                   </TableCell>
                 </TableRow>
@@ -376,11 +418,11 @@ export function UsageOverview(props: UsageOverviewProps) {
       : t('Period Summary')
 
   return (
-    <div className='space-y-4'>
+    <div className='space-y-6'>
       {props.showAccount && (
-        <>
+        <div className='space-y-3'>
           <div className='text-sm'>
-            <span className='font-medium'>{props.data.user.username}</span>
+            <span className='font-semibold'>{props.data.user.username}</span>
             {props.data.user.display_name &&
               props.data.user.display_name !== props.data.user.username && (
                 <span className='text-muted-foreground ms-2'>
@@ -388,7 +430,7 @@ export function UsageOverview(props: UsageOverviewProps) {
                 </span>
               )}
           </div>
-          <div className='grid grid-cols-2 gap-2 sm:grid-cols-3'>
+          <div className='grid grid-cols-2 gap-3 sm:grid-cols-3'>
             <UsageMetric
               label={t('Balance')}
               value={formatQuota(props.data.user.quota)}
@@ -408,15 +450,15 @@ export function UsageOverview(props: UsageOverviewProps) {
               tone='info'
             />
           </div>
-        </>
+        </div>
       )}
 
-      <section className='space-y-2'>
+      <section className='space-y-3'>
         <h3 className='text-sm font-semibold'>{summaryTitle}</h3>
         <SummaryMetrics summary={props.data.summary} />
       </section>
 
-      <section className='space-y-2'>
+      <section className='space-y-3'>
         <h3 className='text-sm font-semibold'>{t('Usage Trends')}</h3>
         <div className='grid gap-3 lg:grid-cols-3'>
           <UsageChart
@@ -443,9 +485,11 @@ export function UsageOverview(props: UsageOverviewProps) {
         </div>
       </section>
 
-      <section className='space-y-2'>
-        <h3 className='text-sm font-semibold'>{t('Model Ranking')}</h3>
-        <ModelUsageTable data={props.data.models} />
+      <section>
+        <ModelUsageTable
+          data={props.data.models}
+          header={<h3 className='text-sm font-semibold'>{t('Model Ranking')}</h3>}
+        />
       </section>
     </div>
   )

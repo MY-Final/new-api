@@ -80,8 +80,7 @@ export function SubscriptionUsageFilters(props: SubscriptionUsageFiltersProps) {
   const hasFilters =
     props.filters.modelName != null ||
     props.filters.subscriptionId != null ||
-    props.filters.tokenId != null ||
-    props.filters.channelId != null
+    props.filters.tokenId != null
 
   const modelItems = [
     { value: 'all', label: t('All models') },
@@ -104,18 +103,11 @@ export function SubscriptionUsageFilters(props: SubscriptionUsageFiltersProps) {
       label: token.name || `#${token.id}`,
     })),
   ]
-  const channelItems = [
-    { value: 'all', label: t('All channels') },
-    ...props.options.channels.map((channel) => ({
-      value: String(channel.id),
-      label: channel.name || `#${channel.id}`,
-    })),
-  ]
 
   return (
     <div className='space-y-2'>
       <div className='text-sm font-medium'>{t('Filters')}</div>
-      <div className='grid grid-cols-2 gap-2 sm:grid-cols-4'>
+      <div className='grid grid-cols-1 gap-2 sm:grid-cols-3'>
         <FilterSelect
           label={t('Model')}
           value={props.filters.modelName ?? 'all'}
@@ -155,22 +147,6 @@ export function SubscriptionUsageFilters(props: SubscriptionUsageFiltersProps) {
             props.onChange({
               ...props.filters,
               tokenId: value === 'all' ? undefined : Number.parseInt(value, 10),
-            })
-          }
-        />
-        <FilterSelect
-          label={t('Channel')}
-          value={
-            props.filters.channelId == null
-              ? 'all'
-              : String(props.filters.channelId)
-          }
-          items={channelItems}
-          onChange={(value) =>
-            props.onChange({
-              ...props.filters,
-              channelId:
-                value === 'all' ? undefined : Number.parseInt(value, 10),
             })
           }
         />
