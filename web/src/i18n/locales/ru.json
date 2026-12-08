@@ -7777,6 +7777,7 @@
     "Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}": "Подписка оформлена, тариф: {{plan}}, сумма оплаты: {{amount}}, способ оплаты: {{method}}",
     "Subscription purchases": "Покупки подписок",
     "Subscription Ratio for {{group}}": "Множитель подписки для {{group}}",
+    "Subscription remaining": "Остаток подписки",
     "Subscription renewed successfully": "Подписка продлена",
     "Subscription requests consume plan quota at the standard route rate, even when the account multiplier is zero. Wallet balance is not charged.": "Запросы по подписке расходуют квоту тарифа по стандартному тарифу маршрута, даже если множитель аккаунта равен нулю. Баланс кошелька не списывается.",
     "Subscription route group": "Группа маршрутизации подписки",

@@ -7777,6 +7777,7 @@
     "Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}": "サブスクリプションを購入しました。プラン：{{plan}}、支払額：{{amount}}、支払方法：{{method}}",
     "Subscription purchases": "サブスクリプション購入",
     "Subscription Ratio for {{group}}": "{{group}} のサブスクリプション倍率",
+    "Subscription remaining": "サブスクリプション残量",
     "Subscription renewed successfully": "サブスクリプションを更新しました",
     "Subscription requests consume plan quota at the standard route rate, even when the account multiplier is zero. Wallet balance is not charged.": "サブスクリプションのリクエストは、アカウント倍率が 0 でも標準のルート料率でプラン枠を消費します。ウォレット残高は差し引かれません。",
     "Subscription route group": "サブスクリプションのルーティンググループ",

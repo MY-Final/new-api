@@ -7777,6 +7777,7 @@
     "Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}": "訂閱購買成功，方案：{{plan}}，支付金額：{{amount}}，支付方式：{{method}}",
     "Subscription purchases": "訂閱購買",
     "Subscription Ratio for {{group}}": "{{group}} 的訂閱倍率",
+    "Subscription remaining": "訂閱剩餘",
     "Subscription renewed successfully": "方案續訂成功",
     "Subscription requests consume plan quota at the standard route rate, even when the account multiplier is zero. Wallet balance is not charged.": "訂閱請求按標準路由倍率消耗方案額度，即使帳號倍率為 0 也如此；不會扣除錢包餘額。",
     "Subscription route group": "訂閱路由分組",

@@ -7777,6 +7777,7 @@
     "Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}": "Abonnement acheté, offre : {{plan}}, montant payé : {{amount}}, moyen de paiement : {{method}}",
     "Subscription purchases": "Achats d’abonnements",
     "Subscription Ratio for {{group}}": "Multiplicateur d’abonnement pour {{group}}",
+    "Subscription remaining": "Quota restant de l'abonnement",
     "Subscription renewed successfully": "Abonnement renouvelé",
     "Subscription requests consume plan quota at the standard route rate, even when the account multiplier is zero. Wallet balance is not charged.": "Les requêtes d’abonnement consomment le quota du forfait au tarif standard de la route, même si le multiplicateur du compte est nul. Le solde du portefeuille n’est pas débité.",
     "Subscription route group": "Groupe de routage d’abonnement",

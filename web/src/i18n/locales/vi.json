@@ -7777,6 +7777,7 @@
     "Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}": "Đã mua gói đăng ký, gói: {{plan}}, số tiền thanh toán: {{amount}}, phương thức thanh toán: {{method}}",
     "Subscription purchases": "Mua gói đăng ký",
     "Subscription Ratio for {{group}}": "Hệ số đăng ký cho {{group}}",
+    "Subscription remaining": "Hạn mức đăng ký còn lại",
     "Subscription renewed successfully": "Gia hạn đăng ký thành công",
     "Subscription requests consume plan quota at the standard route rate, even when the account multiplier is zero. Wallet balance is not charged.": "Yêu cầu dùng đăng ký tiêu hao hạn mức gói theo mức giá tuyến tiêu chuẩn, kể cả khi hệ số tài khoản bằng 0. Số dư ví không bị trừ.",
     "Subscription route group": "Nhóm định tuyến của gói đăng ký",

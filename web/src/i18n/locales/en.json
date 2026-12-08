@@ -7777,6 +7777,7 @@
     "Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}": "Subscription purchased, plan: {{plan}}, payment amount: {{amount}}, payment method: {{method}}",
     "Subscription purchases": "Subscription purchases",
     "Subscription Ratio for {{group}}": "Subscription Ratio for {{group}}",
+    "Subscription remaining": "Subscription remaining",
     "Subscription renewed successfully": "Subscription renewed successfully",
     "Subscription requests consume plan quota at the standard route rate, even when the account multiplier is zero. Wallet balance is not charged.": "Subscription requests consume plan quota at the standard route rate, even when the account multiplier is zero. Wallet balance is not charged.",
     "Subscription route group": "Subscription route group",

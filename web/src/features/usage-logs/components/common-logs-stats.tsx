@@ -21,6 +21,7 @@ import { getRouteApi } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
+import { getSelfSubscriptionFull } from '@/features/subscriptions/api'
 import { formatLogQuota } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -77,6 +78,38 @@ export function CommonLogsStats() {
     refetchInterval: autoRefreshInterval > 0 ? autoRefreshInterval : false,
   })
 
+  const { data: subscriptionRemaining = 0 } = useQuery({
+    queryKey: ['usage-logs-subscription-remaining'],
+    enabled: !isAdmin,
+    queryFn: async () => {
+      const result = await getSelfSubscriptionFull()
+      if (!result.success) {
+        return 0
+      }
+
+      const subscriptions = result.data?.subscriptions
+      if (!Array.isArray(subscriptions)) {
+        return 0
+      }
+
+      let remaining = 0
+      for (const item of subscriptions) {
+        const sub = item?.subscription
+        if (!sub) continue
+        const total = Number(sub.amount_total ?? 0)
+        const used = Number(
+          sub.amount_used_with_reserved ?? sub.amount_used ?? 0
+        )
+        if (!Number.isFinite(total) || !Number.isFinite(used)) continue
+        remaining += Math.max(total - used, 0)
+      }
+
+      return remaining
+    },
+    refetchInterval: autoRefreshInterval > 0 ? autoRefreshInterval : false,
+    meta: { errorToast: false },
+  })
+
   if (isLoading) {
     return (
       <div className='flex items-center gap-2'>
@@ -86,6 +119,8 @@ export function CommonLogsStats() {
       </div>
     )
   }
+
+  const unknownQuota = stats?.unknown_quota || 0
 
   return (
     <div className='flex flex-wrap items-center gap-2'>
@@ -110,13 +145,22 @@ export function CommonLogsStats() {
         }
         accent='bg-violet-500/70'
       />
-      <StatBadge
-        label={t('Unknown')}
-        value={
-          sensitiveVisible ? formatLogQuota(stats?.unknown_quota || 0) : '••••'
-        }
-        accent='bg-amber-500/70'
-      />
+      {!isAdmin && subscriptionRemaining > 0 && (
+        <StatBadge
+          label={t('Subscription remaining')}
+          value={
+            sensitiveVisible ? formatLogQuota(subscriptionRemaining) : '••••'
+          }
+          accent='bg-indigo-500/70'
+        />
+      )}
+      {unknownQuota > 0 && (
+        <StatBadge
+          label={t('Other')}
+          value={sensitiveVisible ? formatLogQuota(unknownQuota) : '••••'}
+          accent='bg-amber-500/70'
+        />
+      )}
       <StatBadge
         label={t('RPM')}
         value={stats?.rpm || 0}
