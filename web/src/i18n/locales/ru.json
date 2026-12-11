@@ -9569,6 +9569,8 @@
     "Unsupported page icon": "Неподдерживаемый значок страницы",
     "Page URLs must be unique": "URL страниц должны быть уникальными",
     "Too many custom pages": "Слишком много пользовательских страниц",
-    "You can add up to {{max}} pages.": "Можно добавить не более {{max}} страниц."
+    "You can add up to {{max}} pages.": "Можно добавить не более {{max}} страниц.",
+    "Search icons...": "Поиск иконок...",
+    "No icons found": "Иконки не найдены"
   }
 }

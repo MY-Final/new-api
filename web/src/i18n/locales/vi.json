@@ -9569,6 +9569,8 @@
     "Unsupported page icon": "Biểu tượng trang không được hỗ trợ",
     "Page URLs must be unique": "URL trang phải duy nhất",
     "Too many custom pages": "Quá nhiều trang tùy chỉnh",
-    "You can add up to {{max}} pages.": "Bạn có thể thêm tối đa {{max}} trang."
+    "You can add up to {{max}} pages.": "Bạn có thể thêm tối đa {{max}} trang.",
+    "Search icons...": "Tìm biểu tượng...",
+    "No icons found": "Không tìm thấy biểu tượng"
   }
 }

@@ -18,17 +18,24 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
+import { Button } from '@/components/ui/button'
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import {
   CUSTOM_PAGE_ICON_OPTIONS,
   customPageIcon,
+  type CustomPageIconValue,
 } from '@/features/custom-pages/lib/icons'
 
 type CustomPageIconFieldProps = {
@@ -41,42 +48,83 @@ type CustomPageIconFieldProps = {
   'aria-invalid'?: boolean
 }
 
+const PAGE_ICON_VALUE = 'panels-top-left'
+const LEGACY_ICONS: Record<string, string> = {
+  '': PAGE_ICON_VALUE,
+  pages: PAGE_ICON_VALUE,
+  link: 'link',
+  globe: 'globe',
+  book: 'book-open',
+  chart: 'chart-no-axes-combined',
+  server: 'server',
+  terminal: 'terminal',
+  cloud: 'cloud',
+  database: 'database',
+  activity: 'activity',
+  users: 'users',
+  shopping: 'shopping-bag',
+}
+
+function resolveIconValue(value?: string): string {
+  if (!value) return PAGE_ICON_VALUE
+  return LEGACY_ICONS[value] ?? value
+}
+
 export function CustomPageIconField(props: CustomPageIconFieldProps) {
   const { t } = useTranslation()
-  const SelectedIcon = customPageIcon(props.value)
-  const items = CUSTOM_PAGE_ICON_OPTIONS.map((option) => ({
-    value: option.value as string,
-    label: t(option.label),
-  }))
+  const value = resolveIconValue(props.value)
+  const SelectedIcon = customPageIcon(value)
+  const isLegacy = Boolean(props.value && LEGACY_ICONS[props.value])
 
   return (
-    <Select
-      items={items}
-      value={props.value ?? 'pages'}
-      onValueChange={(value) => props.onChange(value ?? 'pages')}
-      disabled={props.disabled}
-    >
-      <SelectTrigger
+    <Popover>
+      <PopoverTrigger
         id={props.id}
         aria-label={t('Menu icon')}
         aria-describedby={props['aria-describedby']}
         aria-invalid={props['aria-invalid']}
-        className='w-full sm:w-48'
+        disabled={props.disabled}
         onBlur={props.onBlur}
+        render={
+          <Button
+            type='button'
+            variant='outline'
+            className='w-full justify-start sm:w-48'
+          />
+        }
       >
         <SelectedIcon aria-hidden='true' />
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent alignItemWithTrigger={false}>
-        <SelectGroup>
-          {CUSTOM_PAGE_ICON_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              <option.Icon aria-hidden='true' />
-              {t(option.label)}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+        <span className='truncate'>{isLegacy ? t('Pages') : value}</span>
+      </PopoverTrigger>
+      <PopoverContent align='start' className='w-80 p-0'>
+        <Command>
+          <CommandInput placeholder={t('Search icons...')} />
+          <CommandList className='max-h-80'>
+            <CommandEmpty>{t('No icons found')}</CommandEmpty>
+            <CommandGroup>
+              {CUSTOM_PAGE_ICON_OPTIONS.map((option) => {
+                const Icon = customPageIcon(option.value)
+                return (
+                  <CommandItem
+                    key={option.value}
+                    value={option.value}
+                    keywords={[option.name]}
+                    onSelect={() => props.onChange(option.value)}
+                  >
+                    <Icon aria-hidden='true' />
+                    {option.value}
+                    {value === option.value && (
+                      <span className='ml-auto text-xs'>✓</span>
+                    )}
+                  </CommandItem>
+                )
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   )
 }
+
+export type { CustomPageIconValue }

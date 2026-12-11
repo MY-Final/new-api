@@ -9569,6 +9569,8 @@
     "Unsupported page icon": "Icône de page non prise en charge",
     "Page URLs must be unique": "Les URL des pages doivent être uniques",
     "Too many custom pages": "Trop de pages personnalisées",
-    "You can add up to {{max}} pages.": "Vous pouvez ajouter jusqu'à {{max}} pages."
+    "You can add up to {{max}} pages.": "Vous pouvez ajouter jusqu'à {{max}} pages.",
+    "Search icons...": "Rechercher des icônes...",
+    "No icons found": "Aucune icône trouvée"
   }
 }

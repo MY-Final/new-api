@@ -9569,6 +9569,8 @@
     "Unsupported page icon": "Unsupported page icon",
     "Page URLs must be unique": "Page URLs must be unique",
     "Too many custom pages": "Too many custom pages",
-    "You can add up to {{max}} pages.": "You can add up to {{max}} pages."
+    "You can add up to {{max}} pages.": "You can add up to {{max}} pages.",
+    "Search icons...": "Search icons...",
+    "No icons found": "No icons found"
   }
 }

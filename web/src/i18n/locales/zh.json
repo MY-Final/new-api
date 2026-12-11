@@ -9569,6 +9569,8 @@
     "Unsupported page icon": "不支持的页面图标",
     "Page URLs must be unique": "页面 URL 必须唯一",
     "Too many custom pages": "自定义页面数量超出上限",
-    "You can add up to {{max}} pages.": "最多可添加 {{max}} 个页面。"
+    "You can add up to {{max}} pages.": "最多可添加 {{max}} 个页面。",
+    "Search icons...": "搜索图标...",
+    "No icons found": "未找到图标"
   }
 }

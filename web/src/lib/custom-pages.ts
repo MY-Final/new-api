@@ -49,28 +49,13 @@ export const CUSTOM_PAGE_HIGHLIGHT_PRESET_VALUES =
 /** A preset name or a custom `#rrggbb` color. */
 export type CustomPageHighlightColor = string
 
-export const CUSTOM_PAGE_ICONS = [
-  'pages',
-  'link',
-  'globe',
-  'book',
-  'chart',
-  'server',
-  'terminal',
-  'cloud',
-  'database',
-  'activity',
-  'users',
-  'shopping',
-] as const
-
-export type CustomPageIcon = (typeof CUSTOM_PAGE_ICONS)[number]
-
-export const MAX_CUSTOM_PAGES = 50
+export type CustomPageIcon = string
 
 export function isCustomPageIcon(value: string): boolean {
-  return (CUSTOM_PAGE_ICONS as readonly string[]).includes(value)
+  return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)
 }
+
+export const MAX_CUSTOM_PAGES = 50
 
 export function isCustomPageHexColor(value: string): boolean {
   return /^#[0-9a-f]{6}$/i.test(value)

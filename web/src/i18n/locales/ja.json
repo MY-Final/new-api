@@ -9569,6 +9569,8 @@
     "Unsupported page icon": "サポートされていないページアイコン",
     "Page URLs must be unique": "ページの URL は一意にしてください",
     "Too many custom pages": "カスタムページが多すぎます",
-    "You can add up to {{max}} pages.": "最大 {{max}} ページまで追加できます。"
+    "You can add up to {{max}} pages.": "最大 {{max}} ページまで追加できます。",
+    "Search icons...": "アイコンを検索...",
+    "No icons found": "アイコンが見つかりません"
   }
 }
