@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -44,12 +44,15 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
-  CUSTOM_PAGE_HIGHLIGHT_COLORS,
+  CUSTOM_PAGE_HIGHLIGHT_PRESET_VALUES,
+  isCustomPageIcon,
   MAX_CUSTOM_PAGE_NAME_LENGTH,
+  MAX_CUSTOM_PAGES,
   parseCustomPagesOption,
   serializeCustomPages,
   type CustomPage,
 } from '@/lib/custom-pages'
+import { CustomPageIconField } from './custom-page-icon-field'
 
 import { SettingsForm } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
@@ -76,12 +79,45 @@ const customPagesSchema = z.object({
           (value) => /^https?:\/\/\S+$/i.test(value.trim()),
           'URL must start with http:// or https://'
         ),
+      icon: z
+        .string()
+        .refine(
+          (value) => value === '' || isCustomPageIcon(value),
+          'Unsupported page icon'
+        )
+        .optional(),
       adminOnly: z.boolean(),
       highlight: z.boolean(),
-      highlightColor: z.enum(CUSTOM_PAGE_HIGHLIGHT_COLORS).optional(),
+      highlightColor: z
+        .string()
+        .refine(
+          (value) =>
+            value === '' ||
+            CUSTOM_PAGE_HIGHLIGHT_PRESET_VALUES.includes(value) ||
+            /^#[0-9a-f]{6}$/i.test(value),
+          'Unsupported highlight color'
+        )
+        .optional(),
       inWallet: z.boolean(),
     })
   ),
+}).superRefine((values, ctx) => {
+  if (values.pages.length > MAX_CUSTOM_PAGES) {
+    ctx.addIssue({ code: 'custom', path: ['pages'], message: 'Too many custom pages' })
+    return
+  }
+  const urls = new Set<string>()
+  values.pages.forEach((page, index) => {
+    const url = page.url.trim().toLowerCase()
+    if (urls.has(url)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['pages', index, 'url'],
+        message: 'Page URLs must be unique',
+      })
+    }
+    urls.add(url)
+  })
 })
 
 type CustomPagesFormValues = z.infer<typeof customPagesSchema>
@@ -90,6 +126,9 @@ type CustomPagesSectionProps = {
   value: string
   initialSerialized: string
 }
+
+const isHexColor = (value: unknown): value is string =>
+  typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
 
 const toFormValues = (pages: CustomPage[]): CustomPagesFormValues => ({
   pages: pages.map((page) => ({ ...page })),
@@ -244,6 +283,24 @@ export function CustomPagesSection({
                 <div className='flex flex-wrap items-end gap-2'>
                   <FormField
                     control={form.control}
+                    name={`pages.${index}.icon`}
+                    render={({ field: iconField }) => (
+                      <FormItem>
+                        <FormLabel>{t('Menu icon')}</FormLabel>
+                        <FormControl>
+                          <CustomPageIconField
+                            value={iconField.value}
+                            disabled={updateOption.isPending}
+                            onBlur={iconField.onBlur}
+                            onChange={iconField.onChange}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
                     name={`pages.${index}.adminOnly`}
                     render={({ field: adminField }) => (
                       // Label above a control row as tall as the inputs, so all
@@ -313,6 +370,26 @@ export function CustomPagesSection({
                     type='button'
                     variant='ghost'
                     size='icon'
+                    aria-label={t('Move up')}
+                    disabled={index === 0}
+                    onClick={() => pages.move(index, index - 1)}
+                  >
+                    <ArrowUp className='size-4' aria-hidden='true' />
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='icon'
+                    aria-label={t('Move down')}
+                    disabled={index === pages.fields.length - 1}
+                    onClick={() => pages.move(index, index + 1)}
+                  >
+                    <ArrowDown className='size-4' aria-hidden='true' />
+                  </Button>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='icon'
                     aria-label={t('Remove page')}
                     onClick={() => pages.remove(index)}
                   >
@@ -343,17 +420,29 @@ export function CustomPagesSection({
                           >
                             <SelectValue>
                               {(value) => {
-                                const selected =
-                                  colorOptions.find(
-                                    (option) => option.value === value
-                                  ) ?? colorOptions[0]
+                                const selected = colorOptions.find(
+                                  (option) => option.value === value
+                                )
+                                if (!selected && isHexColor(value)) {
+                                  return (
+                                    <span className='flex items-center gap-2'>
+                                      <span
+                                        aria-hidden='true'
+                                        className='size-3 shrink-0 rounded-full'
+                                        style={{ backgroundColor: value }}
+                                      />
+                                      {value}
+                                    </span>
+                                  )
+                                }
+                                const fallback = selected ?? colorOptions[0]
                                 return (
                                   <span className='flex items-center gap-2'>
                                     <span
                                       aria-hidden='true'
-                                      className={`size-3 shrink-0 rounded-full ${selected.swatch}`}
+                                      className={`size-3 shrink-0 rounded-full ${fallback.swatch}`}
                                     />
-                                    {selected.label}
+                                    {fallback.label}
                                   </span>
                                 )
                               }}
@@ -362,6 +451,23 @@ export function CustomPagesSection({
                         </FormControl>
                         <SelectContent alignItemWithTrigger={false}>
                           <SelectGroup>
+                            {isHexColor(colorField.value) &&
+                              !colorOptions.some(
+                                (option) => option.value === colorField.value
+                              ) && (
+                                <SelectItem value={colorField.value ?? ''}>
+                                  <span className='flex items-center gap-2'>
+                                    <span
+                                      aria-hidden='true'
+                                      className='size-3 shrink-0 rounded-full'
+                                      style={{
+                                        backgroundColor: colorField.value,
+                                      }}
+                                    />
+                                    {colorField.value}
+                                  </span>
+                                </SelectItem>
+                              )}
                             {colorOptions.map((option) => (
                               <SelectItem
                                 key={option.value}
@@ -379,20 +485,56 @@ export function CustomPagesSection({
                           </SelectGroup>
                         </SelectContent>
                       </Select>
+                      <div className='flex items-center gap-2'>
+                        <input
+                          type='color'
+                          aria-label={t('Custom color')}
+                          className='h-8 w-10 cursor-pointer rounded-md border bg-transparent p-0.5'
+                          value={
+                            isHexColor(colorField.value)
+                              ? colorField.value
+                              : '#3b82f6'
+                          }
+                          disabled={
+                            !form.watch(`pages.${index}.highlight`) ||
+                            updateOption.isPending
+                          }
+                          onChange={(event) =>
+                            colorField.onChange(event.target.value)
+                          }
+                        />
+                        <Input
+                          aria-label={t('Custom color')}
+                          placeholder='#RRGGBB'
+                          maxLength={7}
+                          className='w-28 font-mono'
+                          value={colorField.value ?? ''}
+                          disabled={
+                            !form.watch(`pages.${index}.highlight`) ||
+                            updateOption.isPending
+                          }
+                          onChange={(event) =>
+                            colorField.onChange(event.target.value.trim())
+                          }
+                        />
+                      </div>
                     </FormItem>
                   )}
                 />
               </div>
             ))}
 
+            <div className='flex flex-wrap items-center gap-3'>
             <Button
               type='button'
               variant='outline'
               size='sm'
+              disabled={pages.fields.length >= MAX_CUSTOM_PAGES}
               onClick={() =>
                 pages.append({
                   name: '',
                   url: '',
+                  icon: '',
                   adminOnly: false,
                   highlight: false,
                   inWallet: false,
@@ -402,9 +544,13 @@ export function CustomPagesSection({
               <Plus className='size-4' aria-hidden='true' />
               {t('Add page')}
             </Button>
+            <span className='text-muted-foreground text-sm'>
+              {t('You can add up to {{max}} pages.', { max: MAX_CUSTOM_PAGES })}
+            </span>
+            </div>
             <FormDescription>
               {t(
-                'Menu names must be unique; the page URL stays on the server for admin-only entries.'
+                'Menu names and URLs must be unique; admin-only page URLs are sent only to administrators.'
               )}
             </FormDescription>
           </div>

@@ -16,15 +16,15 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { createFileRoute, useParams } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 
 import { CustomPageEmbed } from '@/features/custom-pages'
 
 export const Route = createFileRoute('/_authenticated/embed/$slug')({
-  component: CustomPageRoute,
+  component: EmbedRoute,
 })
 
-function CustomPageRoute() {
-  const { slug } = useParams({ from: '/_authenticated/embed/$slug' })
-  return <CustomPageEmbed slug={slug} />
+function EmbedRoute() {
+  const params = Route.useParams()
+  return <CustomPageEmbed slug={params.slug} />
 }

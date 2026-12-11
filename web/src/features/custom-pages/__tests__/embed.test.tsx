@@ -25,6 +25,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import en from '@/i18n/locales/en.json'
 import { api } from '@/lib/api'
 import type { CustomPage } from '@/lib/custom-pages'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { CustomPageEmbed } from '../index'
 
@@ -32,6 +33,7 @@ const i18n = createInstance()
 await i18n.init({ lng: 'en', resources: { en } })
 
 function renderEmbed(slug: string, pages: CustomPage[]) {
+  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })

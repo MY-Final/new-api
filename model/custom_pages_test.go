@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -250,4 +251,35 @@ func TestSeedShopCustomPageSkipsWhenNothingConfigured(t *testing.T) {
 
 	requireOptionMissing(t, db, CustomPagesOptionKey)
 	assert.Equal(t, "true", requireOptionValue(t, db, shopPageMigrationMarkerKey))
+}
+
+func TestParseCustomPagesValidatesIconsLimitsAndHexColors(t *testing.T) {
+	for _, tc := range []struct{ name, raw, wantError string }{
+		{"URL with credentials", `[{"name":"Bad","url":"https://user:pass@example.com"}]`, "URL cannot include credentials"},
+		{"URL with username only", `[{"name":"Bad","url":"https://user@example.com"}]`, "URL cannot include credentials"},
+		{"duplicate URL", `[{"name":"A","url":"https://example.com"},{"name":"B","url":"https://EXAMPLE.com"}]`, "URL is used more than once"},
+		{"unsupported icon", `[{"name":"A","url":"https://example.com","icon":"evil"}]`, "unsupported icon"},
+		{"short hex color", `[{"name":"A","url":"https://example.com","highlightColor":"#12345"}]`, "unsupported highlight color"},
+		{"invalid hex color", `[{"name":"A","url":"https://example.com","highlightColor":"#GGGGGG"}]`, "unsupported highlight color"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseCustomPages(tc.raw)
+			require.ErrorContains(t, err, tc.wantError)
+		})
+	}
+
+	pages, err := ParseCustomPages(`[{"name":"Hex","url":"https://example.com","highlight":true,"highlightColor":"#A1B2C3","icon":"globe"}]`)
+	require.NoError(t, err)
+	require.Len(t, pages, 1)
+	assert.Equal(t, "#a1b2c3", pages[0].HighlightColor)
+	assert.Equal(t, "globe", pages[0].Icon)
+
+	tooMany := make([]CustomPage, maxCustomPages+1)
+	for i := range tooMany {
+		tooMany[i] = CustomPage{Name: fmt.Sprintf("Page %d", i), URL: fmt.Sprintf("https://example.com/%d", i)}
+	}
+	raw, err := common.Marshal(tooMany)
+	require.NoError(t, err)
+	_, err = ParseCustomPages(string(raw))
+	require.ErrorContains(t, err, "at most 50 custom pages")
 }

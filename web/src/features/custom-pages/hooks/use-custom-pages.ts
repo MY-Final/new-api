@@ -23,6 +23,7 @@ import {
   buildCustomPageLinks,
   type CustomPageLink,
 } from '@/lib/custom-pages'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { getCustomPages } from '../api'
 
@@ -33,9 +34,11 @@ export function useCustomPages(): {
   isLoading: boolean
   isError: boolean
 } {
+  const user = useAuthStore((state) => state.auth.user)
   const query = useQuery({
     queryKey: CUSTOM_PAGES_QUERY_KEY,
     queryFn: getCustomPages,
+    enabled: Boolean(user),
     staleTime: 5 * 60 * 1000,
   })
 

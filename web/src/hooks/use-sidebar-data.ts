@@ -56,6 +56,7 @@ import { useTranslation } from 'react-i18next'
 
 import type { SidebarBadges, SidebarData } from '@/components/layout/types'
 import { useCustomPages } from '@/features/custom-pages/hooks/use-custom-pages'
+import { customPageIcon } from '@/features/custom-pages/lib/icons'
 import { useTicketUnread } from '@/features/tickets/hooks/use-ticket-unread'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
@@ -229,7 +230,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             items: sidebarCustomPageLinks.map((page) => ({
               title: t(page.name),
               url: page.href,
-              icon: PanelsTopLeft,
+              icon: customPageIcon(page.icon),
               highlight: page.highlight,
               highlightColor: page.highlightColor,
               // The API already hides admin-only pages from other roles;

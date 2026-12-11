@@ -11,9 +11,11 @@ import (
 // current user may open. The list is filtered by role, so the URL of a page an
 // administrator restricted to admins never reaches another user.
 func GetCustomPages(c *gin.Context) {
+	// Responses contain role-specific URLs and must not enter shared caches.
+	c.Header("Cache-Control", "no-store")
 	pages, err := model.GetCustomPagesForRole(c.GetInt("role"))
 	if err != nil {
-		common.ApiError(c, err)
+		common.ApiErrorT(c, "Failed to load custom pages")
 		return
 	}
 	common.ApiSuccess(c, pages)

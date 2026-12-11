@@ -36,9 +36,9 @@ interface ApiResponse<T> {
  * for other roles, so the sidebar never shows a link it cannot resolve.
  */
 export async function getCustomPages(): Promise<CustomPage[]> {
-  const response = await api.get<ApiResponse<CustomPage[]>>('/api/custom-pages')
+  const response = await api.get<ApiResponse<unknown>>('/api/custom-pages')
   const payload = requireServerSuccess(response.data)
-  if (!payload.data) {
+  if (payload.success !== true || !Array.isArray(payload.data)) {
     throw createServerError(payload, i18next.t('Failed to load custom pages'))
   }
   return normalizeCustomPages(payload.data)

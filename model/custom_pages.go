@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -24,7 +25,30 @@ const (
 
 	maxCustomPageNameLen = 30
 	maxCustomPageURLLen  = 500
+	// maxCustomPages bounds the stored option so a runaway configuration cannot
+	// bloat the sidebar or the option row.
+	maxCustomPages = 50
 )
+
+var customPageHexColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// customPageIcons are the sidebar icons an administrator can pick. The empty
+// string keeps the default pages icon.
+var customPageIcons = map[string]struct{}{
+	"":         {},
+	"pages":    {},
+	"link":     {},
+	"globe":    {},
+	"book":     {},
+	"chart":    {},
+	"server":   {},
+	"terminal": {},
+	"cloud":    {},
+	"database": {},
+	"activity": {},
+	"users":    {},
+	"shopping": {},
+}
 
 // customPageHighlightColors are the sidebar accents an administrator can pick.
 // The empty string keeps the console's default highlight style.
@@ -61,6 +85,7 @@ type CustomPage struct {
 	Highlight      bool   `json:"highlight"`
 	HighlightColor string `json:"highlightColor,omitempty"`
 	InWallet       bool   `json:"inWallet"`
+	Icon           string `json:"icon,omitempty"`
 }
 
 // ParseCustomPages normalizes the stored option value. The database may hold a
@@ -77,7 +102,11 @@ func ParseCustomPages(raw string) ([]CustomPage, error) {
 		return nil, fmt.Errorf("custom pages must be a JSON array of {name, url}: %w", err)
 	}
 
+	if len(entries) > maxCustomPages {
+		return nil, fmt.Errorf("at most %d custom pages can be configured", maxCustomPages)
+	}
 	names := make(map[string]struct{}, len(entries))
+	urls := make(map[string]struct{}, len(entries))
 	pages := make([]CustomPage, 0, len(entries))
 	walletPages := 0
 	for _, entry := range entries {
@@ -89,14 +118,24 @@ func ParseCustomPages(raw string) ([]CustomPage, error) {
 		if err != nil {
 			return nil, fmt.Errorf("custom page %q: %w", name, err)
 		}
+		if _, supported := customPageIcons[entry.Icon]; !supported {
+			return nil, fmt.Errorf("custom page %q: unsupported icon", name)
+		}
 		if _, supported := customPageHighlightColors[entry.HighlightColor]; !supported {
-			return nil, fmt.Errorf("custom page %q: unsupported highlight color", name)
+			if !customPageHexColorPattern.MatchString(entry.HighlightColor) {
+				return nil, fmt.Errorf("custom page %q: unsupported highlight color", name)
+			}
+			entry.HighlightColor = strings.ToLower(entry.HighlightColor)
 		}
 		key := strings.ToLower(name)
 		if _, duplicated := names[key]; duplicated {
 			return nil, fmt.Errorf("custom page name %q is used more than once", name)
 		}
 		names[key] = struct{}{}
+		if _, duplicated := urls[strings.ToLower(target)]; duplicated {
+			return nil, fmt.Errorf("custom page %q: URL is used more than once", name)
+		}
+		urls[strings.ToLower(target)] = struct{}{}
 		if entry.InWallet {
 			walletPages++
 			if walletPages > 1 {
@@ -110,6 +149,7 @@ func ParseCustomPages(raw string) ([]CustomPage, error) {
 			Highlight:      entry.Highlight,
 			HighlightColor: entry.HighlightColor,
 			InWallet:       entry.InWallet,
+			Icon:           entry.Icon,
 		})
 	}
 	return pages, nil

@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, it } from 'vitest'
+import type { CustomPage } from '../custom-pages'
 
 import {
   buildCustomPageLinks,
@@ -28,8 +29,8 @@ import {
 
 describe('custom page links', () => {
   it('derives a slug from the name and falls back for non-latin names', () => {
-    expect(customPageSlug('Status Page', 0)).toBe('status-page')
-    expect(customPageSlug('  监控 大屏  ', 1)).toBe('page-2')
+    expect(customPageSlug('Status Page')).toBe('status-page')
+    expect(customPageSlug('  监控 大屏  ')).toMatch(/^page-[a-z0-9]+$/)
   })
 
   it('keeps duplicate slugs unique so every entry opens its own page', () => {
@@ -50,11 +51,9 @@ describe('custom page links', () => {
       },
     ])
 
-    expect(links.map((link) => link.slug)).toEqual(['status', 'status-2'])
-    expect(links.map((link) => link.href)).toEqual([
-      '/embed/status',
-      '/embed/status-2',
-    ])
+    expect(links[0].slug).toBe('status')
+    expect(links[1].slug).toMatch(/^status-[a-z0-9]+$/)
+    expect(new Set(links.map((link) => link.slug)).size).toBe(2)
     expect(links[1].adminOnly).toBe(true)
     expect(links[1].highlight).toBe(true)
   })
@@ -146,5 +145,32 @@ describe('custom page payload handling', () => {
       },
     ])
     expect(pages[0]).not.toHaveProperty('highlightColor')
+  })
+})
+
+describe('custom page colors and icons', () => {
+  it('round-trips custom hex colors and icons', () => {
+    const page: CustomPage = {
+      name: 'Hex',
+      url: 'https://example.com',
+      icon: 'globe',
+      adminOnly: false,
+      highlight: true,
+      highlightColor: '#A1B2C3',
+      inWallet: false,
+    }
+    expect(parseCustomPagesOption(serializeCustomPages([page]))).toEqual([
+      { ...page, highlightColor: '#a1b2c3' },
+    ])
+  })
+
+  it('keeps a non-latin slug stable when other pages are filtered or moved', () => {
+    const pages: CustomPage[] = [
+      { name: '监控', url: 'https://a.example', adminOnly: true, highlight: false, inWallet: false },
+      { name: '文档', url: 'https://b.example', adminOnly: false, highlight: false, inWallet: false },
+    ]
+    const href = buildCustomPageLinks(pages)[1].href
+    expect(buildCustomPageLinks([pages[1]])[0].href).toBe(href)
+    expect(buildCustomPageLinks([pages[1], pages[0]])[0].href).toBe(href)
   })
 })

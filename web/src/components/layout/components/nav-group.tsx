@@ -18,7 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useLocation } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useState,
+} from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import {
@@ -46,7 +51,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from '@/components/ui/sidebar'
-import type { CustomPageHighlightColor } from '@/lib/custom-pages'
+import { isCustomPageHexColor } from '@/lib/custom-pages'
 import { cn } from '@/lib/utils'
 
 import { checkIsActive } from '../lib/url-utils'
@@ -58,7 +63,7 @@ import type {
 } from '../types'
 import { ChatPresetsItem } from './chat-presets-item'
 
-const highlightColors = {
+const highlightColors: Record<string, string> = {
   blue: 'bg-blue-500/10 text-blue-700 hover:bg-blue-500/15 hover:text-blue-700 data-active:bg-blue-500/20 data-active:text-blue-700 dark:text-blue-300',
   green:
     'bg-green-500/10 text-green-700 hover:bg-green-500/15 hover:text-green-700 data-active:bg-green-500/20 data-active:text-green-700 dark:text-green-300',
@@ -86,7 +91,7 @@ const highlightColors = {
     'bg-linear-to-r from-emerald-400/15 via-cyan-400/15 to-violet-500/15 text-teal-700 hover:from-emerald-400/25 hover:via-cyan-400/25 hover:to-violet-500/25 hover:text-teal-700 data-active:text-teal-700 dark:text-teal-300 dark:hover:text-teal-300 dark:data-active:text-teal-300',
   rainbow:
     'bg-linear-to-r from-rose-400/15 via-amber-300/15 to-sky-500/15 text-violet-800 hover:from-rose-400/25 hover:via-amber-300/25 hover:to-sky-500/25 hover:text-violet-800 data-active:text-violet-800 dark:text-violet-200 dark:hover:text-violet-200 dark:data-active:text-violet-200',
-} satisfies Record<Exclude<CustomPageHighlightColor, ''>, string>
+} satisfies Record<string, string>
 
 /**
  * Sidebar navigation group component
@@ -202,17 +207,33 @@ function NavBadge({ children }: { children: ReactNode }) {
  */
 function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
   const { isMobile, setOpenMobile } = useSidebar()
+  let highlightHex: string | undefined
+  if (item.highlightColor && isCustomPageHexColor(item.highlightColor)) {
+    highlightHex = item.highlightColor
+  }
+  let highlightClass =
+    'bg-amber-400/25 text-amber-700 hover:bg-amber-400/35 hover:text-amber-800 dark:bg-amber-400/20 dark:text-amber-300 dark:hover:bg-amber-400/30 dark:hover:text-amber-200'
+  if (item.highlightColor) {
+    if (highlightHex) {
+      highlightClass =
+        'bg-[color-mix(in_srgb,var(--nav-highlight)_12%,transparent)] text-[var(--nav-highlight)] hover:bg-[color-mix(in_srgb,var(--nav-highlight)_16%,transparent)]'
+    } else {
+      highlightClass = highlightColors[item.highlightColor] ?? highlightClass
+    }
+  }
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={checkIsActive(href, item)}
         tooltip={item.title}
+        style={
+          highlightHex
+            ? ({ '--nav-highlight': highlightHex } as CSSProperties)
+            : undefined
+        }
         className={cn(
           item.highlight && 'font-medium',
-          item.highlight &&
-            (item.highlightColor
-              ? highlightColors[item.highlightColor]
-              : 'bg-amber-400/25 text-amber-700 hover:bg-amber-400/35 hover:text-amber-800 dark:bg-amber-400/20 dark:text-amber-300 dark:hover:bg-amber-400/30 dark:hover:text-amber-200')
+          item.highlight && highlightClass
         )}
         render={
           <Link

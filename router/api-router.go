@@ -47,6 +47,7 @@ func SetApiRouter(router *gin.Engine) {
 		desktopRoute.POST("/keys/:id/reveal", middleware.UserAuth(), middleware.UserCriticalRateLimit("desktop-keys"), middleware.DisableCache(), anonymousRequestBodyLimit, controller.DesktopRevealKey)
 		apiRouter.GET("/uptime/status", controller.GetUptimeKumaStatus)
 		apiRouter.GET("/models", middleware.UserAuth(), controller.DashboardListModels)
+		apiRouter.GET("/custom-pages", middleware.UserAuth(), controller.GetCustomPages)
 		apiRouter.GET("/status/test", middleware.AdminAuth(), controller.TestStatus)
 		apiRouter.GET("/notice", controller.GetNotice)
 		apiRouter.GET("/notifications/stream", controller.NotificationStream)

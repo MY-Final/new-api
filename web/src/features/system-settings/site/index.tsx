@@ -25,6 +25,7 @@ import {
 } from './section-registry.tsx'
 
 const defaultSiteSettings: SiteSettings = {
+  CustomPages: '[]',
   Notice: '',
   SystemName: 'New API',
   Logo: '',
@@ -34,7 +35,6 @@ const defaultSiteSettings: SiteSettings = {
   ServerAddress: '',
   ApiBaseURLs: '',
   TaskPublicAddress: '',
-  CustomPages: '',
   'general_setting.docs_link': '',
   'legal.user_agreement': '',
   'legal.privacy_policy': '',

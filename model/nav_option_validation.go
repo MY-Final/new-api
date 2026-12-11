@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -44,6 +45,12 @@ func normalizeExternalNavURL(kind string, target string, maxLen int) (string, er
 	}
 	if parsed.Host == "" {
 		return "", fmt.Errorf("%s URL must include a host", kind)
+	}
+	if parsed.User != nil {
+		return "", fmt.Errorf("%s URL cannot include credentials", kind)
+	}
+	if strings.Contains(trimmed, "\\") || strings.ContainsFunc(trimmed, unicode.IsSpace) {
+		return "", fmt.Errorf("%s URL cannot contain spaces or backslashes", kind)
 	}
 	return trimmed, nil
 }

@@ -43,12 +43,52 @@ export const CUSTOM_PAGE_HIGHLIGHT_COLORS = [
   'aurora',
   'rainbow',
 ] as const
-export type CustomPageHighlightColor =
-  (typeof CUSTOM_PAGE_HIGHLIGHT_COLORS)[number]
+export const CUSTOM_PAGE_HIGHLIGHT_PRESET_VALUES =
+  CUSTOM_PAGE_HIGHLIGHT_COLORS as readonly string[]
+
+/** A preset name or a custom `#rrggbb` color. */
+export type CustomPageHighlightColor = string
+
+export const CUSTOM_PAGE_ICONS = [
+  'pages',
+  'link',
+  'globe',
+  'book',
+  'chart',
+  'server',
+  'terminal',
+  'cloud',
+  'database',
+  'activity',
+  'users',
+  'shopping',
+] as const
+
+export type CustomPageIcon = (typeof CUSTOM_PAGE_ICONS)[number]
+
+export const MAX_CUSTOM_PAGES = 50
+
+export function isCustomPageIcon(value: string): boolean {
+  return (CUSTOM_PAGE_ICONS as readonly string[]).includes(value)
+}
+
+export function isCustomPageHexColor(value: string): boolean {
+  return /^#[0-9a-f]{6}$/i.test(value)
+}
+
+export function isCustomPageHighlightColor(value: string): boolean {
+  return (
+    value === '' ||
+    CUSTOM_PAGE_HIGHLIGHT_PRESET_VALUES.includes(value) ||
+    isCustomPageHexColor(value)
+  )
+}
 
 export type CustomPage = {
   name: string
   url: string
+  /** Sidebar icon; empty keeps the default pages icon. */
+  icon?: CustomPageIcon
   adminOnly: boolean
   /** Renders the sidebar entry with the highlighted style (the shop uses it). */
   highlight: boolean
@@ -67,16 +107,26 @@ export type CustomPageLink = CustomPage & {
 
 const MAX_SLUG_LENGTH = 40
 
-export function customPageSlug(name: string, index: number): string {
+// FNV-1a over the name's code points. Chinese page names slugify to nothing, so
+// they fall back to a hash of the name instead of their position: the same page
+// keeps the same link for admins and users, and after pages are reordered.
+function stableNameHash(name: string): string {
+  let hash = 0x811c9dc5
+  for (const char of name) {
+    hash ^= char.codePointAt(0) ?? 0
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+export function customPageSlug(name: string): string {
   const slug = name
     .trim()
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/g, '-')
     .replaceAll(/^-+|-+$/g, '')
     .slice(0, MAX_SLUG_LENGTH)
-  // Chinese page names slugify to nothing; fall back to the position so the
-  // entry still gets a stable, unique link.
-  return slug || `page-${index + 1}`
+  return slug || `page-${stableNameHash(name.trim())}`
 }
 
 export function normalizeCustomPages(value: unknown): CustomPage[] {
@@ -90,12 +140,20 @@ export function normalizeCustomPages(value: unknown): CustomPage[] {
     const url = typeof candidate.url === 'string' ? candidate.url.trim() : ''
     if (!name || !url) continue
     const color = candidate.highlightColor
-    const highlightColor = CUSTOM_PAGE_HIGHLIGHT_COLORS.find(
-      (allowed) => allowed !== '' && allowed === color
-    )
+    const highlightColor =
+      typeof color === 'string' &&
+      color !== '' &&
+      isCustomPageHighlightColor(color)
+        ? color.toLowerCase()
+        : undefined
+    const icon =
+      typeof candidate.icon === 'string' && isCustomPageIcon(candidate.icon)
+        ? (candidate.icon as CustomPageIcon)
+        : undefined
     pages.push({
       name,
       url,
+      ...(icon ? { icon } : {}),
       adminOnly: candidate.adminOnly === true,
       highlight: candidate.highlight === true,
       ...(highlightColor ? { highlightColor } : {}),
@@ -107,12 +165,13 @@ export function normalizeCustomPages(value: unknown): CustomPage[] {
 
 export function buildCustomPageLinks(pages: CustomPage[]): CustomPageLink[] {
   const usedSlugs = new Set<string>()
-  return pages.map((page, index) => {
-    const base = customPageSlug(page.name, index)
-    let slug = base
+  return pages.map((page) => {
+    const base = customPageSlug(page.name)
+    const hashed = `${base}-${stableNameHash(page.name.trim())}`
+    let slug = usedSlugs.has(base) ? hashed : base
     let suffix = 2
     while (usedSlugs.has(slug)) {
-      slug = `${base}-${suffix}`
+      slug = `${hashed}-${suffix}`
       suffix += 1
     }
     usedSlugs.add(slug)
