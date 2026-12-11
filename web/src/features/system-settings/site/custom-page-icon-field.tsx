@@ -32,6 +32,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { CUSTOM_PAGE_ICON_LABELS_ZH } from '@/features/custom-pages/lib/icon-labels-zh'
 import {
   CUSTOM_PAGE_ICON_OPTIONS,
   customPageIcon,
@@ -71,10 +72,12 @@ function resolveIconValue(value?: string): string {
 }
 
 export function CustomPageIconField(props: CustomPageIconFieldProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const value = resolveIconValue(props.value)
   const SelectedIcon = customPageIcon(value)
-  const isLegacy = Boolean(props.value && LEGACY_ICONS[props.value])
+  const isZh = i18n.resolvedLanguage?.startsWith('zh') ?? false
+  const labelFor = (key: string) =>
+    isZh ? (CUSTOM_PAGE_ICON_LABELS_ZH[key] ?? key) : key
 
   return (
     <Popover>
@@ -94,7 +97,7 @@ export function CustomPageIconField(props: CustomPageIconFieldProps) {
         }
       >
         <SelectedIcon aria-hidden='true' />
-        <span className='truncate'>{isLegacy ? t('Pages') : value}</span>
+        <span className='truncate'>{labelFor(value)}</span>
       </PopoverTrigger>
       <PopoverContent align='start' className='w-80 p-0'>
         <Command>
@@ -108,11 +111,21 @@ export function CustomPageIconField(props: CustomPageIconFieldProps) {
                   <CommandItem
                     key={option.value}
                     value={option.value}
-                    keywords={[option.name]}
+                    keywords={[
+                      option.name,
+                      CUSTOM_PAGE_ICON_LABELS_ZH[option.value],
+                    ].filter((keyword): keyword is string => Boolean(keyword))}
                     onSelect={() => props.onChange(option.value)}
                   >
                     <Icon aria-hidden='true' />
-                    {option.value}
+                    <span className='flex min-w-0 flex-col'>
+                      <span className='truncate'>{labelFor(option.value)}</span>
+                      {labelFor(option.value) !== option.value && (
+                        <span className='text-muted-foreground truncate text-[10px]'>
+                          {option.value}
+                        </span>
+                      )}
+                    </span>
                     {value === option.value && (
                       <span className='ml-auto text-xs'>✓</span>
                     )}
