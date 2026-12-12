@@ -8184,6 +8184,8 @@
     "Cyan": "Cyan",
     "Cycle {{number}}": "Cycle {{number}}",
     "Daily egg": "Œuf du jour",
+    "Daily egg: won {{prize}}, received {{quota}}": "Œuf du jour : prix « {{prize}} », crédit reçu : {{quota}}",
+    "Daily egg: no prize": "Œuf du jour : aucun gain",
     "Daily egg is not enabled": "L'œuf du jour n'est pas activé",
     "Daily egg records": "Historique des œufs",
     "Daily egg settings": "Paramètres de l'œuf du jour",

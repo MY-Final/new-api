@@ -8184,6 +8184,8 @@
     "Cyan": "シアン",
     "Cycle {{number}}": "第 {{number}} 期",
     "Daily egg": "毎日のたまご",
+    "Daily egg: won {{prize}}, received {{quota}}": "毎日のたまご：「{{prize}}」に当選し、{{quota}} を獲得しました",
+    "Daily egg: no prize": "毎日のたまご：はずれ",
     "Daily egg is not enabled": "毎日の卵は有効になっていません",
     "Daily egg records": "卵割りの履歴",
     "Daily egg settings": "毎日の卵の設定",

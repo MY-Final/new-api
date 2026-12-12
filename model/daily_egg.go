@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
@@ -361,6 +362,11 @@ func OpenDailyEgg(userID, egg int) (*DailyEggDraw, error) {
 	}
 	if draw.Quota > 0 {
 		syncCreditUserQuotaCache(userID, draw.Quota, "daily egg")
+		RecordLog(userID, LogTypeSystem, common.NewMessage("Daily egg: won {{prize}}, received {{quota}}", map[string]any{
+			"prize": draw.PrizeName, "quota": logger.FormatQuota(draw.Quota),
+		}))
+	} else {
+		RecordLog(userID, LogTypeSystem, common.NewMessage("Daily egg: no prize"))
 	}
 	return &draw, nil
 }

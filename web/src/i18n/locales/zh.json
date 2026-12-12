@@ -8184,6 +8184,8 @@
     "Cyan": "青色",
     "Cycle {{number}}": "第 {{number}} 期",
     "Daily egg": "每日开蛋",
+    "Daily egg: won {{prize}}, received {{quota}}": "每日开蛋：抽中「{{prize}}」，获得 {{quota}}",
+    "Daily egg: no prize": "每日开蛋：未中奖",
     "Daily egg is not enabled": "每日砸蛋尚未开启",
     "Daily egg records": "砸蛋记录",
     "Daily egg settings": "每日砸蛋设置",

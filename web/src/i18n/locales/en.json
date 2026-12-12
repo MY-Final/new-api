@@ -8184,6 +8184,8 @@
     "Cyan": "Cyan",
     "Cycle {{number}}": "Cycle {{number}}",
     "Daily egg": "Daily egg",
+    "Daily egg: won {{prize}}, received {{quota}}": "Daily egg: won {{prize}}, received {{quota}}",
+    "Daily egg: no prize": "Daily egg: no prize",
     "Daily egg is not enabled": "Daily egg is not enabled",
     "Daily egg records": "Daily egg records",
     "Daily egg settings": "Daily egg settings",

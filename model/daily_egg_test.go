@@ -1,7 +1,6 @@
 package model
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -66,12 +65,22 @@ func TestDailyEggDatabaseMatrix(t *testing.T) {
 			for _, table := range []any{&DailyEggDraw{}, &DailyEggInventory{}, &Option{}, &User{}, &RequestBilling{}, &Task{}} {
 				require.False(t, db.Migrator().HasTable(table), "test requires an empty database")
 			}
+			logDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+			require.NoError(t, err)
+			logConn, err := logDB.DB()
+			require.NoError(t, err)
+			logConn.SetMaxOpenConns(1)
+			t.Cleanup(func() { require.NoError(t, logConn.Close()) })
+			require.NoError(t, logDB.AutoMigrate(&Log{}))
+			oldLogDB := LOG_DB
+			LOG_DB = logDB
 			oldDB, oldMain, oldLog := DB, common.MainDatabaseType(), common.LogDatabaseType()
 			DB = db
-			common.SetDatabaseTypes(databaseType, databaseType)
+			common.SetDatabaseTypes(databaseType, common.DatabaseTypeSQLite)
 			initCol()
 			t.Cleanup(func() {
 				DB = oldDB
+				LOG_DB = oldLogDB
 				common.SetDatabaseTypes(oldMain, oldLog)
 				initCol()
 				require.NoError(t, sqlDB.Close())
@@ -206,6 +215,7 @@ func TestDailyEggDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, 100, credited.BonusQuota)
 			assert.Equal(t, 1000, credited.PaidQuota)
 
+			require.NoError(t, db.Model(&Option{}).Where(commonKeyCol+" = ?", DailyEggSettingOption).Update("value", `{"enabled":true,"min_spend_cny":2.5,"egg_count":3,"prizes":[{"id":"second","name":"Second","quota":100,"quantity":2,"probability":10000}]}`).Error)
 			concurrentUser := User{Username: "egg-concurrent", Password: "hash", AffCode: "egg-concurrent"}
 			require.NoError(t, db.Create(&concurrentUser).Error)
 			require.NoError(t, db.Create(&RequestBilling{Id: "egg-concurrent", UserId: concurrentUser.Id, Quota: 250000, Settled: true, CreatedAt: now.Unix()}).Error)
@@ -218,12 +228,25 @@ func TestDailyEggDatabaseMatrix(t *testing.T) {
 			}
 			wg.Wait()
 			close(sameUserResults)
+			successes := 0
 			for err := range sameUserResults {
 				if err != nil && dialect == "sqlite" && strings.Contains(err.Error(), "locked") {
 					_, err = OpenDailyEgg(concurrentUser.Id, 1)
 				}
-				assert.True(t, err == nil || errors.Is(err, errDailyEggDrawn), "unexpected draw error: %v", err)
+				if err == nil {
+					successes++
+				} else {
+					assert.ErrorIs(t, err, errDailyEggDrawn)
+				}
 			}
+			assert.Equal(t, 1, successes)
+			require.NoError(t, db.First(&concurrentUser, concurrentUser.Id).Error)
+			assert.Equal(t, 100, concurrentUser.Quota)
+			assert.Equal(t, 100, concurrentUser.BonusQuota)
+			var logs []Log
+			require.NoError(t, LOG_DB.Where("user_id = ? AND type = ?", concurrentUser.Id, LogTypeSystem).Find(&logs).Error)
+			require.Len(t, logs, 1)
+			assert.Contains(t, logs[0].Content, "Second")
 			require.NoError(t, db.Model(&DailyEggDraw{}).Where("user_id = ?", concurrentUser.Id).Count(&count).Error)
 			assert.EqualValues(t, 1, count)
 

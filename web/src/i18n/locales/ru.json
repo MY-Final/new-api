@@ -8184,6 +8184,8 @@
     "Cyan": "Голубой",
     "Cycle {{number}}": "Период {{number}}",
     "Daily egg": "Яйцо дня",
+    "Daily egg: won {{prize}}, received {{quota}}": "Яйцо дня: приз «{{prize}}», начислено {{quota}}",
+    "Daily egg: no prize": "Яйцо дня: без выигрыша",
     "Daily egg is not enabled": "Ежедневное яйцо не включено",
     "Daily egg records": "История игры с яйцами",
     "Daily egg settings": "Настройки ежедневного яйца",

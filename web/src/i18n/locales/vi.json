@@ -8184,6 +8184,8 @@
     "Cyan": "Xanh lơ",
     "Cycle {{number}}": "Kỳ {{number}}",
     "Daily egg": "Trứng mỗi ngày",
+    "Daily egg: won {{prize}}, received {{quota}}": "Trứng mỗi ngày: trúng {{prize}}, nhận {{quota}}",
+    "Daily egg: no prize": "Trứng mỗi ngày: không trúng thưởng",
     "Daily egg is not enabled": "Trứng hằng ngày chưa được bật",
     "Daily egg records": "Lịch sử đập trứng",
     "Daily egg settings": "Cài đặt trứng hằng ngày",
