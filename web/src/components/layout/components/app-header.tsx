@@ -30,6 +30,7 @@ import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
 import { Header } from './header'
+import { HeaderAssets } from './header-assets'
 import { PublicNavigation } from './public-navigation'
 import { SystemBrand } from './system-brand'
 
@@ -161,6 +162,7 @@ export function AppHeader({
           )}
           <LanguageSwitcher />
           {showConfigDrawer && <ConfigDrawer />}
+          {showProfileDropdown && <HeaderAssets />}
           {showProfileDropdown && <ProfileDropdown />}
         </div>
       )}

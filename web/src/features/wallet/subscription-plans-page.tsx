@@ -79,9 +79,13 @@ export function SubscriptionPlansPage() {
             userQuota={userQuotaQuery.data?.quota}
             userPaidQuota={userQuotaQuery.data?.paidQuota}
             onPurchaseSuccess={async () => {
-              await queryClient.invalidateQueries({
-                queryKey: ['self', 'quota'],
-              })
+              await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['self', 'quota'] }),
+                queryClient.invalidateQueries({ queryKey: ['user', 'self'] }),
+                queryClient.invalidateQueries({
+                  queryKey: ['header-subscriptions'],
+                }),
+              ])
             }}
           />
         </div>

@@ -28,6 +28,7 @@ import { ThemeSwitch } from '@/components/theme-switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SystemUpdateAction } from '@/features/system-update/system-update-action'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { useTopNavLinks } from '@/hooks/use-top-nav-links'
@@ -37,6 +38,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import { isTopNavLinkActive } from '../lib/url-utils'
 import type { TopNavLink } from '../types'
+import { HeaderAssets } from './header-assets'
 import { HeaderLogo } from './header-logo'
 import { PublicNavigation } from './public-navigation'
 
@@ -155,6 +157,7 @@ export function PublicHeader(props: PublicHeaderProps) {
 
   const user = auth.user
   const isAuthenticated = !!user
+  const desktop = useMediaQuery('(min-width: 80rem)')
   const displaySiteName = customSiteName || systemName
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
 
@@ -337,6 +340,7 @@ export function PublicHeader(props: PublicHeaderProps) {
               {showAuthButtons && (
                 <>
                   <div className='bg-border/40 mx-1 h-4 w-px' />
+                  {desktop && !loading && isAuthenticated && <HeaderAssets />}
                   {authContent}
                 </>
               )}
@@ -352,7 +356,10 @@ export function PublicHeader(props: PublicHeaderProps) {
             <div className='flex shrink-0 items-center gap-2 xl:hidden'>
               {showThemeSwitch && <ThemeSwitch />}
               {showAuthButtons && !loading && isAuthenticated && (
-                <ProfileDropdown />
+                <>
+                  {!desktop && <HeaderAssets />}
+                  <ProfileDropdown />
+                </>
               )}
               <Button
                 type='button'

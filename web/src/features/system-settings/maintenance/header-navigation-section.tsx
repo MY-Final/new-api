@@ -88,6 +88,10 @@ const headerNavSchema = z.object({
   docs: z.boolean(),
   about: z.boolean(),
   contact: z.boolean(),
+  assets: z.boolean(),
+  assetBalance: z.boolean(),
+  assetSubscriptions: z.boolean(),
+  assetWarning: z.boolean(),
 })
 
 type HeaderNavFormValues = z.infer<typeof headerNavSchema>
@@ -102,6 +106,10 @@ type HeaderNavigationSectionProps = {
 
 const toFormValues = (config: HeaderNavModulesConfig): HeaderNavFormValues => ({
   links: (config.links ?? []).map((link) => ({ ...link })),
+  assets: config.assets !== false,
+  assetBalance: config.assetBalance !== false,
+  assetSubscriptions: config.assetSubscriptions !== false,
+  assetWarning: config.assetWarning !== false,
   home:
     config.home === undefined ? HEADER_NAV_DEFAULT.home : Boolean(config.home),
   console:
@@ -167,6 +175,10 @@ export function HeaderNavigationSection({
       docs: values.docs,
       about: values.about,
       contact: values.contact,
+      assets: values.assets,
+      assetBalance: values.assetBalance,
+      assetSubscriptions: values.assetSubscriptions,
+      assetWarning: values.assetWarning,
       pricing: {
         ...(config.pricing ?? HEADER_NAV_DEFAULT.pricing),
         enabled: values.pricingEnabled,
@@ -223,6 +235,26 @@ export function HeaderNavigationSection({
       key: 'contact',
       title: t('Contact Us'),
       description: t('Contact information and community group.'),
+    },
+    {
+      key: 'assets',
+      title: t('My assets'),
+      description: t('Show assets in the header'),
+    },
+    {
+      key: 'assetBalance',
+      title: t('Balance'),
+      description: t('Show wallet balance in the header'),
+    },
+    {
+      key: 'assetSubscriptions',
+      title: t('My Subscriptions'),
+      description: t('Show subscriptions in the header'),
+    },
+    {
+      key: 'assetWarning',
+      title: t('Low balance'),
+      description: t('Highlight low balances in the header'),
     },
   ]
 
