@@ -100,6 +100,10 @@ notify.quota_low_email: "{{.Prompt}}，当前剩余额度为 {{.Quota}}，为了
 # Channel notices sent to administrators who receive them and to model update watchers
 channel.notify_disabled_subject: "通道「{{.Name}}」（#{{.Id}}）已被禁用"
 channel.notify_disabled_content: "通道「{{.Name}}」（#{{.Id}}）已被禁用，原因：{{.Reason}}"
+channel.circuit_subject: "渠道健康提醒"
+channel.circuit_open: "渠道 #{{.Id}} 已熔断（{{.Model}}），上游状态码 {{.Status}}。"
+channel.circuit_closed: "渠道 #{{.Id}} 已恢复（{{.Model}}）。"
+channel.circuit_outage: "分组 {{.Group}} 中的 {{.Model}} 已无可用渠道。"
 channel.notify_enabled_subject: "通道「{{.Name}}」（#{{.Id}}）已被启用"
 channel.notify_enabled_content: "通道「{{.Name}}」（#{{.Id}}）已被启用"
 channel.test_completed_subject: "通道测试完成"

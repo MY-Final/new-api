@@ -100,6 +100,10 @@ notify.quota_low_email: "{{.Prompt}}，目前剩餘額度為 {{.Quota}}，為了
 # Channel notices sent to administrators who receive them and to model update watchers
 channel.notify_disabled_subject: "管道「{{.Name}}」（#{{.Id}}）已被停用"
 channel.notify_disabled_content: "管道「{{.Name}}」（#{{.Id}}）已被停用，原因：{{.Reason}}"
+channel.circuit_subject: "管道健康提醒"
+channel.circuit_open: "管道 #{{.Id}} 已熔斷（{{.Model}}），上游狀態碼 {{.Status}}。"
+channel.circuit_closed: "管道 #{{.Id}} 已恢復（{{.Model}}）。"
+channel.circuit_outage: "群組 {{.Group}} 中的 {{.Model}} 已無可用管道。"
 channel.notify_enabled_subject: "管道「{{.Name}}」（#{{.Id}}）已被啟用"
 channel.notify_enabled_content: "管道「{{.Name}}」（#{{.Id}}）已被啟用"
 channel.test_completed_subject: "管道測試完成"

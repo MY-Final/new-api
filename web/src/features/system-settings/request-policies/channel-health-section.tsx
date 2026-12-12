@@ -53,13 +53,15 @@ import {
   SettingsForm,
   SettingsFormGrid,
   SettingsSwitchContent,
+  SettingsSwitchField,
   SettingsSwitchItem,
 } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
 import { useResetForm } from '../hooks/use-reset-form'
 import { safeNumberFieldProps } from '../utils/numeric-field'
-import type { HealthSettings } from './defaults'
+import { CircuitActivity } from './circuit-activity'
+import type { circuitDefaults, HealthSettings } from './defaults'
 import { useSavePolicy } from './use-save-policy'
 
 const numericString = z.string().refine((value) => {
@@ -76,11 +78,28 @@ const channelTestModes = [
 type ChannelTestMode = (typeof channelTestModes)[number]
 const MAX_CHANNEL_TEST_CONCURRENCY = 32
 
+const circuitSchema = z.object({
+  CircuitEnabled: z.boolean(),
+  CircuitNotify: z.boolean(),
+  CircuitSmartFallback: z.boolean(),
+  CircuitRetries: z.number().int().min(0).max(10),
+  CircuitBudget: z.number().int().min(1).max(100),
+  CircuitFailures: z.number().int().min(1).max(1000),
+  CircuitWindow: z.number().int().min(1).max(600),
+  CircuitSamples: z.number().int().min(1).max(100000),
+  CircuitRate: z.number().int().min(1).max(100),
+  CircuitCooldown: z.number().int().min(1).max(86400),
+  CircuitMaxCooldown: z.number().int().min(1).max(86400),
+  CircuitSuccesses: z.number().int().min(1).max(10),
+  CircuitRamp: z.number().int().min(0).max(3600),
+})
+
 const createChannelHealthSchema = (
   t: (key: string, options?: Record<string, unknown>) => string
 ) =>
   z
     .object({
+      ...circuitSchema.shape,
       ChannelDisableThreshold: numericString,
       AutomaticDisableChannelEnabled: z.boolean(),
       AutomaticEnableChannelEnabled: z.boolean(),
@@ -104,6 +123,13 @@ const createChannelHealthSchema = (
       }),
     })
     .superRefine((values, ctx) => {
+      if (values.CircuitMaxCooldown < values.CircuitCooldown) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['CircuitMaxCooldown'],
+          message: t('Maximum cooldown must be at least the initial cooldown'),
+        })
+      }
       const disableParsed = parseHttpStatusCodeRules(
         values.AutomaticDisableStatusCodes
       )
@@ -130,7 +156,7 @@ function normalizeLineEndings(value: string) {
   return value.replaceAll('\r\n', '\n')
 }
 
-type NormalizedChannelHealthValues = {
+type NormalizedChannelHealthValues = typeof circuitDefaults & {
   ChannelDisableThreshold: string
   AutomaticDisableChannelEnabled: boolean
   AutomaticEnableChannelEnabled: boolean
@@ -152,6 +178,7 @@ function normalizeChannelTestMode(value?: string): ChannelTestMode {
 const buildFormDefaults = (
   defaults: ChannelHealthSectionProps['defaultValues']
 ): ChannelHealthFormInput => ({
+  ...circuitSchema.parse(defaults),
   ChannelDisableThreshold: defaults.ChannelDisableThreshold ?? '',
   AutomaticDisableChannelEnabled: defaults.AutomaticDisableChannelEnabled,
   AutomaticEnableChannelEnabled: defaults.AutomaticEnableChannelEnabled,
@@ -175,6 +202,7 @@ const buildFormDefaults = (
 const normalizeDefaults = (
   defaults: ChannelHealthSectionProps['defaultValues']
 ): NormalizedChannelHealthValues => ({
+  ...circuitSchema.parse(defaults),
   ChannelDisableThreshold: (defaults.ChannelDisableThreshold ?? '').trim(),
   AutomaticDisableChannelEnabled: defaults.AutomaticDisableChannelEnabled,
   AutomaticEnableChannelEnabled: defaults.AutomaticEnableChannelEnabled,
@@ -198,6 +226,7 @@ const normalizeDefaults = (
 const normalizeFormValues = (
   values: ChannelHealthFormValues
 ): NormalizedChannelHealthValues => ({
+  ...circuitSchema.parse(values),
   ChannelDisableThreshold: values.ChannelDisableThreshold.trim(),
   AutomaticDisableChannelEnabled: values.AutomaticDisableChannelEnabled,
   AutomaticEnableChannelEnabled: values.AutomaticEnableChannelEnabled,
@@ -318,6 +347,82 @@ export function ChannelHealthSection({
             onSave={form.handleSubmit(onSubmit)}
             isSaving={form.formState.isSubmitting}
           />
+          <SettingsControlGroup>
+            <SettingsSwitchField
+              controlId='circuit-enabled'
+              label={t('Fixed-group failover and circuit breaking')}
+              checked={form.watch('CircuitEnabled')}
+              onCheckedChange={(checked) =>
+                form.setValue('CircuitEnabled', checked, { shouldDirty: true })
+              }
+            />
+            {form.watch('CircuitEnabled') && (
+              <>
+                <SettingsControlChildren className='grid gap-4 sm:grid-cols-2 lg:grid-cols-3'>
+                  {(
+                    [
+                      ['CircuitRetries', t('Maximum retries')],
+                      ['CircuitBudget', t('Retry budget (%)')],
+                      ['CircuitFailures', t('Consecutive failures')],
+                      ['CircuitWindow', t('Observation window (s)')],
+                      ['CircuitSamples', t('Minimum sample size')],
+                      ['CircuitRate', t('Failure threshold (%)')],
+                      ['CircuitCooldown', t('Initial cooldown (s)')],
+                      ['CircuitMaxCooldown', t('Maximum cooldown (s)')],
+                      ['CircuitSuccesses', t('Successful probes required')],
+                      ['CircuitRamp', t('Traffic ramp-up (s)')],
+                    ] as const
+                  ).map(([name, label]) => (
+                    <FormField
+                      key={name}
+                      control={form.control}
+                      name={name}
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{label}</FormLabel>
+                          <FormControl>
+                            <Input
+                              type='number'
+                              min={
+                                circuitSchema.shape[name].minValue ?? undefined
+                              }
+                              max={
+                                circuitSchema.shape[name].maxValue ?? undefined
+                              }
+                              {...safeNumberFieldProps(field)}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  ))}
+                </SettingsControlChildren>
+                <SettingsSwitchField
+                  controlId='circuit-fallback'
+                  label={t('Probe early when all channels are unavailable')}
+                  checked={form.watch('CircuitSmartFallback')}
+                  onCheckedChange={(checked) =>
+                    form.setValue('CircuitSmartFallback', checked, {
+                      shouldDirty: true,
+                    })
+                  }
+                />
+                <SettingsSwitchField
+                  controlId='circuit-notify'
+                  label={t('Notifications')}
+                  checked={form.watch('CircuitNotify')}
+                  onCheckedChange={(checked) =>
+                    form.setValue('CircuitNotify', checked, {
+                      shouldDirty: true,
+                    })
+                  }
+                />
+              </>
+            )}
+            {defaultValues.CircuitEnabled && <CircuitActivity />}
+          </SettingsControlGroup>
+          <Separator />
 
           <div className='flex min-w-0 flex-col gap-4'>
             <h4 className='text-sm font-medium'>

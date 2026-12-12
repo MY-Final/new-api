@@ -12,6 +12,36 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestChannelHealthFailover(t *testing.T) {
+	truncateTables(t)
+	previous := common.MemoryCacheEnabled
+	t.Cleanup(func() { common.MemoryCacheEnabled = previous; InitChannelCache() })
+	for index, priority := range []int64{100, 100, 90, 200} {
+		group := "vip"
+		if index == 3 {
+			group = "other"
+		}
+		channel := Channel{Id: 810001 + index, Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: group, Models: "alpha", Group: group, Priority: &priority, Weight: common.GetPointer(uint(1))}
+		require.NoError(t, channel.Insert())
+	}
+	for _, cached := range []bool{false, true} {
+		common.MemoryCacheEnabled = cached
+		InitChannelCache()
+		excluded := map[int]bool{810001: true}
+		filters := []dto.ChannelFilter{{Kind: dto.FilterChannelHealth, ExcludedIDs: excluded}}
+		for _, want := range []int{810002, 810003} {
+			channel, err := GetRandomSatisfiedChannel("vip", "alpha", 0, filters)
+			require.NoError(t, err)
+			require.NotNil(t, channel)
+			require.Equal(t, want, channel.Id)
+			excluded[want] = true
+		}
+		channel, err := GetRandomSatisfiedChannel("vip", "alpha", 0, filters)
+		require.NoError(t, err)
+		assert.Nil(t, channel)
+	}
+}
+
 func TestFilterCandidateIDs(t *testing.T) {
 	alphaSetting := `{"task_plugin_key":"alpha"}`
 	betaSetting := `{"task_plugin_key":"beta"}`

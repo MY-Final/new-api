@@ -188,6 +188,24 @@ afterEach(() => {
 })
 
 describe('request policy settings', () => {
+  it('enabling fixed-group failover exposes its thresholds and saves only changed options', async () => {
+    await renderPolicies('/system-settings/request-policies/health')
+    await userEvent.click(
+      await screen.findByRole('switch', {
+        name: 'Fixed-group failover and circuit breaking',
+      })
+    )
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: 'Consecutive failures' }),
+      { target: { value: '5' } }
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/api/option/request_policy', {
+        options: { CircuitEnabled: 'true', CircuitFailures: '5' },
+      })
+    )
+  })
   it.each([
     ['retry', 'Save Changes'],
     ['health', 'Save Changes'],

@@ -36,6 +36,7 @@ type ChannelPin struct {
 type ChannelFilterKind string
 
 const (
+	FilterChannelHealth      ChannelFilterKind = "channel_health"
 	FilterRequestPath        ChannelFilterKind = "request_path"
 	FilterTaskPluginEndpoint ChannelFilterKind = "task_plugin_endpoint"
 	FilterTaskPluginIdentity ChannelFilterKind = "task_plugin_identity"
@@ -43,6 +44,7 @@ const (
 )
 
 type ChannelFilter struct {
+	ExcludedIDs            map[int]bool
 	Kind                   ChannelFilterKind
 	RequestPath            string
 	TaskPluginKey          string

@@ -21,6 +21,7 @@ import (
 // settings API. It is rebuilt from the option map on every option write, so
 // the runtime globals updated by the same write never disagree with it.
 type RequestPolicySnapshot struct {
+	Resilience      ChannelResilience
 	Affinity        operation_setting.ChannelAffinitySetting
 	RetryTimes      int
 	RetryCodes      []operation_setting.StatusCodeRange
@@ -30,12 +31,24 @@ type RequestPolicySnapshot struct {
 	Options         map[string]string
 }
 
+type ChannelResilience struct {
+	Enabled                                                                                  bool
+	Notify                                                                                   bool
+	SmartFallback                                                                            bool
+	Failures, Window, Samples, Rate, Cooldown, MaxCooldown, Successes, Ramp, Budget, Retries int
+}
+
 var requestPolicySnapshot atomic.Pointer[RequestPolicySnapshot]
 var requestPolicyOptionMutex sync.Mutex
 var requestPolicyDefaults = requestPolicyDefaultOptions()
 
 func requestPolicyDefaultOptions() map[string]string {
-	defaults := make(map[string]string)
+	defaults := map[string]string{
+		"CircuitEnabled": "false", "CircuitNotify": "true", "CircuitSmartFallback": "true",
+		"CircuitFailures": "3", "CircuitWindow": "60", "CircuitSamples": "10", "CircuitRate": "60",
+		"CircuitCooldown": "60", "CircuitMaxCooldown": "1800", "CircuitSuccesses": "2",
+		"CircuitRamp": "180", "CircuitBudget": "20", "CircuitRetries": "3",
+	}
 	for prefix, value := range map[string]any{
 		"channel_affinity_setting.": operation_setting.GetChannelAffinitySetting(),
 		"monitor_setting.":          operation_setting.GetMonitorSetting(),
@@ -59,6 +72,10 @@ func requestPolicyDefaultOptions() map[string]string {
 }
 
 func IsRequestPolicyOption(key string) bool {
+	if strings.HasPrefix(key, "Circuit") {
+		_, ok := requestPolicyDefaults[key]
+		return ok
+	}
 	if strings.HasPrefix(key, "channel_affinity_setting.") {
 		return true
 	}
@@ -92,6 +109,32 @@ func BuildRequestPolicy(options map[string]string) (*RequestPolicySnapshot, erro
 	}
 	maps.Copy(raw, options)
 	snapshot := &RequestPolicySnapshot{Options: raw}
+	policy := &snapshot.Resilience
+	for key, target := range map[string]*bool{"CircuitEnabled": &policy.Enabled, "CircuitNotify": &policy.Notify, "CircuitSmartFallback": &policy.SmartFallback} {
+		if raw[key] != "true" && raw[key] != "false" {
+			return nil, fmt.Errorf("invalid boolean: %s", key)
+		}
+		*target = raw[key] == "true"
+	}
+	for key, field := range map[string]struct {
+		target    *int
+		low, high int
+	}{
+		"CircuitFailures": {&policy.Failures, 1, 1000}, "CircuitWindow": {&policy.Window, 1, 600},
+		"CircuitSamples": {&policy.Samples, 1, 100000}, "CircuitRate": {&policy.Rate, 1, 100},
+		"CircuitCooldown": {&policy.Cooldown, 1, 86400}, "CircuitMaxCooldown": {&policy.MaxCooldown, 1, 86400},
+		"CircuitSuccesses": {&policy.Successes, 1, 10}, "CircuitRamp": {&policy.Ramp, 0, 3600},
+		"CircuitBudget": {&policy.Budget, 1, 100}, "CircuitRetries": {&policy.Retries, 0, 10},
+	} {
+		value, err := strconv.Atoi(raw[key])
+		if err != nil || value < field.low || value > field.high {
+			return nil, fmt.Errorf("invalid circuit setting: %s", key)
+		}
+		*field.target = value
+	}
+	if policy.MaxCooldown < policy.Cooldown {
+		return nil, fmt.Errorf("maximum cooldown is shorter than initial cooldown")
+	}
 	affinityFields := map[string]string{}
 	for key, value := range raw {
 		if field, ok := strings.CutPrefix(key, "channel_affinity_setting."); ok {

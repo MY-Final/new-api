@@ -22,7 +22,22 @@ export type RetrySettings = {
   RetryTimes: number
   AutomaticRetryStatusCodes: string
 }
-export type HealthSettings = {
+export const circuitDefaults = {
+  CircuitEnabled: false,
+  CircuitNotify: true,
+  CircuitSmartFallback: true,
+  CircuitRetries: 3,
+  CircuitBudget: 20,
+  CircuitFailures: 3,
+  CircuitWindow: 60,
+  CircuitSamples: 10,
+  CircuitRate: 60,
+  CircuitCooldown: 60,
+  CircuitMaxCooldown: 1800,
+  CircuitSuccesses: 2,
+  CircuitRamp: 180,
+}
+export type HealthSettings = typeof circuitDefaults & {
   ChannelDisableThreshold: string
   AutomaticDisableChannelEnabled: boolean
   AutomaticEnableChannelEnabled: boolean
@@ -41,6 +56,7 @@ export type RequestPolicySettings = RetrySettings &
   Pick<ChannelAffinitySettings, keyof ChannelAffinitySettings>
 
 export const defaultRequestPolicySettings: RequestPolicySettings = {
+  ...circuitDefaults,
   RetryTimes: 0,
   AutomaticRetryStatusCodes:
     '100-199,300-399,401-407,409-499,500-503,505-523,525-599',

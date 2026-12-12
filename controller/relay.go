@@ -211,7 +211,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	relayInfo.RetryIndex = 0
 	relayInfo.LastError = nil
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	policy := model.CurrentRequestPolicy().Resilience
+	failover := policy.Enabled && retryParam.TokenGroup != "auto" && len(service.GetChannelConstraints(c).Pins) == 0 && relayFormat != types.RelayFormatOpenAIRealtime
+	limit := common.RetryTimes
+	if failover {
+		limit = policy.Retries
+		service.CircuitRetryCredit(policy, true)
+	}
+	for ; retryParam.GetRetry() <= limit; retryParam.IncreaseRetry() {
 		if requestErr := c.Request.Context().Err(); requestErr != nil {
 			newAPIError = types.NewErrorWithStatusCode(requestErr, types.ErrorCodeDoRequestFailed, http.StatusRequestTimeout, types.ErrOptionWithSkipRetry())
 			relayInfo.LastError = newAPIError
@@ -223,6 +230,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.RetryIndex = retryParam.GetRetry()
 		channel, channelErr := getChannel(c, relayInfo, retryParam)
 		if channelErr != nil {
+			if failover && newAPIError != nil {
+				break
+			}
 			logger.LogError(c, channelErr.Error())
 			newAPIError = channelErr
 			break
@@ -259,6 +269,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		// The request plugins' reply checks read the answer this attempt
 		// writes; without a reply instance nothing changes.
+		var attempt *service.CircuitAttempt
+		if failover {
+			attempt = service.BeginCircuitAttempt(c)
+		}
 		finishReply := requestplugin.Reply(c, relayFormat, relayInfo)
 		switch relayFormat {
 		case types.RelayFormatOpenAIRealtime:
@@ -271,6 +285,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			newAPIError = relayHandler(c, relayInfo)
 		}
 		finishReply()
+		if failover && c.Request.Context().Err() == nil && (newAPIError != nil || relayInfo.StreamStatus.IsNormalEnd() && !relayInfo.PerformanceBusinessRejection) {
+			attempt.Finish(channel.Id, retryParam.ModelName, newAPIError, policy)
+		}
 
 		if newAPIError == nil {
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
@@ -281,7 +298,17 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		newAPIError = service.NormalizeViolationFeeError(relayInfo, newAPIError)
 		relayInfo.LastError = newAPIError
 
-		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
+		decision := service.DecideRelayRetry(c, newAPIError, limit-retryParam.GetRetry())
+		if failover && decision.Action == "retry" {
+			switch {
+			case c.Writer.Written():
+				decision = service.PolicyDecision{Action: "stop", Reason: "response_started", Source: "system"}
+			case !attempt.Retryable(newAPIError):
+				decision = service.PolicyDecision{Action: "stop", Reason: "non_retryable_error", Source: "system"}
+			case retryParam.GetRetry() >= limit || !service.CircuitRetryCredit(policy, false):
+				decision = service.PolicyDecision{Action: "stop", Reason: "attempt_budget_exhausted", Source: "global"}
+			}
+		}
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo)
 
@@ -337,7 +364,7 @@ var upgrader = websocket.Upgrader{
 }
 
 func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam) (*model.Channel, *types.NewAPIError) {
-	if info.ChannelMeta == nil {
+	if info.ChannelMeta == nil && (retryParam.GetRetry() == 0 || !model.CurrentRequestPolicy().Resilience.Enabled || retryParam.TokenGroup == "auto" || len(service.GetChannelConstraints(c).Pins) > 0) {
 		autoBan := c.GetBool("auto_ban")
 		autoBanInt := 1
 		if !autoBan {

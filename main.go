@@ -195,6 +195,7 @@ func main() {
 	// schedules and executes them. Master-only execution and the UpdateTask
 	// switch are enforced inside the runner and each handler's Enabled().
 	controller.RegisterScheduledSystemTasks()
+	go service.RunCircuitRecovery(controller.ProbeCircuit)
 	service.StartSystemTaskRunner()
 	go model.RetryAuditLogs()
 

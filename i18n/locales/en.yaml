@@ -99,6 +99,10 @@ notify.quota_low_email: "{{.Prompt}}. Your remaining quota is {{.Quota}}. Top up
 # Channel notices sent to administrators who receive them and to model update watchers
 channel.notify_disabled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) has been disabled"
 channel.notify_disabled_content: "Channel \"{{.Name}}\" (#{{.Id}}) has been disabled. Reason: {{.Reason}}"
+channel.circuit_subject: "Channel health alert"
+channel.circuit_open: "Channel #{{.Id}} isolated ({{.Model}}), upstream status {{.Status}}."
+channel.circuit_closed: "Channel #{{.Id}} recovered ({{.Model}})."
+channel.circuit_outage: "No available channels for {{.Model}} in group {{.Group}}."
 channel.notify_enabled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) has been enabled"
 channel.notify_enabled_content: "Channel \"{{.Name}}\" (#{{.Id}}) has been enabled"
 channel.test_completed_subject: "Channel test completed"

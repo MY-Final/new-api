@@ -202,6 +202,15 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 		return nil, param.TokenGroup, lookupErr
 	}
 
+	policy := model.CurrentRequestPolicy().Resilience
+	if policy.Enabled && len(GetChannelConstraints(param.Ctx).Pins) == 0 {
+		filter, states := circuitFilter(param.Ctx, param.ModelName)
+		channel, err := model.GetRandomSatisfiedChannel(param.TokenGroup, param.ModelName, 0, append(filters, filter))
+		if channel == nil && err == nil && len(states) > 0 && param.GetRetry() == 0 {
+			requestCircuitProbe(param, states, filters, policy)
+		}
+		return channel, param.TokenGroup, err
+	}
 	channel, err := model.GetRandomSatisfiedChannel(
 		param.TokenGroup,
 		param.ModelName,
@@ -337,6 +346,12 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			affinitySatisfied := false
 			if err == nil && preferred != nil && preferred.Status == common.ChannelStatusEnabled {
 				affinitySatisfied, _ = model.ChannelSatisfiesFilters(preferred, modelName, constraints.Filters)
+			}
+			if affinitySatisfied {
+				if usingGroup != "auto" && model.CurrentRequestPolicy().Resilience.Enabled {
+					filter, _ := circuitFilter(c, modelName)
+					affinitySatisfied = !filter.ExcludedIDs[preferred.Id]
+				}
 			}
 			if affinitySatisfied {
 				if usingGroup == "auto" {

@@ -36,6 +36,7 @@ import (
 	"github.com/samber/lo"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 type testResult struct {
@@ -102,6 +103,23 @@ func resolveChannelTestUserID(c *gin.Context) (int, error) {
 		return 0, errors.New("failed to resolve channel test user")
 	}
 	return rootUser.Id, nil
+}
+
+func ProbeCircuit(ctx context.Context, state service.Circuit) (bool, bool, int64) {
+	channel, err := model.GetChannelById(state.Channel, true)
+	if err != nil {
+		return false, errors.Is(err, gorm.ErrRecordNotFound), 0
+	}
+	if channel == nil || channel.Status != common.ChannelStatusEnabled {
+		return false, true, 0
+	}
+	userID, err := resolveChannelTestUserID(nil)
+	if err != nil {
+		return false, false, 0
+	}
+	ctx, attempt := service.CircuitProbeContext(ctx)
+	result := testChannel(ctx, channel, userID, state.Model, "", shouldUseStreamForAutomaticChannelTest(channel))
+	return result.localErr == nil && result.newAPIError == nil && ctx.Err() == nil, false, attempt.RetryAfter()
 }
 
 func testChannel(ctx context.Context, channel *model.Channel, testUserID int, testModel string, endpointType string, isStream bool) testResult {
