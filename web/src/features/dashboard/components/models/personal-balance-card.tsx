@@ -41,18 +41,13 @@ export function PersonalBalanceCard(props: { compact?: boolean }) {
       aria-label={title}
       className={cn(
         'bg-card flex min-w-0 flex-col',
-        props.compact ? 'p-4 sm:p-5' : 'rounded-xl border p-3 sm:p-4',
+        props.compact ? 'p-3 sm:p-4' : 'rounded-xl border p-3 sm:p-4',
         hasDebt && 'border-destructive/30 bg-destructive/5'
       )}
     >
       <StatCard
         title={title}
         value={formatQuotaPrecise(Math.abs(balance))}
-        valueClassName={
-          props.compact
-            ? 'text-[2rem] leading-none sm:text-[2.5rem]'
-            : undefined
-        }
         description={
           hasDebt
             ? t('Recharge to settle debt')
@@ -62,7 +57,7 @@ export function PersonalBalanceCard(props: { compact?: boolean }) {
         icon={WalletCards}
         iconTone={hasDebt ? 'destructive' : 'success'}
         compact={props.compact}
-        className={props.compact ? 'h-full' : undefined}
+        className='h-full justify-start'
         error={!Number.isFinite(balance)}
         action={
           <Link
@@ -71,7 +66,7 @@ export function PersonalBalanceCard(props: { compact?: boolean }) {
             title={t('Go to Wallet')}
             className={buttonVariants({
               variant: 'ghost',
-              size: props.compact ? 'sm' : 'icon-xs',
+              size: props.compact ? 'xs' : 'icon-xs',
             })}
           >
             {props.compact && (

@@ -46,6 +46,7 @@ let client: QueryClient
 let keyLookupError: Error | null
 let usageData: QuotaDataItem[]
 let usageFails: boolean
+let legacyRanking: boolean
 let contentEnabled: boolean
 let uptimeEnabled: boolean
 
@@ -66,9 +67,10 @@ beforeEach(() => {
   keyLookupError = null
   usageData = []
   usageFails = false
+  legacyRanking = false
   contentEnabled = false
   uptimeEnabled = false
-  vi.spyOn(api, 'get').mockImplementation(async (url) => {
+  vi.spyOn(api, 'get').mockImplementation(async (url, config) => {
     switch (url) {
       case '/api/token/?p=1&size=10':
         if (keyLookupError) throw keyLookupError
@@ -160,28 +162,34 @@ beforeEach(() => {
             },
           },
         }
-      case '/api/statistics/users/':
+      case '/api/statistics/users/': {
+        const params = config?.params as { billing_source?: string; p: number }
+        const source = legacyRanking ? undefined : params.billing_source
+        const subscription = source === 'subscription'
+        const walletUser = params.p === 1 ? 'big-spender' : 'next-spender'
         return {
           data: {
             success: true,
             data: {
-              summary: { user_cost: 1000 },
+              billing_source: source,
+              summary: { user_cost: subscription ? 2000 : 1000 },
               activity: { dau: 1, wau: 1, mau: 1 },
               items: [
                 {
                   user_id: 7,
-                  username: 'big-spender',
+                  username: subscription ? 'subscriber' : walletUser,
                   user_cost: 600,
                   request_count: 30,
                   total_tokens: 1000,
                 },
               ],
-              total: 1,
-              page: 1,
-              page_size: 5,
+              total: subscription ? 1 : 7,
+              page: params.p,
+              page_size: 6,
             },
           },
         }
+      }
       default:
         throw new Error(`Unexpected dashboard request: ${url}`)
     }
@@ -280,6 +288,37 @@ describe('overview usage and content', () => {
         .mocked(api.get)
         .mock.calls.some(([url]) => url === '/api/ledger/summary')
     ).toBe(true)
+  })
+
+  it('resets pagination and uses each funding source’s own shares when switching rankings', async () => {
+    const user = userEvent.setup()
+    useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 10 })
+    await renderOverview()
+    const panel = within(
+      await screen.findByRole('region', { name: 'Top spenders' })
+    )
+    expect(await panel.findByText('60%')).toBeVisible()
+    await user.click(panel.getByRole('button', { name: 'Go to next page' }))
+    expect(await panel.findByText('next-spender')).toBeVisible()
+    const wallet = panel.getByRole('tab', { name: 'Wallet' })
+    expect(wallet).toHaveAttribute('aria-selected', 'true')
+    wallet.focus()
+    await user.keyboard('{ArrowRight}{Enter}')
+    expect(await panel.findByText('subscriber')).toBeVisible()
+    expect(panel.getByText('30%')).toBeVisible()
+    expect(panel.queryByText('next-spender')).not.toBeInTheDocument()
+    expect(panel.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+
+  it('never labels a legacy combined ranking as wallet spending', async () => {
+    legacyRanking = true
+    useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 10 })
+    await renderOverview()
+    const panel = within(
+      await screen.findByRole('region', { name: 'Top spenders' })
+    )
+    expect(await panel.findByRole('button', { name: 'Retry' })).toBeVisible()
+    expect(panel.queryByText('big-spender')).not.toBeInTheDocument()
   })
 
   it('defaults the overview usage range to today', async () => {

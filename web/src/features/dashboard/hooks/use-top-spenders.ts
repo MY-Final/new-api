@@ -33,19 +33,30 @@ export const TOP_SPENDER_COUNT = 6
  */
 export function useTopSpenders(
   range: { start: Date; end: Date },
-  refetchInterval?: number | false
+  refetchInterval?: number | false,
+  source: 'wallet' | 'subscription' = 'wallet',
+  page = 1
 ) {
   const { t } = useTranslation()
   const start = dateToUnixTimestamp(range.start)
   const end = dateToUnixTimestamp(range.end)
   const query = useQuery({
-    queryKey: ['dashboard', 'overview', 'top-spenders', start, end],
+    queryKey: [
+      'dashboard',
+      'overview',
+      'top-spenders',
+      start,
+      end,
+      source,
+      page,
+    ],
     queryFn: async () => {
       const result = requireServerSuccess(
         await getAdminUserUsageRanking({
           start_timestamp: start,
           end_timestamp: end,
-          p: 1,
+          p: page,
+          billing_source: source,
           page_size: TOP_SPENDER_COUNT,
           sort_by: 'user_cost',
         })

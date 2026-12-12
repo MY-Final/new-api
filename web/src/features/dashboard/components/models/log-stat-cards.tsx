@@ -24,13 +24,11 @@ import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import type {
-  DashboardAnalytics,
-  DashboardMetric,
-  DashboardMetricStats,
-} from '../../types'
+import type { DashboardAnalytics, DashboardMetricStats } from '../../types'
 import { StatDelta } from '../stat-delta'
 import { StatCard } from '../ui/stat-card'
+import { PerformanceSuccessCard } from './performance-overview'
+import { PersonalBalanceCard } from './personal-balance-card'
 
 interface LogStatCardsProps {
   data: DashboardAnalytics
@@ -39,7 +37,29 @@ interface LogStatCardsProps {
   error: boolean
   personal?: boolean
   compact?: boolean
-  metricKeys?: readonly DashboardMetric[]
+}
+
+export function UsageSummaryGrid(
+  props: LogStatCardsProps & { refetchInterval?: number | false }
+) {
+  return (
+    <div className='bg-border grid min-w-0 grid-cols-2 gap-px xl:grid-cols-4'>
+      {props.personal && <PersonalBalanceCard compact />}
+      <LogStatCards
+        data={props.data}
+        personal={props.personal}
+        loading={props.loading}
+        error={props.error}
+        compact
+      />
+      {!props.personal && (
+        <PerformanceSuccessCard
+          refetchInterval={props.refetchInterval}
+          compact
+        />
+      )}
+    </div>
+  )
 }
 
 export function LogStatCards(props: LogStatCardsProps) {
@@ -75,7 +95,7 @@ export function LogStatCards(props: LogStatCardsProps) {
       tone: 'accent-3' as const,
       iconTone: 'chart-3' as const,
     },
-  ].filter((item) => !props.metricKeys || props.metricKeys.includes(item.key))
+  ]
 
   return items.map((item) => {
     const value = props.data.summary[item.key]
@@ -86,17 +106,13 @@ export function LogStatCards(props: LogStatCardsProps) {
       display = formatCompactNumber(value, locale)
     }
     if (item.key === 'quota') display = formatQuota(value)
-    // The site-wide view leads with spend: it is the number an operator is
-    // actually watching, so it gets more width and a trend line of its own.
-    const featured = props.compact && !props.personal && item.key === 'quota'
     return (
       <section
         key={item.key}
         aria-label={item.title}
         className={cn(
           'bg-card flex min-w-0 flex-col',
-          props.compact ? 'p-4 sm:p-5' : 'rounded-xl border p-3 sm:p-4',
-          featured && 'col-span-2 lg:col-span-1'
+          props.compact ? 'p-3 sm:p-4' : 'rounded-xl border p-3 sm:p-4'
         )}
       >
         <StatCard
@@ -106,19 +122,42 @@ export function LogStatCards(props: LogStatCardsProps) {
           icon={item.icon}
           iconTone={item.iconTone}
           compact={props.compact}
-          className={props.compact ? 'h-full' : undefined}
-          valueClassName={
-            featured ? 'text-[2rem] leading-none sm:text-[2.5rem]' : undefined
-          }
+          className='h-full justify-start'
+          descriptionClassName='line-clamp-none'
           tone={item.tone}
           sparklineVariant='line'
-          sparklineClassName={featured ? 'h-12' : undefined}
           sparkline={
             props.error || props.loading
               ? []
               : props.data.timeline.map((bucket) => bucket[item.key])
           }
-          showVisualizationInCompact={featured && props.data.summary.quota > 0}
+          showVisualizationInCompact={!props.loading && !props.error}
+          visualization={
+            item.key === 'quota' && !props.loading && !props.error ? (
+              <div className='text-muted-foreground flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums'>
+                <span className='break-all'>
+                  <span
+                    aria-hidden='true'
+                    className='bg-success mr-1 inline-block size-2 rounded-full'
+                  />
+                  {t('Wallet')}: {formatQuota(props.data.summary.walletQuota)}
+                </span>
+                <span className='break-all'>
+                  <span
+                    aria-hidden='true'
+                    className='bg-info mr-1 inline-block size-2 rounded-full'
+                  />
+                  {t('Subscription')}:{' '}
+                  {formatQuota(props.data.summary.subscriptionQuota)}
+                </span>
+                {props.data.unknownQuota !== 0 && (
+                  <span className='break-all'>
+                    {t('Unknown')}: {formatQuota(props.data.unknownQuota)}
+                  </span>
+                )}
+              </div>
+            ) : undefined
+          }
           loading={props.loading}
           error={props.error}
           action={
@@ -127,13 +166,6 @@ export function LogStatCards(props: LogStatCardsProps) {
             ) : undefined
           }
         />
-        {item.key === 'quota' && !props.loading && !props.error && (
-          <div className='text-muted-foreground mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums'>
-            <span>{t('Wallet')}: {formatQuota(props.data.summary.walletQuota)}</span>
-            <span>{t('Subscription')}: {formatQuota(props.data.summary.subscriptionQuota)}</span>
-            <span>{t('Unknown')}: {formatQuota(props.data.unknownQuota)}</span>
-          </div>
-        )}
       </section>
     )
   })

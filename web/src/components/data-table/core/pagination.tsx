@@ -290,13 +290,14 @@ export function DataTablePagination<TData>({
 }
 
 type DataTableServerPaginationProps = {
-  compact?: boolean
   page: number
   pageSize: number
   total: number
   onPageChange: (page: number) => void
-  onPageSizeChange: (pageSize: number) => void
-}
+} & (
+  | { compact?: boolean; onPageSizeChange: (pageSize: number) => void }
+  | { compact: true; onPageSizeChange?: never }
+)
 
 export function DataTableServerPagination(
   props: DataTableServerPaginationProps

@@ -65,7 +65,7 @@ export function PerformanceSuccessCard(props: PerformanceOverviewProps) {
       aria-label={t('Success rate')}
       className={
         props.compact
-          ? 'bg-card col-span-2 flex min-w-0 flex-col p-4 sm:p-5 lg:col-span-1'
+          ? 'bg-card flex min-w-0 flex-col p-3 sm:p-4'
           : 'bg-card min-w-0 rounded-xl border p-3 sm:p-4'
       }
     >
@@ -85,7 +85,7 @@ export function PerformanceSuccessCard(props: PerformanceOverviewProps) {
         icon={HeartPulse}
         iconTone='success'
         compact={props.compact}
-        className={props.compact ? 'h-full' : undefined}
+        className='h-full justify-start'
         loading={query.isLoading}
         error={query.isError}
         action={
@@ -106,7 +106,7 @@ export function PerformanceSuccessCard(props: PerformanceOverviewProps) {
             <Progress
               value={Math.min(100, Math.max(0, rate))}
               aria-label={t('Success rate')}
-              className='gap-0 [&_[data-slot=progress-track]]:h-1.5'
+              className='[&_[data-slot=progress-indicator]]:bg-success h-8 items-center gap-0 [&_[data-slot=progress-track]]:h-1.5'
             />
           ) : undefined
         }

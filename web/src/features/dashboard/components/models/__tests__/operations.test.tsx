@@ -267,14 +267,17 @@ describe('operations dashboard', () => {
       name: 'Period Summary',
     })
     expect(
+      within(summary).getByRole('region', { name: 'Requests' }).parentElement
+    ).toHaveClass('grid-cols-2', 'xl:grid-cols-4')
+    expect(
       within(summary).getByRole('region', { name: 'User quota consumption' })
     ).toBeVisible()
     expect(
       within(summary).getByRole('region', { name: 'Requests' })
     ).toBeVisible()
     expect(
-      within(summary).queryByRole('region', { name: 'Total Tokens' })
-    ).not.toBeInTheDocument()
+      within(summary).getByRole('region', { name: 'Total Tokens' })
+    ).toBeVisible()
     expect(
       within(summary).getByRole('region', { name: 'Success rate' })
     ).toBeVisible()
@@ -288,9 +291,14 @@ describe('operations dashboard', () => {
     const summary = await screen.findByRole('region', {
       name: 'Period Summary',
     })
+    const balance = within(summary).getByRole('region', {
+      name: 'Current Balance',
+    })
+    expect(balance).toBeVisible()
+    expect(balance.parentElement).toHaveClass('grid-cols-2', 'xl:grid-cols-4')
     expect(
-      within(summary).getByRole('region', { name: 'Current Balance' })
-    ).toBeVisible()
+      within(summary).getByRole('link', { name: 'API Keys' }).parentElement
+    ).toHaveClass('max-sm:justify-between', 'flex-wrap')
     expect(
       within(summary).getByRole('region', { name: 'Period consumption' })
     ).toBeVisible()
@@ -430,6 +438,62 @@ describe('operations dashboard', () => {
       await screen.findByRole('link', { name: 'second-account' })
     ).toBeVisible()
   })
+
+  test.each([true, false])(
+    'separates model costs and shares by source for admin=%s',
+    async (isAdmin) => {
+      vi.mocked(getUserQuotaDates).mockResolvedValue({
+        success: true,
+        data: [
+          {
+            created_at: 1791626400,
+            model_name: 'both',
+            billing_source: 'wallet',
+            quota: 500000,
+          },
+          {
+            created_at: 1791626400,
+            model_name: 'both',
+            billing_source: 'subscription',
+            quota: 5000000,
+          },
+          {
+            created_at: 1791626400,
+            model_name: 'wallet-only',
+            billing_source: 'wallet',
+            quota: 1500000,
+          },
+          { created_at: 1791626400, model_name: 'legacy', quota: 9000000 },
+        ],
+      })
+      const user = userEvent.setup()
+      renderDashboard(isAdmin)
+      const trend = await screen.findByRole('region', {
+        name: 'Consumption Trend',
+      })
+      const panel = await screen.findByRole('region', {
+        name: isAdmin ? 'Model Ranking' : 'My model usage',
+      })
+      expect(trend.parentElement).toBe(panel.parentElement)
+      expect(panel.parentElement).toHaveClass(
+        'grid',
+        'grid-cols-1',
+        'xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'
+      )
+      expect(await within(panel).findByText('75%')).toBeVisible()
+      expect(
+        within(panel)
+          .getAllByRole('link')
+          .map((link) => link.textContent)
+      ).toEqual(['wallet-only', 'both'])
+      await user.click(within(panel).getByRole('tab', { name: 'Subscription' }))
+      expect(within(panel).getByText('100%')).toBeVisible()
+      expect(within(panel).getByRole('link')).toHaveTextContent('both')
+      expect(within(panel).getByTitle('$10')).toBeVisible()
+      await user.click(within(panel).getByRole('tab', { name: 'Unknown' }))
+      expect(within(panel).getByRole('link')).toHaveTextContent('legacy')
+    }
+  )
 
   test('ranks by cost first, switches requests and preserves the user in log drilldowns', async () => {
     const user = userEvent.setup()

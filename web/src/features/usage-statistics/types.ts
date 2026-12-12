@@ -44,6 +44,7 @@ export interface UserUsageActivity {
 }
 
 export interface UserUsageRanking {
+  billing_source?: 'wallet' | 'subscription'
   summary: UserUsageAggregate
   activity: UserUsageActivity
   items: UserUsageRank[]

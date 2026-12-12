@@ -38,10 +38,8 @@ import { getUserQuotaDates } from '../../api'
 import { buildDashboardAnalytics } from '../../lib/operations'
 import { DateRangePresets } from '../date-range-presets'
 import { ConsumptionDistributionChart } from '../models/consumption-distribution-chart'
-import { LogStatCards } from '../models/log-stat-cards'
+import { UsageSummaryGrid } from '../models/log-stat-cards'
 import { ModelCharts } from '../models/model-charts'
-import { PerformanceSuccessCard } from '../models/performance-overview'
-import { PersonalBalanceCard } from '../models/personal-balance-card'
 import { OperationsStrip } from './operations-strip'
 import { TopSpendersPanel } from './top-spenders-panel'
 
@@ -85,21 +83,26 @@ export function SummaryCards() {
       <div className='flex flex-wrap items-center justify-between gap-3'>
         <div className='flex min-w-0 flex-col gap-1.5'>
           <div className='flex flex-wrap items-center gap-2'>
-            <h2 className='text-lg font-semibold tracking-tight'>
-              {t('Usage at a glance')}
-            </h2>
+            <h2 className='text-lg font-semibold'>{t('Usage at a glance')}</h2>
             <Badge variant='outline'>
               {isAdmin ? t('All users') : t('My usage')}
             </Badge>
           </div>
-          <p className='text-muted-foreground text-sm'>
-            {isAdmin
-              ? t('Site-wide usage in the selected period')
-              : t('Your usage in the selected period')}
+          <p className='text-muted-foreground text-xs leading-relaxed tabular-nums'>
+            {formatDateTimeObject(range.start)} —{' '}
+            {formatDateTimeObject(range.end)}
+            <span className='mx-2' aria-hidden='true'>
+              ·
+            </span>
+            {t('Usage totals are aggregated by hour')}
           </p>
         </div>
         <div className='flex max-w-full flex-wrap items-center gap-2'>
-          <DateRangePresets range={range} onChange={setRange} />
+          <DateRangePresets
+            range={range}
+            onChange={setRange}
+            variant='segmented'
+          />
           <Button
             type='button'
             variant='outline'
@@ -110,7 +113,9 @@ export function SummaryCards() {
             {chartsExpanded ? t('Hide charts') : t('Show charts')}
             <ChevronDown
               className={
-                chartsExpanded ? 'rotate-180 transition-transform' : 'transition-transform'
+                chartsExpanded
+                  ? 'rotate-180 transition-transform'
+                  : 'transition-transform'
               }
               aria-hidden='true'
             />
@@ -127,25 +132,17 @@ export function SummaryCards() {
           </Button>
         </div>
       </div>
-      <div className='grid min-w-0 grid-cols-2 gap-3 xl:grid-cols-4'>
-        <LogStatCards
+      <div className='overflow-hidden rounded-xl border'>
+        <UsageSummaryGrid
           data={analytics}
           loading={query.isLoading}
           error={query.isError}
           personal={!isAdmin}
         />
-        {isAdmin ? <PerformanceSuccessCard /> : <PersonalBalanceCard />}
       </div>
-      <p className='text-muted-foreground text-xs leading-relaxed'>
-        {formatDateTimeObject(range.start)} — {formatDateTimeObject(range.end)}
-        <span className='mx-2' aria-hidden='true'>
-          ·
-        </span>
-        {t('Usage totals are aggregated by hour')}
-      </p>
       {isAdmin && <OperationsStrip range={range} />}
       {chartsExpanded && (
-        <div className='grid min-w-0 items-stretch gap-4 xl:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]'>
+        <div className='grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'>
           {query.isError ? (
             <ErrorState
               title={t('Failed to load statistics')}

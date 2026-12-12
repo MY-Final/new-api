@@ -36,7 +36,6 @@ import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/com
 import { buildLogsDrilldownSearch } from '@/lib/logs-drilldown'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { getRollingDateRange } from '@/lib/time'
-import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { getUserQuotaDates } from '../../api'
@@ -46,10 +45,8 @@ import type { DashboardChartPreferences, DashboardFilters } from '../../types'
 import { DateRangePresets } from '../date-range-presets'
 import { AdminDailyOperations } from './admin-daily-operations'
 import { ConsumptionDistributionChart } from './consumption-distribution-chart'
-import { LogStatCards } from './log-stat-cards'
+import { UsageSummaryGrid } from './log-stat-cards'
 import { ModelCharts } from './model-charts'
-import { PerformanceSuccessCard } from './performance-overview'
-import { PersonalBalanceCard } from './personal-balance-card'
 
 interface ModelDashboardProps {
   isAdmin: boolean
@@ -140,7 +137,7 @@ export function ModelDashboard(props: ModelDashboardProps) {
     )
   } else if (query.isPending || hasUsage) {
     analysisContent = (
-      <div className='flex min-w-0 flex-col gap-4'>
+      <div className='grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'>
         <ConsumptionDistributionChart
           data={analytics}
           loading={query.isPending}
@@ -252,7 +249,7 @@ export function ModelDashboard(props: ModelDashboardProps) {
         className='bg-card overflow-hidden rounded-2xl border'
       >
         <div className='flex min-w-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4'>
-          <div className='flex min-w-0 flex-wrap items-center gap-2'>
+          <div className='flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between'>
             <Badge
               variant='outline'
               className='border-border/70 bg-muted/50 h-7 max-w-full gap-1.5 rounded-md px-2 font-normal [overflow-wrap:anywhere] whitespace-normal'
@@ -262,13 +259,6 @@ export function ModelDashboard(props: ModelDashboardProps) {
                 ? props.filters.username || t('All users')
                 : t('My usage')}
             </Badge>
-            <DateRangePresets
-              range={range}
-              onChange={handleRangeChange}
-              variant='segmented'
-            />
-          </div>
-          <div className='flex flex-wrap items-center gap-2'>
             {!props.isAdmin && (
               <Link
                 to='/keys'
@@ -282,39 +272,29 @@ export function ModelDashboard(props: ModelDashboardProps) {
                 {t('API Keys')}
               </Link>
             )}
+            <DateRangePresets
+              range={range}
+              onChange={handleRangeChange}
+              variant='segmented'
+            />
+          </div>
+          <div className='min-w-0 max-sm:w-full'>
             <CompactDateTimeRangePicker
               start={range.start}
               end={range.end}
               onChange={handleRangeChange}
               maxRangeDays={30}
-              className='h-7 max-w-full min-w-0 text-xs sm:w-auto'
+              className='h-7 w-full max-w-full min-w-0 text-xs sm:w-auto'
             />
           </div>
         </div>
-        <div
-          className={cn(
-            'bg-border grid min-w-0 gap-px',
-            props.isAdmin
-              ? 'grid-cols-1 sm:grid-cols-3'
-              : 'grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))]'
-          )}
-        >
-          {!props.isAdmin && <PersonalBalanceCard compact />}
-          <LogStatCards
-            data={analytics}
-            loading={query.isLoading}
-            error={query.isError}
-            personal={!props.isAdmin}
-            compact
-            metricKeys={props.isAdmin ? ['quota', 'count'] : undefined}
-          />
-          {props.isAdmin && (
-            <PerformanceSuccessCard
-              refetchInterval={props.refetchInterval}
-              compact
-            />
-          )}
-        </div>
+        <UsageSummaryGrid
+          data={analytics}
+          loading={query.isLoading}
+          error={query.isError}
+          personal={!props.isAdmin}
+          refetchInterval={props.refetchInterval}
+        />
       </section>
       {analysisContent}
       {props.isAdmin && (

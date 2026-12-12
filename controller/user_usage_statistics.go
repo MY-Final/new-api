@@ -88,6 +88,11 @@ func GetUserUsageStatistics(c *gin.Context) {
 	if !ok {
 		return
 	}
+	filter.BillingSource = c.Query("billing_source")
+	if filter.BillingSource != "" && filter.BillingSource != "wallet" && filter.BillingSource != "subscription" {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
 	pageInfo := common.GetPageQuery(c)
 	statistics, err := model.GetUserUsageRanking(filter, pageInfo.GetPage(), pageInfo.GetPageSize(), c.Query("sort_by"))
 	if err != nil {

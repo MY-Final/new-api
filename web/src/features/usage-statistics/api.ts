@@ -31,7 +31,9 @@ export interface UsageStatisticsParams {
   channel?: number
 }
 
-export async function getAdminUserUsageRanking(params: UsageStatisticsParams) {
+export async function getAdminUserUsageRanking(
+  params: UsageStatisticsParams & { billing_source?: 'wallet' | 'subscription' }
+) {
   const response = await api.get<{
     success: boolean
     message?: string

@@ -34,7 +34,6 @@ import { buildLogsDrilldownSearch } from '@/lib/logs-drilldown'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import { MODEL_RANKING_OPTIONS } from '../../constants'
 import type {
   DashboardFilters,
   DashboardMetric,
@@ -50,19 +49,52 @@ interface ModelChartsProps {
   title?: string
 }
 
+type RankingMetric =
+  | 'walletQuota'
+  | 'subscriptionQuota'
+  | 'unknownQuota'
+  | 'count'
+  | 'tokens'
+
 export function ModelCharts(props: ModelChartsProps) {
   useSystemConfigStore((state) => state.config.currency)
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const [metric, setMetric] = useState<DashboardMetric>(props.defaultMetric)
+  const [selected, setSelected] = useState<RankingMetric>()
+  const rows = useMemo(
+    () =>
+      props.data.map((model) => ({
+        ...model,
+        unknownQuota: model.quota - model.walletQuota - model.subscriptionQuota,
+      })),
+    [props.data]
+  )
+  const hasUnknown = rows.some((model) => model.unknownQuota > 0)
+  let preferred: RankingMetric = 'count'
+  if (props.defaultMetric !== 'quota') {
+    preferred = props.defaultMetric
+  } else if (rows.some((model) => model.walletQuota > 0)) {
+    preferred = 'walletQuota'
+  } else if (rows.some((model) => model.subscriptionQuota > 0)) {
+    preferred = 'subscriptionQuota'
+  } else if (hasUnknown) {
+    preferred = 'unknownQuota'
+  }
+  const metric =
+    selected && (selected !== 'unknownQuota' || hasUnknown)
+      ? selected
+      : preferred
+  const monetary = metric !== 'count' && metric !== 'tokens'
   const models = useMemo(
     () =>
-      [...props.data].sort(
-        (a, b) => b[metric] - a[metric] || a.model.localeCompare(b.model)
-      ),
-    [props.data, metric]
+      rows
+        .filter((model) => !monetary || model[metric] > 0)
+        .sort(
+          (a, b) => b[metric] - a[metric] || a.model.localeCompare(b.model)
+        ),
+    [rows, metric, monetary]
   )
-  const total = props.data.reduce((sum, item) => sum + item[metric], 0)
+  const total = models.reduce((sum, item) => sum + item[metric], 0)
   const [expanded, setExpanded] = useState(false)
   const visibleModels = expanded ? models : models.slice(0, 5)
 
@@ -71,7 +103,7 @@ export function ModelCharts(props: ModelChartsProps) {
       title={props.title ?? t('Model Ranking')}
       description={t('Share of the selected metric')}
       loading={props.loading}
-      empty={!props.data.length}
+      empty={!models.length}
       emptyMessage={t('No usage data')}
       height='h-64'
       className='h-full rounded-xl shadow-none'
@@ -79,28 +111,34 @@ export function ModelCharts(props: ModelChartsProps) {
         <Tabs
           className='max-w-full'
           value={metric}
-          onValueChange={(value) => setMetric(value as DashboardMetric)}
+          onValueChange={(value) => {
+            setSelected(value as RankingMetric)
+            setExpanded(false)
+          }}
         >
           <TabsList
             className='max-w-full flex-wrap group-data-horizontal/tabs:h-auto'
             aria-label={t('Model ranking metric')}
           >
-            {MODEL_RANKING_OPTIONS.map((option) => (
-              <TabsTrigger key={option.value} value={option.value}>
-                {t(option.labelKey)}
-              </TabsTrigger>
-            ))}
+            <TabsTrigger value='walletQuota'>{t('Wallet')}</TabsTrigger>
+            <TabsTrigger value='subscriptionQuota'>
+              {t('Subscription')}
+            </TabsTrigger>
+            {hasUnknown && (
+              <TabsTrigger value='unknownQuota'>{t('Unknown')}</TabsTrigger>
+            )}
+            <TabsTrigger value='count'>{t('Requests')}</TabsTrigger>
+            <TabsTrigger value='tokens'>{t('Tokens')}</TabsTrigger>
           </TabsList>
         </Tabs>
       }
     >
-      <div className='flex flex-col gap-4'>
+      <div className='flex max-h-72 flex-col gap-4 overflow-y-auto overscroll-contain pr-1'>
         {visibleModels.map((model) => {
           const share = total > 0 ? (model[metric] / total) * 100 : 0
-          const display =
-            metric === 'quota'
-              ? formatQuota(model[metric])
-              : formatCompactNumber(model[metric], locale)
+          const display = monetary
+            ? formatQuota(model[metric])
+            : formatCompactNumber(model[metric], locale)
           return (
             <div key={model.model} className='min-w-0'>
               <div className='mb-2 flex items-center justify-between gap-3'>
@@ -136,36 +174,43 @@ export function ModelCharts(props: ModelChartsProps) {
                 <span
                   className='shrink-0 text-right text-xs tabular-nums'
                   title={
-                    metric === 'quota'
+                    monetary
                       ? formatQuota(model[metric])
                       : formatNumber(model[metric], locale)
                   }
                 >
                   {display}
                   <span className='text-muted-foreground ml-2'>
-                    {formatPercent(share)}
+                    {formatPercent(share, locale)}
                   </span>
                 </span>
               </div>
               <Progress
                 value={Math.min(100, Math.max(0, share))}
                 aria-label={model.model || t('Unknown')}
-                className='gap-0'
+                className={cn(
+                  'gap-0',
+                  metric === 'walletQuota' &&
+                    '[&_[data-slot=progress-indicator]]:bg-success',
+                  metric === 'subscriptionQuota' &&
+                    '[&_[data-slot=progress-indicator]]:bg-info'
+                )}
               />
             </div>
           )
         })}
-        {models.length > 5 && (
-          <Button
-            variant='ghost'
-            size='sm'
-            onClick={() => setExpanded(!expanded)}
-            aria-expanded={expanded}
-          >
-            {expanded ? t('Show less') : t('View all models')}
-          </Button>
-        )}
       </div>
+      {models.length > 5 && (
+        <Button
+          variant='ghost'
+          size='sm'
+          className='mt-2 w-full'
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+        >
+          {expanded ? t('Show less') : t('View all models')}
+        </Button>
+      )}
     </PanelWrapper>
   )
 }

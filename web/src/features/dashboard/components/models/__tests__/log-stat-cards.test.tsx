@@ -139,7 +139,7 @@ describe('operations summary cards', () => {
     })
     expect(within(card).getByText('Wallet: $1')).toBeVisible()
     expect(within(card).getByText('Subscription: $2')).toBeVisible()
-    expect(within(card).getByText('Unknown: $0')).toBeVisible()
+    expect(within(card).queryByText(/Unknown/)).not.toBeInTheDocument()
   })
 
   test('omits growth when the previous period has no usage', () => {

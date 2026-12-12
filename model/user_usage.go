@@ -143,6 +143,7 @@ type UserUsageActivity struct {
 }
 
 type UserUsageRanking struct {
+	BillingSource  string                   `json:"billing_source,omitempty"`
 	Summary        UserUsageAggregate       `json:"summary"`
 	Activity       UserUsageActivity        `json:"activity"`
 	Items          []UserUsageRank          `json:"items"`
@@ -160,6 +161,7 @@ type UserUsageDailyActivity struct {
 }
 
 type UserUsageFilter struct {
+	BillingSource  string
 	UserID         int
 	Start          int64
 	End            int64
@@ -170,6 +172,7 @@ type UserUsageFilter struct {
 }
 
 type usageLogOther struct {
+	BillingSource string `json:"billing_source"`
 	UsageSemantic string `json:"usage_semantic"`
 	InputTokens   int64  `json:"input_tokens_total"`
 	CacheRead     int64  `json:"cache_tokens"`
@@ -179,6 +182,7 @@ type usageLogOther struct {
 }
 
 type usageMetrics struct {
+	BillingSource    string
 	RequestCount     int64
 	PromptTokens     int64
 	CompletionTokens int64
@@ -196,20 +200,18 @@ func usageLogMetrics(log *Log) usageMetrics {
 	if log == nil {
 		return usageMetrics{}
 	}
-	if log.Type == LogTypeRefund {
-		if log.Quota <= 0 {
-			return usageMetrics{}
-		}
-		return usageMetrics{RefundedQuota: int64(log.Quota)}
-	}
-	if log.Type != LogTypeConsume {
+	if log.Type != LogTypeConsume && log.Type != LogTypeRefund {
 		return usageMetrics{}
 	}
 	var other usageLogOther
 	if log.Other != "" {
 		if err := common.Unmarshal([]byte(log.Other), &other); err != nil {
+			other.BillingSource = ""
 			common.SysError("failed to parse usage log metadata: " + err.Error())
 		}
+	}
+	if log.Type == LogTypeRefund {
+		return usageMetrics{BillingSource: other.BillingSource, RefundedQuota: int64(max(0, log.Quota))}
 	}
 
 	promptTokens := int64(log.PromptTokens)
@@ -250,6 +252,7 @@ func usageLogMetrics(log *Log) usageMetrics {
 	}
 
 	metrics := usageMetrics{
+		BillingSource:    other.BillingSource,
 		PromptTokens:     promptTokens,
 		CompletionTokens: completionTokens,
 		InputTokens:      inputTokens,
@@ -571,17 +574,22 @@ func GetUserUsageRanking(filter UserUsageFilter, page, pageSize int, sortBy stri
 	usernames := make(map[int]string)
 	dailyUsers := make(map[string]map[int]struct{})
 	err := forEachUsageLog(filter, func(log Log) {
-		metrics := usageLogMetrics(&log)
-		addUsageMetrics(&totalMetrics, metrics)
-		if log.UserId <= 0 {
-			return
-		}
-		if log.Type == LogTypeConsume {
+		if log.UserId > 0 && log.Type == LogTypeConsume {
 			day := time.Unix(log.CreatedAt, 0).In(time.Local).Format("2006-01-02")
 			if dailyUsers[day] == nil {
 				dailyUsers[day] = make(map[int]struct{})
 			}
 			dailyUsers[day][log.UserId] = struct{}{}
+		}
+		metrics := usageLogMetrics(&log)
+		if filter.BillingSource != "" && metrics.BillingSource != filter.BillingSource {
+			return
+		}
+		if filter.BillingSource == "" {
+			addUsageMetrics(&totalMetrics, metrics)
+		}
+		if log.UserId <= 0 {
+			return
 		}
 		userMetrics := byUser[log.UserId]
 		addUsageMetrics(&userMetrics, metrics)
@@ -597,6 +605,12 @@ func GetUserUsageRanking(filter UserUsageFilter, page, pageSize int, sortBy stri
 	items := make([]UserUsageRank, 0, len(byUser))
 	for userID, metrics := range byUser {
 		aggregate := usageAggregateFromMetrics(metrics)
+		if filter.BillingSource != "" {
+			if aggregate.UserCost <= 0 {
+				continue
+			}
+			addUsageMetrics(&totalMetrics, metrics)
+		}
 		items = append(items, UserUsageRank{
 			UserID:           userID,
 			Username:         usernames[userID],
@@ -625,6 +639,9 @@ func GetUserUsageRanking(filter UserUsageFilter, page, pageSize int, sortBy stri
 			leftValue, rightValue = left.UserCost, right.UserCost
 		}
 		if leftValue == rightValue {
+			if left.Username == right.Username {
+				return left.UserID < right.UserID
+			}
 			return left.Username < right.Username
 		}
 		return leftValue > rightValue
@@ -648,6 +665,7 @@ func GetUserUsageRanking(filter UserUsageFilter, page, pageSize int, sortBy stri
 	}
 	sort.Slice(dailyActivity, func(i, j int) bool { return dailyActivity[i].Day < dailyActivity[j].Day })
 	return &UserUsageRanking{
+		BillingSource:  filter.BillingSource,
 		Summary:        usageAggregateFromMetrics(totalMetrics),
 		Activity:       activity,
 		Items:          items[start:end],

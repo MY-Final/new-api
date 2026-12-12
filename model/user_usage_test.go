@@ -9,6 +9,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUsageRankingSeparatesFundingBeforePagination(t *testing.T) {
+	truncateTables(t)
+	const wallet = `{"billing_source":"wallet"}`
+	const subscription = `{"billing_source":"subscription"}`
+	require.NoError(t, LOG_DB.Create(&[]Log{
+		{UserId: 1, CreatedAt: 1000, Type: LogTypeConsume, Quota: 100, Other: wallet},
+		{UserId: 1, CreatedAt: 1001, Type: LogTypeConsume, Quota: 500, Other: subscription},
+		{UserId: 1, CreatedAt: 1002, Type: LogTypeRefund, Quota: 40, Other: wallet},
+		{UserId: 2, CreatedAt: 1003, Type: LogTypeConsume, Quota: 80, Other: wallet},
+		{UserId: 3, CreatedAt: 1004, Type: LogTypeConsume, Quota: 900},
+		{UserId: 4, CreatedAt: 1005, Type: LogTypeConsume, Quota: 0, Other: subscription},
+	}).Error)
+	for _, test := range []struct {
+		source                           string
+		page, users, userID, cost, total int
+	}{
+		{"wallet", 1, 2, 2, 80, 140},
+		{"wallet", 2, 2, 1, 60, 140},
+		{"subscription", 1, 1, 1, 500, 500},
+		{"", 1, 4, 3, 900, 1540},
+	} {
+		result, err := GetUserUsageRanking(UserUsageFilter{Start: 1000, End: 1010, BillingSource: test.source}, test.page, 1, "user_cost")
+		require.NoError(t, err)
+		require.Len(t, result.Items, 1)
+		assert.EqualValues(t, test.users, result.Total)
+		assert.Equal(t, test.userID, result.Items[0].UserID)
+		assert.EqualValues(t, test.cost, result.Items[0].UserCost)
+		assert.EqualValues(t, test.total, result.Summary.UserCost)
+		require.Len(t, result.DailyActivity, 1)
+		assert.Equal(t, 4, result.DailyActivity[0].Users)
+	}
+}
+
 func TestGetUserUsageAggregatesTargetBillingLogs(t *testing.T) {
 	truncateTables(t)
 	user := User{
