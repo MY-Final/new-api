@@ -276,11 +276,13 @@ export type TopupStatus =
  * User billing history record. Direct top-ups and redeemed codes share this
  * response shape so the wallet can display one chronological history.
  */
-export type BillingRecordType = 'topup' | 'redemption'
+export type BillingRecordType = 'topup' | 'redemption' | 'manual_credit'
 
 export interface BillingRecord {
   id: number
   record_type: BillingRecordType
+  paid_quota?: number
+  bonus_quota?: number
   user_id: number
   amount: number
   money: number

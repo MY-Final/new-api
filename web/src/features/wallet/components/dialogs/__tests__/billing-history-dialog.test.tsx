@@ -49,8 +49,8 @@ describe('BillingHistoryDialog', () => {
           redeemed_time: 1,
         },
       ],
-      total: 1,
-      page: 1,
+      total: 11,
+      page: 2,
       pageSize: 10,
       keyword: '',
       loading: false,
@@ -69,9 +69,49 @@ describe('BillingHistoryDialog', () => {
       expect(screen.getByText('测试买五送一')).toBeInTheDocument()
     })
     expect(screen.getByText('Paid quota')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Billing History' })).toHaveClass(
+      'h-[min(54vh,520px)]',
+      'overflow-y-auto'
+    )
     expect(screen.getByText('Bonus quota')).toBeInTheDocument()
     expect(screen.getByText('🥚 5')).toBeInTheDocument()
     expect(screen.getByText('🥚 1')).toBeInTheDocument()
+  })
+
+  test('shows manual credits as paid and bonus quota without a payment amount', async () => {
+    useBillingHistory.mockReturnValue({
+      records: [
+        {
+          id: 9,
+          record_type: 'manual_credit',
+          trade_no: 'MC-9',
+          create_time: 1,
+          status: 'success',
+          credited_quota: 3000000,
+          paid_quota: 2500000,
+          bonus_quota: 500000,
+        },
+      ],
+      total: 1,
+      page: 1,
+      pageSize: 10,
+      keyword: '',
+      loading: false,
+      handlePageChange: vi.fn(),
+      handlePageSizeChange: vi.fn(),
+      handleSearch: vi.fn(),
+    })
+    render(
+      <I18nextProvider i18n={i18next}>
+        <BillingHistoryDialog open onOpenChange={vi.fn()} />
+      </I18nextProvider>
+    )
+    expect(await screen.findByText('Manual credit')).toBeVisible()
+    expect(screen.getByText('MC-9')).toBeVisible()
+    expect(screen.getByText('🥚 6')).toBeVisible()
+    expect(screen.getByText('🥚 5')).toBeVisible()
+    expect(screen.getByText('🥚 1')).toBeVisible()
+    expect(screen.queryByText('Payment Method')).not.toBeInTheDocument()
   })
 
   test('renders pending and failed top-up states honestly', async () => {

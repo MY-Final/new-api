@@ -35,7 +35,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrencyFromUSD } from '@/lib/currency'
-import { formatNumber, formatQuota } from '@/lib/format'
+import { formatNumber, formatQuota, formatQuotaPrecise } from '@/lib/format'
 
 import { useBillingHistory } from '../../hooks/use-billing-history'
 import {
@@ -120,7 +120,11 @@ export function BillingHistoryDialog({
         </div>
 
         {/* Records List */}
-        <div className='max-h-[min(54vh,520px)] overflow-y-auto pr-1'>
+        <div
+          role='region'
+          aria-label={t('Billing History')}
+          className='h-[min(54vh,520px)] [scrollbar-gutter:stable] overflow-y-auto pr-1'
+        >
           {loading && (
             <div className='space-y-3'>
               {billingSkeletonKeys.map((key) => (
@@ -157,6 +161,7 @@ export function BillingHistoryDialog({
             <div className='space-y-3'>
               {records.map((record) => {
                 const isRedemption = record.record_type === 'redemption'
+                const isManual = record.record_type === 'manual_credit'
                 const identifier = isRedemption
                   ? record.redemption_key || `#${record.redemption_id}`
                   : record.trade_no
@@ -212,35 +217,45 @@ export function BillingHistoryDialog({
                     </div>
 
                     {/* Details Grid */}
-                    {isRedemption ? (
+                    {isRedemption || isManual ? (
                       <div className='mt-3 grid grid-cols-2 gap-3 sm:mt-4 sm:grid-cols-3 sm:gap-4'>
-                        <div className='space-y-1'>
-                          <Label className='text-muted-foreground text-xs'>
-                            {t('Redemption Code')}
-                          </Label>
-                          <div className='truncate text-sm font-medium'>
-                            {record.redemption_name ||
-                              `#${record.redemption_id}`}
+                        {isManual ? (
+                          <div className='col-span-full text-sm font-medium'>
+                            {t('Manual credit')}
                           </div>
-                        </div>
-                        <div className='space-y-1'>
-                          <Label className='text-muted-foreground text-xs'>
-                            {t('Code type')}
-                          </Label>
-                          <div className='text-sm font-medium'>
-                            {t(
-                              record.redemption_type === 'paid'
-                                ? 'Paid code'
-                                : 'Reward code'
-                            )}
-                          </div>
-                        </div>
+                        ) : (
+                          <>
+                            <div className='space-y-1'>
+                              <Label className='text-muted-foreground text-xs'>
+                                {t('Redemption Code')}
+                              </Label>
+                              <div className='truncate text-sm font-medium'>
+                                {record.redemption_name ||
+                                  `#${record.redemption_id}`}
+                              </div>
+                            </div>
+                            <div className='space-y-1'>
+                              <Label className='text-muted-foreground text-xs'>
+                                {t('Code type')}
+                              </Label>
+                              <div className='text-sm font-medium'>
+                                {t(
+                                  record.redemption_type === 'paid'
+                                    ? 'Paid code'
+                                    : 'Reward code'
+                                )}
+                              </div>
+                            </div>
+                          </>
+                        )}
                         <div className='space-y-1'>
                           <Label className='text-muted-foreground text-xs'>
                             {t('Quota')}
                           </Label>
                           <div className='text-sm font-semibold'>
-                            {formatQuota(record.redemption_quota || 0)}
+                            {isManual
+                              ? formatQuotaPrecise(record.credited_quota ?? 0)
+                              : formatQuota(record.redemption_quota || 0)}
                           </div>
                         </div>
                         <div className='space-y-1'>
@@ -248,7 +263,9 @@ export function BillingHistoryDialog({
                             {t('Paid quota')}
                           </Label>
                           <div className='text-sm font-semibold'>
-                            {formatQuota(record.redemption_paid_quota || 0)}
+                            {isManual
+                              ? formatQuotaPrecise(record.paid_quota ?? 0)
+                              : formatQuota(record.redemption_paid_quota || 0)}
                           </div>
                         </div>
                         <div className='space-y-1'>
@@ -256,7 +273,9 @@ export function BillingHistoryDialog({
                             {t('Bonus quota')}
                           </Label>
                           <div className='text-sm font-semibold'>
-                            {formatQuota(record.redemption_bonus_quota || 0)}
+                            {isManual
+                              ? formatQuotaPrecise(record.bonus_quota ?? 0)
+                              : formatQuota(record.redemption_bonus_quota || 0)}
                           </div>
                         </div>
                       </div>
@@ -300,39 +319,40 @@ export function BillingHistoryDialog({
         </div>
 
         {/* Pagination */}
-        {!loading && records.length > 0 && (
-          <div className='flex flex-col items-center gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between'>
-            <div className='text-muted-foreground text-xs sm:text-sm'>
-              {t('Showing')} {(page - 1) * pageSize + 1}-
-              {Math.min(page * pageSize, total)} {t('of')} {total}
-            </div>
-            <div className='flex items-center gap-2'>
-              <Button
-                variant='outline'
-                size='sm'
-                onClick={() => handlePageChange(page - 1)}
-                disabled={page <= 1}
-                className='h-8 w-8 p-0'
-              >
-                <ChevronLeft className='h-4 w-4' />
-              </Button>
-              <div className='text-muted-foreground flex items-center gap-1 text-sm'>
-                <span className='font-medium'>{page}</span>
-                <span>/</span>
-                <span>{totalPages}</span>
-              </div>
-              <Button
-                variant='outline'
-                size='sm'
-                onClick={() => handlePageChange(page + 1)}
-                disabled={page >= totalPages}
-                className='h-8 w-8 p-0'
-              >
-                <ChevronRight className='h-4 w-4' />
-              </Button>
-            </div>
+        <div
+          className='flex flex-col items-center gap-3 border-t pt-4 aria-hidden:invisible sm:flex-row sm:items-center sm:justify-between'
+          aria-hidden={loading || !records.length}
+        >
+          <div className='text-muted-foreground text-xs sm:text-sm'>
+            {t('Showing')} {(page - 1) * pageSize + 1}-
+            {Math.min(page * pageSize, total)} {t('of')} {total}
           </div>
-        )}
+          <div className='flex items-center gap-2'>
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => handlePageChange(page - 1)}
+              disabled={page <= 1}
+              className='h-8 w-8 p-0'
+            >
+              <ChevronLeft className='h-4 w-4' />
+            </Button>
+            <div className='text-muted-foreground flex items-center gap-1 text-sm'>
+              <span className='font-medium'>{page}</span>
+              <span>/</span>
+              <span>{totalPages}</span>
+            </div>
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => handlePageChange(page + 1)}
+              disabled={page >= totalPages}
+              className='h-8 w-8 p-0'
+            >
+              <ChevronRight className='h-4 w-4' />
+            </Button>
+          </div>
+        </div>
       </div>
     </Dialog>
   )

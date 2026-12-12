@@ -3,6 +3,7 @@ package model
 import (
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 
@@ -14,7 +15,7 @@ const (
 	BillingRecordTypeRedemption = "redemption"
 )
 
-// BillingRecord is the user-visible union of direct top-ups and redeemed codes.
+// BillingRecord is the user-visible union of top-ups, manual credits and redeemed codes.
 // The source-specific fields are populated according to RecordType.
 type BillingRecord struct {
 	Id              int     `json:"id"`
@@ -30,6 +31,8 @@ type BillingRecord struct {
 	Status          string  `json:"status"`
 	Source          string  `json:"source"`
 	CreditedQuota   int     `json:"credited_quota"`
+	PaidQuota       int     `json:"paid_quota,omitempty"`
+	BonusQuota      int     `json:"bonus_quota,omitempty"`
 	RefundedAt      int64   `json:"refunded_at"`
 	RefundReason    string  `json:"refund_reason"`
 
@@ -67,14 +70,16 @@ func listBillingRecords[T any](query *gorm.DB, pageInfo *common.PageInfo) ([]T, 
 	return records, total, nil
 }
 
-// GetUserBillingHistory combines direct top-ups and redeemed codes into one
-// time-ordered page. The existing 30-day history window applies to both types.
+// GetUserBillingHistory merges the user's funding records within the 30-day window.
 func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo) ([]*BillingRecord, int64, error) {
 	if userId <= 0 {
 		return []*BillingRecord{}, 0, nil
 	}
 
 	cutoff := topUpQueryCutoff()
+	manualQuery := DB.Model(&FinancialOperation{}).
+		Where("target_user_id = ? AND operation_type = ? AND created_at >= ?", userId, FinancialOperationManualCredit, cutoff).
+		Order("created_at desc, id desc")
 	topUpQuery := DB.Model(&TopUp{}).
 		Where("user_id = ? AND create_time >= ?", userId, cutoff).
 		Order("create_time desc, id desc")
@@ -91,6 +96,11 @@ func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo
 			return nil, 0, err
 		}
 		topUpQuery = topUpQuery.Where("trade_no LIKE ? ESCAPE '!'", pattern)
+		manualID, parseErr := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(keyword), "MC-"))
+		if parseErr != nil || manualID <= 0 {
+			manualID = -1
+		}
+		manualQuery = manualQuery.Where("id = ?", manualID)
 
 		redemptionId, idErr := strconv.Atoi(keyword)
 		redemptionQuery = redemptionQuery.Where(
@@ -115,7 +125,20 @@ func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo
 		return nil, 0, err
 	}
 
-	records := make([]*BillingRecord, 0, len(topUps)+len(redemptions))
+	credits, creditTotal, err := listBillingRecords[FinancialOperation](manualQuery, pageInfo)
+	if err != nil {
+		return nil, 0, err
+	}
+	total := topUpTotal + redemptionTotal + creditTotal
+	records := make([]*BillingRecord, 0, len(topUps)+len(redemptions)+len(credits))
+	for _, credit := range credits {
+		records = append(records, &BillingRecord{
+			Id: credit.Id, RecordType: FinancialOperationManualCredit, UserId: userId,
+			TradeNo: "MC-" + strconv.Itoa(credit.Id), Status: common.TopUpStatusSuccess,
+			CreateTime: credit.CreatedAt, CompleteTime: credit.CreatedAt,
+			CreditedQuota: credit.TargetMainDelta, PaidQuota: credit.TargetPaidDelta, BonusQuota: credit.TargetBonusDelta,
+		})
+	}
 	for _, topUp := range topUps {
 		records = append(records, &BillingRecord{
 			Id:              topUp.Id,
@@ -171,13 +194,13 @@ func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo
 
 	start := pageInfo.GetStartIdx()
 	if start >= len(records) {
-		return []*BillingRecord{}, topUpTotal + redemptionTotal, nil
+		return []*BillingRecord{}, total, nil
 	}
 	end := start + pageInfo.GetPageSize()
 	if end > len(records) {
 		end = len(records)
 	}
-	return records[start:end], topUpTotal + redemptionTotal, nil
+	return records[start:end], total, nil
 }
 
 func redemptionStatus(status int) string {

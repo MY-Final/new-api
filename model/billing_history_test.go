@@ -48,6 +48,29 @@ func TestGetUserBillingHistoryMergesTopupsAndRedemptions(t *testing.T) {
 	assert.Equal(t, BillingRecordTypeTopup, records[1].RecordType)
 }
 
+func TestGetUserBillingHistoryManualCredit(t *testing.T) {
+	truncateTables(t)
+	now := common.GetTimestamp()
+	credit := FinancialOperation{OperationKey: "history-credit", OperationType: FinancialOperationManualCredit, TargetUserId: 42, TargetMainDelta: 600, TargetPaidDelta: 500, TargetBonusDelta: 100, CreatedAt: now - 5, Reason: "internal note"}
+	require.NoError(t, DB.Create(&credit).Error)
+	require.NoError(t, DB.Create(&FinancialOperation{OperationKey: "other-credit", OperationType: FinancialOperationManualCredit, TargetUserId: 43, CreatedAt: now}).Error)
+	require.NoError(t, DB.Create(&FinancialOperation{OperationKey: "old-credit", OperationType: FinancialOperationManualCredit, TargetUserId: 42, CreatedAt: 1}).Error)
+	require.NoError(t, DB.Create(&TopUp{UserId: 42, TradeNo: "history-online", CreateTime: now}).Error)
+	records, total, err := GetUserBillingHistory(42, "", &common.PageInfo{Page: 2, PageSize: 1})
+	require.NoError(t, err)
+	require.Len(t, records, 1)
+	assert.EqualValues(t, 2, total)
+	assert.Equal(t, "manual_credit", records[0].RecordType)
+	assert.Equal(t, 600, records[0].CreditedQuota)
+	assert.Equal(t, 500, records[0].PaidQuota)
+	assert.Equal(t, 100, records[0].BonusQuota)
+	assert.Contains(t, records[0].TradeNo, "MC-")
+	found, count, err := GetUserBillingHistory(42, records[0].TradeNo, &common.PageInfo{Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count)
+	assert.Equal(t, records, found)
+}
+
 func TestGetUserBillingHistorySearchesRedemptionCode(t *testing.T) {
 	truncateTables(t)
 	user := &User{Username: "billing-search-user", Status: common.UserStatusEnabled}
