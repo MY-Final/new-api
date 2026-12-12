@@ -61,6 +61,7 @@ func TestSubscriptionCycleTokenUsageDatabases(t *testing.T) {
 				{Id: 503, UserId: 1, PlanId: 8, StartTime: 1200, EndTime: 3500, Source: "admin"},
 				{Id: 504, UserId: 2, PlanId: 7, StartTime: 1000, EndTime: 3000, Source: "order"},
 				{Id: 505, UserId: 1, PlanId: 9, StartTime: 4000, EndTime: 5000, Source: "order"},
+				{Id: 506, UserId: 1, PlanId: 7, StartTime: 3000, EndTime: 4000, Source: "order", Status: SubscriptionStatusQueued},
 			}).Error)
 			require.NoError(t, db.Create(&[]SubscriptionOrder{
 				{Id: 1, UserId: 1, PlanId: 7, CompleteTime: 100, Status: "success", TradeNo: "old"},
@@ -70,6 +71,8 @@ func TestSubscriptionCycleTokenUsageDatabases(t *testing.T) {
 				{Id: 5, UserId: 1, PlanId: 7, CompleteTime: 1700, Status: "expired", TradeNo: "failed"},
 				{Id: 6, UserId: 2, PlanId: 7, CompleteTime: 1600, Status: "success", TradeNo: "other-user"},
 				{Id: 7, UserId: 1, PlanId: 8, CompleteTime: 2500, Status: "success", TradeNo: "grant-renewal"},
+				{Id: 8, UserId: 1, PlanId: 7, UserSubscriptionId: 506, CompleteTime: 2200, Status: "success", TradeNo: "queued"},
+				{Id: 9, UserId: 1, PlanId: 9, UserSubscriptionId: 505, CompleteTime: 2200, Status: "success", TradeNo: "activated"},
 			}).Error)
 			logs := []Log{
 				{UserId: 1, Type: LogTypeConsume, CreatedAt: 500, PromptTokens: 40, CompletionTokens: 10, Other: `{"billing_source":"subscription","subscription_id":502}`},
@@ -97,6 +100,7 @@ func TestSubscriptionCycleTokenUsageDatabases(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, periods, 6)
 			assert.Equal(t, 505, periods[0].SubscriptionId)
+			assert.Equal(t, 9, periods[0].OrderId)
 			assert.Zero(t, periods[0].TotalTokens)
 			assert.Equal(t, 503, periods[1].SubscriptionId)
 			assert.Equal(t, 7, periods[1].OrderId)

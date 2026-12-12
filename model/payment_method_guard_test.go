@@ -34,6 +34,7 @@ func insertSubscriptionPlanForPaymentGuardTest(t *testing.T, id int) *Subscripti
 		TotalAmount:   1000,
 	}
 	require.NoError(t, DB.Create(plan).Error)
+	require.NoError(t, ReplaceSubscriptionPlanRouteGroupsTx(DB, plan.Id, []string{"default"}))
 	return plan
 }
 

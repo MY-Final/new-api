@@ -566,6 +566,8 @@ func GetSubscriptionPlanSubscribers(planId int, page int, pageSize int, statusFi
 	switch strings.TrimSpace(statusFilter) {
 	case "active":
 		query = query.Where("user_subscriptions.status = ? AND user_subscriptions.end_time > ?", "active", now)
+	case SubscriptionStatusQueued:
+		query = query.Where("user_subscriptions.status = ?", SubscriptionStatusQueued)
 	case "expired":
 		query = query.Where("(user_subscriptions.status = ? OR (user_subscriptions.status = ? AND user_subscriptions.end_time <= ?))", "expired", "active", now)
 	case "cancelled":

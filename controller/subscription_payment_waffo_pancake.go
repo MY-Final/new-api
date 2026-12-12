@@ -3,6 +3,7 @@ package controller
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +18,22 @@ import (
 )
 
 type SubscriptionWaffoPancakePayRequest struct {
-	PlanId int `json:"plan_id"`
+	PlanId          int `json:"plan_id"`
+	RenewalTargetId int `json:"renewal_target_id" binding:"gte=0"`
+}
+
+func isOneTimePancakeProduct(catalog *service.WaffoPancakeCatalog, productID string) bool {
+	if catalog == nil || productID == "" {
+		return false
+	}
+	for _, store := range catalog.Stores {
+		if slices.ContainsFunc(store.OnetimeProducts, func(product service.WaffoPancakeCatalogProduct) bool {
+			return product.ID == productID
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
@@ -63,16 +79,10 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 		return
 	}
 
-	if plan.MaxPurchasePerUser > 0 {
-		count, err := model.CountUserSubscriptionsByPlan(userId, plan.Id)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		if count >= int64(plan.MaxPurchasePerUser) {
-			common.ApiErrorT(c, "Purchase limit for this plan has been reached")
-			return
-		}
+	catalog, err := service.ListWaffoPancakeCatalog(c.Request.Context(), setting.WaffoPancakeMerchantID, setting.WaffoPancakePrivateKey)
+	if err != nil || !isOneTimePancakeProduct(catalog, plan.WaffoPancakeProductId) {
+		paymentError(c, common.NewMessage("Product configuration error"))
+		return
 	}
 
 	// WAFFO_PANCAKE_SUB- prefix (vs. wallet's WAFFO_PANCAKE-) drives webhook
@@ -82,6 +92,7 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 	order := &model.SubscriptionOrder{
 		UserId:          userId,
 		PlanId:          plan.Id,
+		RenewalTargetId: req.RenewalTargetId,
 		Money:           plan.PriceAmount,
 		TradeNo:         tradeNo,
 		PaymentMethod:   model.PaymentMethodWaffoPancake,
@@ -89,9 +100,9 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	if err := order.Insert(); err != nil {
+	if err := order.InsertForPlan(plan); err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Waffo Pancake failed to create subscription order user_id=%d plan_id=%d trade_no=%s error=%q", userId, plan.Id, tradeNo, err.Error()))
-		paymentError(c, common.NewMessage("Failed to create order"))
+		paymentError(c, subscriptionOrderError(err))
 		return
 	}
 
@@ -109,8 +120,7 @@ func SubscriptionRequestWaffoPancakePay(c *gin.Context) {
 	})
 	if err != nil {
 		logger.LogError(c.Request.Context(), common.LogText("Waffo Pancake failed to create subscription checkout session user_id=%d plan_id=%d trade_no=%s error=%q", userId, plan.Id, tradeNo, err.Error()))
-		order.Status = common.TopUpStatusFailed
-		_ = order.Update()
+		_ = model.ExpireSubscriptionOrder(tradeNo, model.PaymentProviderWaffoPancake)
 		paymentError(c, common.NewMessage("Failed to start payment"))
 		return
 	}

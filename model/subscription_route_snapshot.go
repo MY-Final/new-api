@@ -19,55 +19,21 @@ const userSubscriptionRouteSnapshotKey = "user_subscription_route_snapshot"
 // ActiveSubscriptionRoute is the subset of an active subscription that decides
 // whether a route group is covered and what budget applies to one request.
 type ActiveSubscriptionRoute struct {
-	SubscriptionId      int
-	MaxOutputTokens     int
 	AllowWalletOverflow bool
-	Ratio               float64
-	CostRatio           float64
-}
-
-type subscriptionRouteSnapshotEntry struct {
 	SubscriptionId      int
 	MaxOutputTokens     int
 	MaxConcurrency      int
-	AllowWalletOverflow bool
 	Ratio               float64
 	CostRatio           float64
 }
 
 type userSubscriptionRouteSnapshot struct {
-	UserId      int
-	NextExpiry  int64
-	RouteGroups []string
-	Groups      map[string][]subscriptionRouteSnapshotEntry
-}
-
-func (s *userSubscriptionRouteSnapshot) activeSubscriptionRoute(group string) *ActiveSubscriptionRoute {
-	entries := s.Groups[group]
-	if len(entries) == 0 {
-		return nil
-	}
-	entry := entries[0]
-	return &ActiveSubscriptionRoute{
-		SubscriptionId:      entry.SubscriptionId,
-		MaxOutputTokens:     entry.MaxOutputTokens,
-		AllowWalletOverflow: entry.AllowWalletOverflow,
-		Ratio:               entry.Ratio,
-		CostRatio:           entry.CostRatio,
-	}
-}
-
-func (s *userSubscriptionRouteSnapshot) concurrencyForGroup(group string) (int, int) {
-	entries := s.Groups[group]
-	for _, entry := range entries {
-		if entry.MaxConcurrency > 0 {
-			return entry.SubscriptionId, entry.MaxConcurrency
-		}
-	}
-	if len(entries) > 0 {
-		return entries[0].SubscriptionId, 0
-	}
-	return 0, 0
+	UserId       int
+	NextExpiry   int64
+	HasExhausted bool
+	HasHistory   bool
+	RouteGroups  []string
+	Groups       map[string][]ActiveSubscriptionRoute
 }
 
 // getUserSubscriptionRouteSnapshot returns the request-scoped subscription
@@ -103,31 +69,42 @@ func invalidateUserSubscriptionRouteSnapshot(c *gin.Context) {
 }
 
 func loadUserSubscriptionRouteSnapshot(userId int) (*userSubscriptionRouteSnapshot, error) {
+	if DB == nil {
+		return nil, errors.New("subscription database is unavailable")
+	}
 	snapshot := &userSubscriptionRouteSnapshot{
 		UserId:      userId,
 		RouteGroups: make([]string, 0),
-		Groups:      make(map[string][]subscriptionRouteSnapshotEntry),
+		Groups:      make(map[string][]ActiveSubscriptionRoute),
 	}
 	var subscriptions []UserSubscription
-	if err := DB.Select("id", "end_time", "max_output_tokens", "max_concurrency", "allow_wallet_overflow").
-		Where("user_id = ? AND status = ?", userId, "active").
-		Order("end_time desc, id desc").
+	latest := DB.Model(&UserSubscription{}).Select("MAX(id)").Where("user_id = ?", userId)
+	if err := DB.Select("id", "status", "end_time", "max_output_tokens", "max_concurrency", "amount_total", "amount_used", "next_reset_time").
+		Where("user_id = ? AND (status = ? OR id = (?))", userId, "active", latest).
+		Order("end_time asc, id asc").
 		Find(&subscriptions).Error; err != nil {
 		return nil, err
 	}
 	if len(subscriptions) == 0 {
 		return snapshot, nil
 	}
+	snapshot.HasHistory = true
 
 	now := common.GetTimestamp()
 	active := make([]UserSubscription, 0, len(subscriptions))
 	for _, subscription := range subscriptions {
+		if subscription.Status != "active" {
+			continue
+		}
 		// Active rows that already passed their end time still need the expiry
 		// check, so they contribute NextExpiry but no route coverage.
 		if subscription.EndTime > 0 && (snapshot.NextExpiry == 0 || subscription.EndTime < snapshot.NextExpiry) {
 			snapshot.NextExpiry = subscription.EndTime
 		}
 		if subscription.EndTime > now {
+			if subscription.AmountTotal > 0 && subscription.AmountUsed >= subscription.AmountTotal && subscription.NextResetTime == 0 {
+				snapshot.HasExhausted = true
+			}
 			active = append(active, subscription)
 		}
 	}
@@ -157,21 +134,18 @@ func loadUserSubscriptionRouteSnapshot(userId int) (*userSubscriptionRouteSnapsh
 			snapshot.RouteGroups = append(snapshot.RouteGroups, row.GroupName)
 		}
 
-		// Subscriptions are ordered by end_time desc, id desc, so appending in
-		// this order keeps the newest subscription first for each group.
 		for _, subscription := range active {
 			outputLimit := subscription.MaxOutputTokens
 			if outputLimit <= 0 {
 				outputLimit = DefaultSubscriptionMaxOutputTokens
 			}
 			for groupName, row := range rowsBySubscription[subscription.Id] {
-				snapshot.Groups[groupName] = append(snapshot.Groups[groupName], subscriptionRouteSnapshotEntry{
-					SubscriptionId:      subscription.Id,
-					MaxOutputTokens:     outputLimit,
-					MaxConcurrency:      subscription.MaxConcurrency,
-					AllowWalletOverflow: subscription.AllowWalletOverflow,
-					Ratio:               row.Ratio,
-					CostRatio:           row.CostRatio,
+				snapshot.Groups[groupName] = append(snapshot.Groups[groupName], ActiveSubscriptionRoute{
+					SubscriptionId:  subscription.Id,
+					MaxOutputTokens: outputLimit,
+					MaxConcurrency:  subscription.MaxConcurrency,
+					Ratio:           row.Ratio,
+					CostRatio:       row.CostRatio,
 				})
 			}
 		}
@@ -192,35 +166,32 @@ func GetActiveSubscriptionRouteGroupsWithContext(c *gin.Context, userId int) ([]
 	return slices.Clone(snapshot.RouteGroups), nil
 }
 
-// GetActiveSubscriptionRouteWithContext returns the newest active subscription
-// covering the group together with its request budget snapshot.
-func GetActiveSubscriptionRouteWithContext(c *gin.Context, userId int, groupName string) (*ActiveSubscriptionRoute, error) {
+func HasSubscriptionHistoryWithContext(c *gin.Context, userId int) (bool, error) {
+	snapshot, err := getUserSubscriptionRouteSnapshot(c, userId)
+	if err != nil {
+		return false, err
+	}
+	return snapshot.HasHistory, nil
+}
+
+func GetActiveSubscriptionRoutesWithContext(c *gin.Context, userId int, groupName string) ([]ActiveSubscriptionRoute, error) {
 	groupName = strings.TrimSpace(groupName)
 	if userId <= 0 || groupName == "" {
 		return nil, nil
-	}
-	if c == nil {
-		subscription, err := GetActiveSubscriptionForRoute(userId, groupName)
-		if err != nil || subscription == nil {
-			return nil, err
-		}
-		outputLimit := subscription.MaxOutputTokens
-		if outputLimit <= 0 {
-			outputLimit = DefaultSubscriptionMaxOutputTokens
-		}
-		return &ActiveSubscriptionRoute{
-			SubscriptionId:      subscription.Id,
-			MaxOutputTokens:     outputLimit,
-			AllowWalletOverflow: subscription.AllowWalletOverflow,
-			Ratio:               subscription.RouteGroupRatios[groupName],
-			CostRatio:           subscription.RouteGroupCostRatios[groupName],
-		}, nil
 	}
 	snapshot, err := getUserSubscriptionRouteSnapshot(c, userId)
 	if err != nil {
 		return nil, err
 	}
-	return snapshot.activeSubscriptionRoute(groupName), nil
+	return slices.Clone(snapshot.Groups[groupName]), nil
+}
+
+func GetActiveSubscriptionRouteWithContext(c *gin.Context, userId int, groupName string) (*ActiveSubscriptionRoute, error) {
+	routes, err := GetActiveSubscriptionRoutesWithContext(c, userId, groupName)
+	if err != nil || len(routes) == 0 {
+		return nil, err
+	}
+	return &routes[0], nil
 }
 
 // HasActiveSubscriptionForGroupWithContext reports whether an active
@@ -243,19 +214,11 @@ func HasActiveSubscriptionForGroupWithContext(c *gin.Context, userId int, groupN
 // GetActiveSubscriptionConcurrencyWithContext returns the subscription
 // concurrency limit that applies to the group, reusing the request snapshot.
 func GetActiveSubscriptionConcurrencyWithContext(c *gin.Context, userId int, groupName string) (int, int, error) {
-	groupName = strings.TrimSpace(groupName)
-	if userId <= 0 || groupName == "" {
-		return 0, 0, nil
-	}
-	if c == nil {
-		return GetActiveSubscriptionConcurrency(userId, groupName)
-	}
-	snapshot, err := getUserSubscriptionRouteSnapshot(c, userId)
-	if err != nil {
+	route, err := GetActiveSubscriptionRouteWithContext(c, userId, groupName)
+	if err != nil || route == nil {
 		return 0, 0, err
 	}
-	subscriptionId, limit := snapshot.concurrencyForGroup(groupName)
-	return subscriptionId, limit, nil
+	return route.SubscriptionId, route.MaxConcurrency, nil
 }
 
 // subscriptionExpiryClockMarginSeconds absorbs small clock differences between
@@ -269,7 +232,7 @@ const subscriptionExpiryClockMarginSeconds = 5
 func ExpireDueSubscriptionsForUserWithContext(c *gin.Context, userId int) (int, error) {
 	if c != nil {
 		if snapshot, err := getUserSubscriptionRouteSnapshot(c, userId); err == nil && snapshot != nil {
-			if snapshot.NextExpiry == 0 || snapshot.NextExpiry > common.GetTimestamp()+subscriptionExpiryClockMarginSeconds {
+			if !snapshot.HasExhausted && (snapshot.NextExpiry == 0 || snapshot.NextExpiry > common.GetTimestamp()+subscriptionExpiryClockMarginSeconds) {
 				return 0, nil
 			}
 		}

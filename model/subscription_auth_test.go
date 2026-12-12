@@ -184,7 +184,7 @@ func TestExpiredSubscriptionRepurchasePreservesOriginalGroup(t *testing.T) {
 			case "admin":
 				_, err = AdminBindSubscription(user.Id, plan.Id, "test")
 			case "balance":
-				_, err = PurchaseSubscriptionWithBalance(user.Id, plan.Id, false)
+				_, err = PurchaseSubscriptionWithBalance(user.Id, plan.Id, 0)
 			case "order":
 				order := SubscriptionOrder{UserId: user.Id, PlanId: plan.Id, TradeNo: "expired-repurchase-order", PaymentProvider: "test", PaymentMethod: "test", Status: common.TopUpStatusPending}
 				require.NoError(t, DB.Create(&order).Error)

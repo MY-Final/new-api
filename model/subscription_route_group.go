@@ -313,7 +313,7 @@ func SyncPlanRouteGroupRatiosTx(tx *gorm.DB, planId int, ratios map[string]float
 	}
 	subscriptionIds := tx.Model(&UserSubscription{}).
 		Select("id").
-		Where("plan_id = ?", planId)
+		Where("plan_id = ? AND (status IS NULL OR status <> ?)", planId, SubscriptionStatusQueued)
 	for group, ratio := range normalizedRatios {
 		if err := tx.Model(&UserSubscriptionRouteGroup{}).
 			Where("user_subscription_id IN (?) AND group_name = ?", subscriptionIds, group).
@@ -341,7 +341,7 @@ func SyncPlanRouteGroupCostRatiosTx(tx *gorm.DB, planId int, costRatios map[stri
 	}
 	subscriptionIds := tx.Model(&UserSubscription{}).
 		Select("id").
-		Where("plan_id = ?", planId)
+		Where("plan_id = ? AND (status IS NULL OR status <> ?)", planId, SubscriptionStatusQueued)
 	for group, ratio := range normalizedCostRatios {
 		if err := tx.Model(&UserSubscriptionRouteGroup{}).
 			Where("user_subscription_id IN (?) AND group_name = ?", subscriptionIds, group).
@@ -506,7 +506,7 @@ func GetActiveSubscriptionForRoute(userId int, groupName string) (*UserSubscript
 	var subscription UserSubscription
 	result := DB.Where("user_id = ? AND status = ? AND end_time > ? AND id IN (?)",
 		userId, "active", common.GetTimestamp(), ids).
-		Order("end_time desc, id desc").Limit(1).Find(&subscription)
+		Order("end_time asc, id asc").Limit(1).Find(&subscription)
 	if result.Error != nil {
 		return nil, result.Error
 	}

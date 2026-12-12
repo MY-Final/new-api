@@ -26,8 +26,16 @@ type BillingPreferenceRequest struct {
 }
 
 type SubscriptionBalancePayRequest struct {
-	PlanId          int  `json:"plan_id"`
-	ReplaceExisting bool `json:"replace_existing"`
+	PlanId          int `json:"plan_id"`
+	RenewalTargetId int `json:"renewal_target_id" binding:"gte=0"`
+}
+
+func subscriptionOrderError(err error) *common.Message {
+	var message *common.Message
+	if errors.As(err, &message) {
+		return message
+	}
+	return common.NewMessage("Failed to create order")
 }
 
 // ---- User APIs ----
@@ -53,9 +61,12 @@ func GetSubscriptionPlans(c *gin.Context) {
 	}
 	result := make([]SubscriptionPlanDTO, 0, len(plans))
 	for _, p := range plans {
-		p.NormalizeDefaults()
 		if len(p.RouteGroups) == 0 {
 			continue
+		}
+		if err := p.ResolveFundingTerms(); err != nil {
+			common.ApiError(c, err)
+			return
 		}
 		// Route-group cost multipliers are internal pricing data and must not
 		// reach regular subscription clients.
@@ -69,25 +80,35 @@ func GetSubscriptionPlans(c *gin.Context) {
 
 func GetSubscriptionSelf(c *gin.Context) {
 	userId := c.GetInt("id")
-	settingMap, _ := model.GetUserSetting(userId, false)
+	settingMap, err := model.GetUserSetting(userId, false)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	pref := common.NormalizeBillingPreference(settingMap.BillingPreference)
-
-	// Get all subscriptions (including expired)
 	allSubscriptions, err := model.GetAllUserSubscriptions(userId)
 	if err != nil {
-		allSubscriptions = []model.SubscriptionSummary{}
+		common.ApiError(c, err)
+		return
 	}
-
-	// Get active subscriptions for backward compatibility
-	activeSubscriptions, err := model.GetAllActiveUserSubscriptions(userId)
+	counts, err := model.SubscriptionPurchaseCounts(userId)
 	if err != nil {
-		activeSubscriptions = []model.SubscriptionSummary{}
+		common.ApiError(c, err)
+		return
+	}
+	now := common.GetTimestamp()
+	activeSubscriptions := make([]model.SubscriptionSummary, 0, len(allSubscriptions))
+	for _, summary := range allSubscriptions {
+		if summary.Subscription.Status == "active" && summary.Subscription.EndTime > now {
+			activeSubscriptions = append(activeSubscriptions, summary)
+		}
 	}
 
 	common.ApiSuccess(c, gin.H{
 		"billing_preference": pref,
-		"subscriptions":      activeSubscriptions, // all active subscriptions
-		"all_subscriptions":  allSubscriptions,    // all subscriptions including expired
+		"subscriptions":      activeSubscriptions,
+		"all_subscriptions":  allSubscriptions,
+		"purchase_counts":    counts,
 	})
 }
 
@@ -160,9 +181,9 @@ func SubscriptionRequestBalancePay(c *gin.Context) {
 		return
 	}
 
-	mutation, err := model.PurchaseSubscriptionWithBalance(userId, req.PlanId, req.ReplaceExisting)
+	mutation, err := model.PurchaseSubscriptionWithBalance(userId, req.PlanId, req.RenewalTargetId)
 	if err != nil {
-		if errors.Is(err, model.ErrActiveSubscriptionConflict) {
+		if errors.Is(err, model.ErrSubscriptionChanged) {
 			common.ApiErrorStatus(c, http.StatusConflict, err)
 			return
 		}
@@ -176,6 +197,7 @@ func SubscriptionRequestBalancePay(c *gin.Context) {
 	subscription := mutation.Subscription
 	common.ApiSuccess(c, gin.H{
 		"renewed":            mutation.Renewed,
+		"queued":             mutation.Queued,
 		"end_time":           subscription.EndTime,
 		"upgrade_group":      subscription.UpgradeGroup,
 		"route_groups":       subscription.RouteGroups,
@@ -205,7 +227,10 @@ func AdminListSubscriptionPlans(c *gin.Context) {
 	}
 	result := make([]SubscriptionPlanDTO, 0, len(plans))
 	for _, p := range plans {
-		p.NormalizeDefaults()
+		if err := p.ResolveFundingTerms(); err != nil {
+			common.ApiError(c, err)
+			return
+		}
 		result = append(result, SubscriptionPlanDTO{
 			Plan: p,
 		})
@@ -261,9 +286,6 @@ func normalizeSubscriptionPlanInput(c *gin.Context, plan *model.SubscriptionPlan
 	}
 	if plan.AllowBalancePay == nil {
 		plan.AllowBalancePay = common.GetPointer(true)
-	}
-	if plan.AllowWalletOverflow == nil {
-		plan.AllowWalletOverflow = common.GetPointer(true)
 	}
 	if plan.DurationUnit == "" {
 		plan.DurationUnit = model.SubscriptionDurationMonth
@@ -332,6 +354,10 @@ func normalizeSubscriptionPlanInput(c *gin.Context, plan *model.SubscriptionPlan
 		return false
 	}
 	plan.QuotaWindows = windows
+	if err := plan.ResolveFundingTerms(); err != nil {
+		common.ApiError(c, err)
+		return false
+	}
 	if len(windows) > 0 {
 		plan.TotalAmount = 0
 		plan.QuotaResetPeriod = model.SubscriptionResetNever
@@ -357,6 +383,12 @@ func AdminCreateSubscriptionPlan(c *gin.Context) {
 		return
 	}
 	req.Plan.Id = 0
+	if req.Plan.RenewalPolicy == "" {
+		req.Plan.RenewalPolicy = model.SubscriptionRenewalQueue
+		if req.Plan.MatchBalanceQuota {
+			req.Plan.RenewalPolicy = model.SubscriptionRenewalImmediate
+		}
+	}
 	if !normalizeSubscriptionPlanInput(c, &req.Plan) {
 		return
 	}
@@ -393,6 +425,15 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		return
 	}
 	req.Plan.Id = id
+	if req.Plan.RenewalPolicy == "" {
+		var existing model.SubscriptionPlan
+		if err := model.DB.Select("renewal_policy", "match_balance_quota").First(&existing, id).Error; err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		req.Plan.RenewalPolicy = existing.RenewalPolicy
+		req.Plan.MatchBalanceQuota = existing.MatchBalanceQuota || req.Plan.MatchBalanceQuota
+	}
 	if !normalizeSubscriptionPlanInput(c, &req.Plan) {
 		return
 	}
@@ -413,6 +454,8 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 			"creem_product_id":           req.Plan.CreemProductId,
 			"waffo_pancake_product_id":   req.Plan.WaffoPancakeProductId,
 			"max_purchase_per_user":      req.Plan.MaxPurchasePerUser,
+			"renewal_policy":             req.Plan.RenewalPolicy,
+			"match_balance_quota":        req.Plan.MatchBalanceQuota,
 			"max_concurrency":            req.Plan.MaxConcurrency,
 			"max_output_tokens":          req.Plan.MaxOutputTokens,
 			"total_amount":               req.Plan.TotalAmount,
@@ -425,9 +468,7 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		if req.Plan.AllowBalancePay != nil {
 			updateMap["allow_balance_pay"] = *req.Plan.AllowBalancePay
 		}
-		if req.Plan.AllowWalletOverflow != nil {
-			updateMap["allow_wallet_overflow"] = *req.Plan.AllowWalletOverflow
-		}
+		updateMap["allow_wallet_overflow"] = false
 		if err := tx.Model(&model.SubscriptionPlan{}).Where("id = ?", id).Updates(updateMap).Error; err != nil {
 			return err
 		}
@@ -520,10 +561,6 @@ func AdminBindSubscription(c *gin.Context) {
 	}
 	msg, err := model.AdminBindSubscription(req.UserId, req.PlanId, "")
 	if err != nil {
-		if errors.Is(err, model.ErrActiveSubscriptionConflict) {
-			common.ApiErrorStatus(c, http.StatusConflict, err)
-			return
-		}
 		common.ApiError(c, err)
 		return
 	}
@@ -628,10 +665,6 @@ func AdminCreateUserSubscription(c *gin.Context) {
 	}
 	msg, err := model.AdminBindSubscription(userId, req.PlanId, "")
 	if err != nil {
-		if errors.Is(err, model.ErrActiveSubscriptionConflict) {
-			common.ApiErrorStatus(c, http.StatusConflict, err)
-			return
-		}
 		common.ApiError(c, err)
 		return
 	}

@@ -2,8 +2,10 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -16,7 +18,36 @@ import (
 )
 
 type SubscriptionCreemPayRequest struct {
-	PlanId int `json:"plan_id"`
+	PlanId          int `json:"plan_id"`
+	RenewalTargetId int `json:"renewal_target_id" binding:"gte=0"`
+}
+
+func isOneTimeCreemProduct(ctx context.Context, productID string, client *http.Client) bool {
+	if productID == "" || setting.CreemApiKey == "" {
+		return false
+	}
+	base := "https://api.creem.io/v1/products/"
+	if setting.CreemTestMode {
+		base = "https://test-api.creem.io/v1/products/"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+url.PathEscape(productID), nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("x-api-key", setting.CreemApiKey)
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var product struct {
+		ID          string `json:"id"`
+		BillingType string `json:"billing_type"`
+	}
+	return common.DecodeJson(io.LimitReader(resp.Body, 1<<20), &product) == nil && product.ID == productID && product.BillingType == "onetime"
 }
 
 func SubscriptionRequestCreemPay(c *gin.Context) {
@@ -69,18 +100,14 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 		return
 	}
 
-	if plan.MaxPurchasePerUser > 0 {
-		count, err := model.CountUserSubscriptionsByPlan(userId, plan.Id)
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
-		if count >= int64(plan.MaxPurchasePerUser) {
-			common.ApiErrorT(c, "Purchase limit for this plan has been reached")
-			return
-		}
+	client := &http.Client{
+		Timeout:       10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-
+	if !isOneTimeCreemProduct(c.Request.Context(), plan.CreemProductId, client) {
+		paymentError(c, common.NewMessage("Product configuration error"))
+		return
+	}
 	reference := "sub-creem-ref-" + randstr.String(6)
 	referenceId := "sub_ref_" + common.Sha1([]byte(reference+time.Now().String()+user.Username))
 
@@ -88,6 +115,7 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 	order := &model.SubscriptionOrder{
 		UserId:          userId,
 		PlanId:          plan.Id,
+		RenewalTargetId: req.RenewalTargetId,
 		Money:           plan.PriceAmount,
 		TradeNo:         referenceId,
 		PaymentMethod:   model.PaymentMethodCreem,
@@ -95,8 +123,8 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 		CreateTime:      time.Now().Unix(),
 		Status:          common.TopUpStatusPending,
 	}
-	if err := order.Insert(); err != nil {
-		paymentError(c, common.NewMessage("Failed to create order"))
+	if err := order.InsertForPlan(plan); err != nil {
+		paymentError(c, subscriptionOrderError(err))
 		return
 	}
 
@@ -120,6 +148,7 @@ func SubscriptionRequestCreemPay(c *gin.Context) {
 
 	checkoutUrl, err := genCreemLink(c.Request.Context(), referenceId, product, user.Email, user.Username)
 	if err != nil {
+		_ = model.ExpireSubscriptionOrder(referenceId, model.PaymentProviderCreem)
 		logger.LogError(c.Request.Context(), common.LogText("Creem failed to create subscription payment link trade_no=%s product_id=%s error=%q", referenceId, product.ProductId, err.Error()))
 		paymentError(c, common.NewMessage("Failed to start payment"))
 		return

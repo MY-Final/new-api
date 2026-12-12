@@ -31,7 +31,7 @@ func GetUserSubscriptionTokenUsage(userId int) ([]SubscriptionCycleTokenUsage, e
 	}
 	result := make([]SubscriptionCycleTokenUsage, 0)
 	var subscriptions []UserSubscription
-	if err := DB.Where("user_id = ?", userId).
+	if err := DB.Where("user_id = ? AND (status IS NULL OR status <> ?)", userId, SubscriptionStatusQueued).
 		Order("start_time ASC, id ASC").Find(&subscriptions).Error; err != nil {
 		return nil, err
 	}
@@ -57,13 +57,17 @@ func GetUserSubscriptionTokenUsage(userId int) ([]SubscriptionCycleTokenUsage, e
 	}
 
 	var orders []SubscriptionOrder
-	if err := DB.Select("id", "plan_id", "complete_time").
+	if err := DB.Select("id", "plan_id", "complete_time", "user_subscription_id").
 		Where("user_id = ? AND status = ?", userId, common.TopUpStatusSuccess).
 		Order("complete_time ASC, id ASC").Find(&orders).Error; err != nil {
 		return nil, err
 	}
 	ordersBySubscription := make(map[int][]SubscriptionOrder)
 	for _, order := range orders {
+		if order.UserSubscriptionId > 0 {
+			ordersBySubscription[order.UserSubscriptionId] = append(ordersBySubscription[order.UserSubscriptionId], order)
+			continue
+		}
 		candidates := byPlan[order.PlanId]
 		index := sort.Search(len(candidates), func(index int) bool {
 			return candidates[index].StartTime > order.CompleteTime
