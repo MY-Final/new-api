@@ -517,6 +517,16 @@ it('copies an API endpoint when its labeled address is clicked', async () => {
   ).toBeVisible()
 })
 
+it('hides the Canvas import button when Canvas is hidden in the sidebar', async () => {
+  await renderKeysPage(1, {}, {
+    SidebarModulesAdmin: JSON.stringify({ chat: { canvas: false } }),
+  })
+
+  expect(
+    screen.queryByRole('button', { name: 'Import to Canvas' })
+  ).not.toBeInTheDocument()
+})
+
 it('hides the API endpoint row when no endpoints are configured', async () => {
   await renderKeysPage()
   expect(screen.queryByLabelText('API endpoints')).not.toBeInTheDocument()

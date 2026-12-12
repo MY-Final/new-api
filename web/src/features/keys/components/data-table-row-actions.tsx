@@ -54,6 +54,7 @@ import { getCanvasStorageKey, STORAGE_KEYS } from '@/features/canvas/constants'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import { resolveChatUrl, type ChatPreset } from '@/features/chat/lib/chat-links'
 import { sendToFluent } from '@/features/chat/lib/send-to-fluent'
+import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { encodeChannelConnectionInfo } from '@/lib/channel-connection-info'
 import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -98,6 +99,7 @@ export function DataTableRowActions<TData>({
   const isEnabled = apiKey.status === API_KEY_STATUS.ENABLED
   const { chatPresets, serverAddress } = useChatPresets()
   const userId = useAuthStore((state) => state.auth.user?.id)
+  const isCanvasVisible = useIsSidebarModuleVisible('/canvas')
   const [isTogglingStatus, setIsTogglingStatus] = useState(false)
   const isRealKeyLoading = Boolean(loadingKeys[apiKey.id])
 
@@ -296,22 +298,24 @@ export function DataTableRowActions<TData>({
         <TooltipContent>{t('Import to Magpie')}</TooltipContent>
       </Tooltip>
 
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant='ghost'
-              size='icon-sm'
-              onClick={handleImportToCanvas}
-              disabled={isRealKeyLoading}
-              aria-label={t('Import to Canvas')}
-            />
-          }
-        >
-          <ImagePlus />
-        </TooltipTrigger>
-        <TooltipContent>{t('Import to Canvas')}</TooltipContent>
-      </Tooltip>
+      {isCanvasVisible && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant='ghost'
+                size='icon-sm'
+                onClick={handleImportToCanvas}
+                disabled={isRealKeyLoading}
+                aria-label={t('Import to Canvas')}
+              />
+            }
+          >
+            <ImagePlus />
+          </TooltipTrigger>
+          <TooltipContent>{t('Import to Canvas')}</TooltipContent>
+        </Tooltip>
+      )}
 
       <DataTableRowActionMenu
         ariaLabel={t('Open menu')}
