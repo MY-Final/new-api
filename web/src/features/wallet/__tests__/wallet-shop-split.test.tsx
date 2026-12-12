@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -49,6 +50,9 @@ vi.mock('@/components/layout', () => {
     (props: { children?: ReactNode }) => <div>{props.children}</div>,
     {
       Title: (props: { children?: ReactNode }) => <div>{props.children}</div>,
+      Actions: (props: { children?: ReactNode }) => (
+        <header>{props.children}</header>
+      ),
       Content: (props: { children?: ReactNode }) => <div>{props.children}</div>,
     }
   )
@@ -174,7 +178,9 @@ async function renderWallet() {
   await router.load()
   render(
     <I18nextProvider i18n={i18n}>
-      <RouterProvider router={router} />
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
     </I18nextProvider>
   )
 }
@@ -202,7 +208,7 @@ it('embeds the page marked for the wallet and moves redemption beside it', async
   expect(screen.queryByText('subscription-card')).not.toBeInTheDocument()
 })
 
-it('keeps the original wallet when no custom page targets it', async () => {
+it('keeps redemption in the funding form and subscriptions in the header without a shop', async () => {
   state.links = [
     { ...shopLink, name: 'Docs', highlight: false, inWallet: false },
   ]
@@ -211,6 +217,10 @@ it('keeps the original wallet when no custom page targets it', async () => {
   expect(screen.queryByText(/^shop-panel:/)).not.toBeInTheDocument()
   expect(screen.queryByText('redemption-card')).not.toBeInTheDocument()
   expect(screen.getByText('recharge-with-redeem')).toBeVisible()
+  const referral = screen.getByText('affiliate-card')
+  expect(referral.parentElement).toHaveClass('flex', 'flex-col')
+  expect(referral.previousElementSibling).toHaveTextContent('recharge-with-redeem')
+  expect(screen.getByRole('banner')).toHaveTextContent('Subscription Plans')
   expect(
     screen.getByRole('button', { name: 'Subscription Plans' })
   ).toBeVisible()

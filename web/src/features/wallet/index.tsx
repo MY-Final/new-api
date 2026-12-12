@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -70,6 +71,7 @@ interface WalletProps {
 
 export function Wallet(props: WalletProps) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [user, setUser] = useState<UserWalletData | null>(null)
   const [userLoading, setUserLoading] = useState(true)
@@ -148,6 +150,14 @@ export function Wallet(props: WalletProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchUser()
   }, [fetchUser])
+
+  const refreshWallet = async () => {
+    await Promise.all([
+      fetchUser(),
+      queryClient.invalidateQueries({ queryKey: ['user', 'self'] }),
+      queryClient.invalidateQueries({ queryKey: ['header-subscriptions'] }),
+    ])
+  }
 
   useEffect(() => {
     if (props.initialShowHistory) {
@@ -228,7 +238,7 @@ export function Wallet(props: WalletProps) {
 
     if (success) {
       setConfirmDialogOpen(false)
-      await fetchUser()
+      await refreshWallet()
     }
   }
 
@@ -239,7 +249,7 @@ export function Wallet(props: WalletProps) {
     const success = await redeemCode(redemptionCode)
     if (success) {
       setRedemptionCode('')
-      await fetchUser()
+      await refreshWallet()
     }
   }
 
@@ -247,7 +257,7 @@ export function Wallet(props: WalletProps) {
   const handleTransfer = async (amount: number) => {
     const success = await transferQuota(amount)
     if (success) {
-      await fetchUser()
+      await refreshWallet()
     }
     return success
   }
@@ -266,7 +276,7 @@ export function Wallet(props: WalletProps) {
     if (success) {
       setCreemDialogOpen(false)
       setSelectedCreemProduct(null)
-      await fetchUser()
+      await refreshWallet()
     }
   }
 
@@ -300,13 +310,21 @@ export function Wallet(props: WalletProps) {
     <>
       <SectionPageLayout>
         <SectionPageLayout.Title>{t('Wallet')}</SectionPageLayout.Title>
+        <SectionPageLayout.Actions>
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => void navigate({ to: '/subscription-plans' })}
+          >
+            <Crown aria-hidden='true' />
+            {t('Subscription Plans')}
+          </Button>
+        </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <div
             className={cn(
               'mx-auto flex w-full flex-col gap-4 sm:gap-5',
-              // The split shop layout uses the whole content area; the single
-              // column wallet keeps the narrower, centered reading width.
-              shopPage ? 'max-w-none' : 'max-w-7xl'
+              shopPage ? 'max-w-none' : 'max-w-[100rem]'
             )}
           >
             <div
@@ -324,33 +342,11 @@ export function Wallet(props: WalletProps) {
 
               <div
                 className={cn(
-                  'flex min-w-0 flex-col gap-4 sm:gap-5',
+                  '@container/wallet flex min-w-0 flex-col gap-4 sm:gap-5',
                   shopPage && 'order-1 xl:order-2'
                 )}
               >
                 <WalletStatsCard user={user} loading={userLoading} />
-
-                <div className='bg-card flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between'>
-                  <div className='flex min-w-0 items-start gap-3'>
-                    <span className='bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-lg'>
-                      <Crown className='size-4' aria-hidden='true' />
-                    </span>
-                    <div className='min-w-0'>
-                      <p className='font-medium'>{t('Subscription Plans')}</p>
-                      <p className='text-muted-foreground mt-0.5 text-xs'>
-                        {t('Subscribe to a plan for model access')}
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    variant='outline'
-                    size='sm'
-                    className='shrink-0'
-                    onClick={() => void navigate({ to: '/subscription-plans' })}
-                  >
-                    {t('Subscription Plans')}
-                  </Button>
-                </div>
 
                 <WalletFundingGuide
                   quota={user?.quota}
@@ -384,53 +380,57 @@ export function Wallet(props: WalletProps) {
                   />
                 )}
 
-                <div ref={walletFundingGuideRef} className='scroll-mt-4'>
-                  <RechargeFormCard
-                    topupInfo={topupInfo}
-                    highlighted
-                    hideRedemption={Boolean(shopPage)}
-                    presetAmounts={presetAmounts}
-                    selectedPreset={selectedPreset}
-                    onSelectPreset={handleSelectPreset}
-                    topupAmount={topupAmount}
-                    onTopupAmountChange={handleTopupAmountChange}
-                    paymentAmount={paymentAmount}
-                    calculating={calculating}
-                    onPaymentMethodSelect={handlePaymentMethodSelect}
-                    paymentLoading={paymentLoading}
-                    redemptionCode={redemptionCode}
-                    onRedemptionCodeChange={setRedemptionCode}
-                    onRedeem={handleRedeem}
-                    redeeming={redeeming}
-                    topupLink={topupInfo?.topup_link}
-                    loading={topupLoading}
-                    priceRatio={(status?.price as number) || 1}
-                    usdExchangeRate={effectiveUsdExchangeRate}
-                    onOpenBilling={() => setBillingDialogOpen(true)}
-                    creemProducts={topupInfo?.creem_products}
-                    enableCreemTopup={topupInfo?.enable_creem_topup}
-                    onCreemProductSelect={handleCreemProductSelect}
-                    enableWaffoTopup={topupInfo?.enable_waffo_topup}
-                    waffoPayMethods={topupInfo?.waffo_pay_methods}
-                    waffoMinTopup={topupInfo?.waffo_min_topup}
-                    onWaffoMethodSelect={handleWaffoMethodSelect}
-                    enableWaffoPancakeTopup={
-                      topupInfo?.enable_waffo_pancake_topup
+                <div className='flex min-w-0 flex-col gap-4 sm:gap-5'>
+                  <div
+                    ref={walletFundingGuideRef}
+                    className='min-w-0 scroll-mt-4'
+                  >
+                    <RechargeFormCard
+                      topupInfo={topupInfo}
+                      hideRedemption={Boolean(shopPage)}
+                      presetAmounts={presetAmounts}
+                      selectedPreset={selectedPreset}
+                      onSelectPreset={handleSelectPreset}
+                      topupAmount={topupAmount}
+                      onTopupAmountChange={handleTopupAmountChange}
+                      paymentAmount={paymentAmount}
+                      calculating={calculating}
+                      onPaymentMethodSelect={handlePaymentMethodSelect}
+                      paymentLoading={paymentLoading}
+                      redemptionCode={redemptionCode}
+                      onRedemptionCodeChange={setRedemptionCode}
+                      onRedeem={handleRedeem}
+                      redeeming={redeeming}
+                      topupLink={topupInfo?.topup_link}
+                      loading={topupLoading}
+                      priceRatio={(status?.price as number) || 1}
+                      usdExchangeRate={effectiveUsdExchangeRate}
+                      onOpenBilling={() => setBillingDialogOpen(true)}
+                      creemProducts={topupInfo?.creem_products}
+                      enableCreemTopup={topupInfo?.enable_creem_topup}
+                      onCreemProductSelect={handleCreemProductSelect}
+                      enableWaffoTopup={topupInfo?.enable_waffo_topup}
+                      waffoPayMethods={topupInfo?.waffo_pay_methods}
+                      waffoMinTopup={topupInfo?.waffo_min_topup}
+                      onWaffoMethodSelect={handleWaffoMethodSelect}
+                      enableWaffoPancakeTopup={
+                        topupInfo?.enable_waffo_pancake_topup
+                      }
+                    />
+                  </div>
+
+                  <AffiliateRewardsCard
+                    user={user}
+                    affiliateLink={affiliateLink}
+                    onTransfer={() => setTransferDialogOpen(true)}
+                    onViewInvitees={() => setInviteesDialogOpen(true)}
+                    complianceConfirmed={
+                      topupInfo?.payment_compliance_confirmed !== false
                     }
+                    loading={affiliateLoading}
+                    compact={Boolean(shopPage)}
                   />
                 </div>
-
-                <AffiliateRewardsCard
-                  user={user}
-                  affiliateLink={affiliateLink}
-                  onTransfer={() => setTransferDialogOpen(true)}
-                  onViewInvitees={() => setInviteesDialogOpen(true)}
-                  complianceConfirmed={
-                    topupInfo?.payment_compliance_confirmed !== false
-                  }
-                  loading={affiliateLoading}
-                  compact={Boolean(shopPage)}
-                />
               </div>
             </div>
           </div>

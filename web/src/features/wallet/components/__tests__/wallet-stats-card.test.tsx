@@ -59,6 +59,10 @@ describe('WalletStatsCard balance state', () => {
     render(<WalletStatsCard user={{ ...user, quota: 999999 }} />)
 
     expect(screen.getByText('Current Balance')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Current Balance' })).toHaveClass(
+      'first:col-span-2',
+      '@min-[68rem]/wallet:first:col-span-1'
+    )
     expect(screen.getByText('🥚 1.999998')).toBeInTheDocument()
     expect(screen.queryByText('Debt')).not.toBeInTheDocument()
   })

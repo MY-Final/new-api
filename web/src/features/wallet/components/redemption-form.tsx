@@ -60,7 +60,7 @@ export function RedemptionForm(props: RedemptionFormProps) {
         <Button
           onClick={props.onRedeem}
           disabled={props.redeeming}
-          variant='outline'
+          variant='default'
           className='h-9 px-4'
         >
           {props.redeeming && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}

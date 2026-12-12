@@ -56,7 +56,7 @@ export function AffiliateRewardsCard({
   const { t } = useTranslation()
   if (loading) {
     return (
-      <Card data-card-hover='false' className='bg-muted/20 py-0'>
+      <Card data-card-hover='false' className='min-w-0 rounded-lg py-0'>
         <CardContent className='space-y-4 p-3 sm:p-5'>
           <div className='flex items-start gap-3'>
             <Skeleton className='size-10 shrink-0 rounded-lg' />
@@ -94,7 +94,7 @@ export function AffiliateRewardsCard({
   const hasRewards = (user?.aff_quota ?? 0) > 0
 
   return (
-    <Card data-card-hover='false' className='bg-muted/20 py-0'>
+    <Card data-card-hover='false' className='min-w-0 rounded-lg py-0'>
       <CardContent className='space-y-4 p-3 sm:p-5'>
         <div className='flex items-start gap-3'>
           <IconBadge tone='chart-3'>

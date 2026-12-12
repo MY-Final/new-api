@@ -35,6 +35,7 @@ import {
   formatQuotaPrecise,
   resolveUserUsageBreakdown,
 } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 import type { UserWalletData } from '../types'
 
@@ -43,18 +44,20 @@ interface WalletStatsCardProps {
   loading?: boolean
 }
 
+const statsLayout =
+  'grid grid-cols-2 gap-3 @min-[68rem]/wallet:grid-cols-[1.6fr_1.25fr_1fr_1fr_1fr]'
+const statPanel =
+  'bg-card min-w-0 rounded-lg border p-4 first:col-span-2 @min-[68rem]/wallet:first:col-span-1'
+
 export function WalletStatsCard(props: WalletStatsCardProps) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   if (props.loading) {
     return (
-      <div className='bg-border/60 grid grid-cols-2 gap-px overflow-hidden rounded-lg border lg:grid-cols-5'>
+      <div className={statsLayout}>
         {['balance', 'total', 'wallet', 'subscription', 'requests'].map(
           (key) => (
-            <div
-              key={key}
-              className='bg-card min-w-0 px-2.5 py-2.5 sm:px-5 sm:py-4'
-            >
+            <div key={key} className={statPanel}>
               <Skeleton className='h-3.5 w-full' />
               <Skeleton className='mt-2 h-6 w-full sm:h-7' />
               <Skeleton className='mt-1.5 hidden h-3.5 w-24 md:block' />
@@ -122,28 +125,46 @@ export function WalletStatsCard(props: WalletStatsCardProps) {
   ]
 
   return (
-    <div className='bg-border/60 grid grid-cols-2 gap-px overflow-hidden rounded-lg border lg:grid-cols-5'>
-      {stats.map((item) => (
-        <div
+    <div className={statsLayout}>
+      {stats.map((item, index) => (
+        <section
+          aria-label={item.label}
           key={item.label}
-          className='bg-card min-w-0 px-2.5 py-2.5 sm:px-5 sm:py-4'
+          className={cn(
+            statPanel,
+            index === 0 &&
+              (hasDebt
+                ? 'border-destructive/25 bg-destructive/5'
+                : 'border-emerald-500/25 bg-emerald-500/5')
+          )}
         >
           <div className='flex items-center gap-1.5 sm:gap-2.5'>
             <IconBadge tone={item.tone} size='stat'>
               <item.icon />
             </IconBadge>
-            <div className='text-muted-foreground truncate text-[11px] font-medium tracking-wider uppercase sm:text-xs'>
+            <div className='text-muted-foreground text-xs font-medium wrap-anywhere'>
               {item.label}
             </div>
           </div>
 
-          <div className='text-foreground mt-1.5 font-mono text-sm font-bold tracking-tight break-all tabular-nums sm:mt-2.5 sm:text-2xl'>
+          <div
+            className={cn(
+              'mt-3 font-semibold wrap-anywhere tabular-nums',
+              index === 0 ? 'text-2xl' : 'text-lg @min-[40rem]/wallet:text-2xl',
+              index === 0 && hasDebt && 'text-destructive'
+            )}
+          >
             {item.value}
           </div>
-          <div className='text-muted-foreground/60 mt-1 hidden text-xs md:block'>
+          <div
+            className={cn(
+              'text-muted-foreground mt-1.5 text-xs leading-5 wrap-anywhere',
+              index !== 0 && 'hidden @min-[40rem]/wallet:block'
+            )}
+          >
             {item.description}
           </div>
-        </div>
+        </section>
       ))}
     </div>
   )

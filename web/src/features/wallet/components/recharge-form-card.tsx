@@ -202,11 +202,14 @@ export function RechargeFormCard({
   return (
     <TitledCard
       title={t('Add Funds')}
-      description={t('Choose an amount and payment method')}
+      description={
+        hasAnyTopup ? t('Choose an amount and payment method') : undefined
+      }
       icon={<WalletCards className='h-4 w-4' />}
       iconTone='success'
       disableHoverEffect
       className={cn(
+        'rounded-lg',
         highlighted &&
           'ring-primary/35 shadow-primary/10 border-primary/40 shadow-lg'
       )}
