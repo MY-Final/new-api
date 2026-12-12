@@ -60,6 +60,7 @@ type AuditLogFilter struct {
 	TokenRef        string
 	ExcludeTokenRef string
 	RequestId       string
+	Ip              string
 	StartTimestamp  int64
 	EndTimestamp    int64
 	Success         *bool
@@ -217,6 +218,9 @@ func GetAuditLogs(filter AuditLogFilter, start, limit, viewerRole int) ([]*Audit
 	}
 	if filter.ExcludeTokenRef != "" {
 		query = query.Where("token_ref <> ?", filter.ExcludeTokenRef)
+	}
+	if filter.Ip != "" {
+		query = query.Where("ip = ?", filter.Ip)
 	}
 	if filter.RequestId != "" {
 		query = query.Where("request_id = ?", filter.RequestId)

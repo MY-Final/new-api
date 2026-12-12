@@ -187,10 +187,17 @@ export function AuditLogFilterBar(props: {
                 }
               />
             </LogsFilterField>
-          </>
-        )}
-        {!props.accessOnly && (
-          <>
+            <LogsFilterField>
+              <LogsFilterInput
+                aria-label={t('IP address')}
+                placeholder={t('IP address')}
+                value={props.filters.ip ?? ''}
+                maxLength={64}
+                onChange={(event) =>
+                  props.onChange({ ip: event.target.value || undefined })
+                }
+              />
+            </LogsFilterField>
             <LogsFilterField>
               <LogsFilterInput
                 aria-label={t('Target User ID')}
@@ -247,6 +254,7 @@ export function AuditLogFilterBar(props: {
   const advancedCount = [
     props.filters.token_ref,
     props.filters.request_id,
+    props.filters.ip,
     props.filters.username,
     props.filters.target_user_id,
     props.filters.source_id,

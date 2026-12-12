@@ -350,7 +350,8 @@ func GetAuditLogs(c *gin.Context) {
 	}
 	filter := model.AuditLogFilter{Username: c.Query("username"), Category: c.Query("category"), TokenRef: c.Query("token_ref"), ExcludeTokenRef: c.Query("exclude_token_ref"), RequestId: c.Query("request_id")}
 	filter.Action, filter.SourceId, filter.TaskId = c.Query("action"), c.Query("source_id"), c.Query("task_id")
-	if len(filter.Action) > 128 || len(filter.SourceId) > 255 || len(filter.TaskId) > 64 {
+	filter.Ip = strings.TrimSpace(c.Query("ip"))
+	if len(filter.Action) > 128 || len(filter.SourceId) > 255 || len(filter.TaskId) > 64 || len(filter.Ip) > 64 {
 		common.ApiErrorMsg(c, "Invalid audit filters")
 		return
 	}

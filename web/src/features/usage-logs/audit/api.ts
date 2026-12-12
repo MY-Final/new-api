@@ -57,6 +57,7 @@ export interface AuditFilters {
   exclude_token_ref?: string
   username?: string
   request_id?: string
+  ip?: string
 }
 export async function getAuditLogs(
   scope: 'all' | 'self',
