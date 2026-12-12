@@ -22,6 +22,32 @@ import dayjs from '@/lib/dayjs'
 
 import type { SubscriptionPlan } from '../types'
 
+export function renewalPolicyLabel(
+  policy: SubscriptionPlan['renewal_policy'],
+  t: TFunction
+): string {
+  if (policy === 'queue') return t('Queue next term')
+  if (policy === 'immediate') return t('Restart immediately')
+  return t('Extend and reset quota')
+}
+
+export function renewalPolicyDescription(
+  policy: SubscriptionPlan['renewal_policy'],
+  t: TFunction
+): string {
+  if (policy === 'queue') {
+    return t(
+      'The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.'
+    )
+  }
+  if (policy === 'immediate') {
+    return t(
+      'Renewing restarts this plan immediately. Unused time and quota do not carry over.'
+    )
+  }
+  return t('Renewing extends the expiry date and resets the quota immediately.')
+}
+
 export function formatDuration(
   plan: Partial<SubscriptionPlan>,
   t: TFunction
@@ -84,10 +110,7 @@ export function formatPlanPrice(
   }
 }
 
-export function formatWindowDuration(
-  seconds: number,
-  t: TFunction
-): string {
+export function formatWindowDuration(seconds: number, t: TFunction): string {
   if (seconds >= 86400 && seconds % 86400 === 0) {
     return `${seconds / 86400} ${t('days')}`
   }

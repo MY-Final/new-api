@@ -17,8 +17,8 @@ import type {
   UserSubscriptionRecord,
 } from '@/features/subscriptions/types'
 import en from '@/i18n/locales/en.json'
-import { formatQuota } from '@/lib/format'
 import { api } from '@/lib/api'
+import { formatQuota } from '@/lib/format'
 
 import { SubscriptionPlansCard } from '../subscription-plans-card'
 
@@ -77,7 +77,7 @@ const empty: SelfSubscriptionData = {
 async function renderPlans(
   options: {
     plans?: PlanRecord[]
-    responses?: SelfSubscriptionData[]
+    responses?: (SelfSubscriptionData | null)[]
     groups?: Record<string, { desc: string; ratio: number | string }>
   } = {}
 ) {
@@ -88,6 +88,7 @@ async function renderPlans(
     }
     if (url === '/api/subscription/self') {
       const data = responses.length > 1 ? responses.shift() : responses[0]
+      if (!data) return { data: { success: false, message: 'Unavailable' } }
       return { data: { success: true, data } }
     }
     if (url === '/api/user/self/groups') {
@@ -161,18 +162,113 @@ test('shows all subscriptions in a separate responsive area without inner scroll
   ).toBeVisible()
 })
 
-test('keeps expired subscriptions and the inactive preference warning visible', async () => {
+test('a queued gift keeps its title and is not counted as expired or a paid order', async () => {
+  const queued = {
+    subscription: {
+      ...active.subscription,
+      plan_title: 'Courtesy',
+      id: 81,
+      status: 'queued',
+      source: 'admin',
+    },
+  }
   await renderPlans({
-    plans: [],
-    responses: [{ ...empty, all_subscriptions: [expired] }],
+    plans: [
+      {
+        plan: {
+          ...plan.plan,
+          max_purchase_per_user: 1,
+          renewal_policy: 'queue',
+        },
+      },
+    ],
+    responses: [
+      {
+        ...empty,
+        subscriptions: [active],
+        all_subscriptions: [active, queued],
+        purchase_counts: {},
+      },
+    ],
   })
-
   const area = await screen.findByRole('region', { name: 'My Subscriptions' })
-  expect(within(area).getByText('Subscription #43')).toBeVisible()
-  expect(within(area).getByText('Expired')).toBeVisible()
-  expect(within(area).getByText(/Requests will be rejected/)).toBeVisible()
-  expect(screen.getByText('No plans available')).toBeVisible()
+  expect(within(area).getByText('Courtesy · Subscription #81')).toBeVisible()
+  expect(within(area).getByText('Pending activation')).toBeVisible()
+  expect(within(area).getByText('Estimated Start')).toBeVisible()
+  expect(within(area).queryByText(/expired/i)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Subscribe Now' })).toBeEnabled()
 })
+
+test('counts multiple successful renewals even when only one subscription is active', async () => {
+  await renderPlans({
+    plans: [{ plan: { ...plan.plan, max_purchase_per_user: 2 } }],
+    responses: [
+      {
+        ...empty,
+        subscriptions: [active],
+        all_subscriptions: [active],
+        purchase_counts: { 3: 2 },
+      },
+    ],
+  })
+  expect(
+    await screen.findByRole('button', { name: 'Limit Reached' })
+  ).toBeDisabled()
+})
+
+test('does not replace a different active plan or ask for a restart when purchasing another plan', async () => {
+  const user = userEvent.setup()
+  await renderPlans({
+    plans: [{ plan: { ...plan.plan, id: 8, renewal_policy: 'immediate' } }],
+    responses: [
+      { ...empty, subscriptions: [active], all_subscriptions: [active] },
+    ],
+  })
+  await user.click(await screen.findByRole('button', { name: 'Subscribe Now' }))
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Pay with Balance' })).toBeEnabled()
+})
+
+test('shows a retry action on a failed query and retains previous results on refresh failure', async () => {
+  const user = userEvent.setup()
+  await renderPlans({
+    responses: [
+      null,
+      { ...empty, subscriptions: [active], all_subscriptions: [active] },
+      null,
+    ],
+  })
+  await user.click(await screen.findByRole('button', { name: 'Retry' }))
+  const area = await screen.findByRole('region', { name: 'My Subscriptions' })
+  await user.click(within(area).getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByText('Failed to load subscriptions')).toBeVisible()
+  expect(
+    within(area).getByText('Professional · Subscription #42')
+  ).toBeVisible()
+  expect(screen.queryByText('No Active')).not.toBeInTheDocument()
+})
+
+test.each(['subscription_first', 'subscription_only'] as const)(
+  'shows that expired subscriptions block paid requests in %s',
+  async (preference) => {
+    await renderPlans({
+      plans: [],
+      responses: [
+        {
+          ...empty,
+          billing_preference: preference,
+          all_subscriptions: [expired],
+        },
+      ],
+    })
+
+    const area = await screen.findByRole('region', { name: 'My Subscriptions' })
+    expect(within(area).getByText('Subscription #43')).toBeVisible()
+    expect(within(area).getByText('Expired')).toBeVisible()
+    expect(within(area).getByText(/Requests will be rejected/)).toBeVisible()
+    expect(screen.getByText('No plans available')).toBeVisible()
+  }
+)
 
 test('lets a single subscription and its long name use the available width', async () => {
   const title = 'Professional subscription with a particularly long plan name'
@@ -312,9 +408,7 @@ test('shows current wallet balance alongside subscription plans', async () => {
     name: 'Subscription Plans',
   })
   expect(within(plansSection).getByText('Current Balance:')).toBeVisible()
-  expect(
-    within(plansSection).getByText(formatQuota(10_000_000))
-  ).toBeVisible()
+  expect(within(plansSection).getByText(formatQuota(10_000_000))).toBeVisible()
 })
 
 test('shows wallet vs plan multiplier comparison for route groups', async () => {

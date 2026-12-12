@@ -46,10 +46,21 @@ describe('subscription plan form', () => {
     })
 
     expect(parsed.currency).toBe('CNY')
+    expect(parsed.renewal_policy).toBe('queue')
+    expect(parsed.match_balance_quota).toBe(false)
     expect(parsed.max_concurrency).toBe(0)
     expect(parsed.max_output_tokens).toBe(4096)
     expect(parsed.quota_windows).toEqual([])
     expect(parsed.route_groups).toEqual(['deepseek-a'])
+  })
+
+  test('requires a positive CNY price and no rolling windows for an equal-quota plan', () => {
+    const matched = { ...validPlanValues(), match_balance_quota: true }
+    expect(schema.safeParse(matched).success).toBe(false)
+    const plan = { ...matched, quota_windows: [] }
+    expect(schema.safeParse({ ...plan, price_amount: 0 }).success).toBe(false)
+    expect(schema.safeParse({ ...plan, currency: 'USD' }).success).toBe(false)
+    expect(schema.safeParse(plan).success).toBe(true)
   })
 
   test('requires at least one subscription route group', () => {
@@ -103,7 +114,7 @@ describe('subscription plan form', () => {
     expect(nonPositive.success).toBe(false)
   })
 
-  test('preserves route ratios, wallet fallback, and concurrency', () => {
+  test('preserves route ratios and concurrency but disables legacy wallet fallback', () => {
     const payload = formValuesToPlanPayload({
       ...validPlanValues(),
       route_groups: ['deepseek-a', 'deepseek-b'],
@@ -131,7 +142,7 @@ describe('subscription plan form', () => {
       'deepseek-a': 0.12,
       'deepseek-b': 0,
     })
-    expect(payload.plan.allow_wallet_overflow).toBe(true)
+    expect(payload.plan.allow_wallet_overflow).toBe(false)
     expect(payload.plan.quota_windows).toEqual([
       {
         window_seconds: 5 * 60 * 60,

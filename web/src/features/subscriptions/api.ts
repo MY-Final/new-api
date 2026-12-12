@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type {
   ApiResponse,
@@ -236,6 +237,12 @@ export async function getSelfSubscriptionFull(): Promise<
 > {
   const res = await api.get('/api/subscription/self')
   return res.data
+}
+
+export async function fetchSelfSubscription(): Promise<SelfSubscriptionData> {
+  const { data } = requireServerSuccess(await getSelfSubscriptionFull())
+  if (!data) throw new Error('Failed to load subscriptions')
+  return data
 }
 
 export async function getSelfSubscriptionUsage(

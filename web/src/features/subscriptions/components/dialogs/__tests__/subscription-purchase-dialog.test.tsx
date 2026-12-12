@@ -30,6 +30,7 @@ import { SubscriptionPurchaseDialog } from '../subscription-purchase-dialog'
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   paySubscriptionBalance: vi.fn(),
+  paySubscriptionStripe: vi.fn(),
   toast: {
     error: vi.fn(),
     success: vi.fn(),
@@ -46,7 +47,7 @@ vi.mock('@/features/subscriptions/api', () => ({
   paySubscriptionBalance: mocks.paySubscriptionBalance,
   paySubscriptionCreem: vi.fn(),
   paySubscriptionEpay: vi.fn(),
-  paySubscriptionStripe: vi.fn(),
+  paySubscriptionStripe: mocks.paySubscriptionStripe,
   paySubscriptionWaffoPancake: vi.fn(),
 }))
 
@@ -71,12 +72,24 @@ const planRecord: PlanRecord = {
 
 let queryClient: QueryClient
 
+const activeSubscription = {
+  id: 82,
+  plan_id: 1,
+  user_id: 10,
+  amount_total: 1_000_000,
+  amount_used: 10,
+  status: 'active',
+  start_time: 1_700_000_000,
+  end_time: 4_102_444_800,
+}
+
 beforeEach(() => {
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   mocks.navigate.mockReset()
   mocks.paySubscriptionBalance.mockReset()
+  mocks.paySubscriptionStripe.mockReset()
   mocks.toast.error.mockReset()
   mocks.toast.success.mockReset()
 })
@@ -191,12 +204,27 @@ describe('SubscriptionPurchaseDialog', () => {
     expect(onPurchaseSuccess).toHaveBeenCalledOnce()
   })
 
-  test('shows the different-plan conflict returned by the balance purchase', async () => {
+  test('queues an early purchase and shows the estimated start instead of immediate activation', async () => {
     const user = userEvent.setup()
-    mocks.paySubscriptionBalance.mockRejectedValue({
-      response: { status: 409 },
+    mocks.paySubscriptionBalance.mockResolvedValue({
+      success: true,
+      data: { queued: true, renewed: true },
     })
-    renderDialog({ userQuota: 100_000_000 })
+    renderDialog({
+      userQuota: 100_000_000,
+      plan: { plan: { ...planRecord.plan, renewal_policy: 'queue' } },
+      activeSubscription,
+      queuedUntil: 4_105_123_200,
+    })
+
+    expect(screen.getByText('Estimated Start')).toBeVisible()
+    expect(
+      screen.getByText(/One-time purchase. No automatic renewal/)
+    ).toBeVisible()
+    expect(
+      screen.queryByText('Immediately upon payment')
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Pay with Balance' }))
     await user.click(
@@ -206,13 +234,76 @@ describe('SubscriptionPurchaseDialog', () => {
     )
 
     await waitFor(() => {
-      expect(mocks.toast.error).toHaveBeenCalledWith(
-        'You already have an active subscription with remaining quota for another plan. Use it up, wait until it expires, or ask an administrator to cancel it before purchasing this plan.'
-      )
+      expect(mocks.toast.success).toHaveBeenCalledWith('Subscription queued')
+      expect(mocks.paySubscriptionBalance).toHaveBeenCalledWith({ plan_id: 1 })
     })
   })
 
-  test('requires confirmation before replacing a plan with remaining quota', async () => {
+  test('starts a fresh term after a non-resetting quota is consumed', () => {
+    renderDialog({
+      userQuota: 100_000_000,
+      plan: {
+        plan: {
+          ...planRecord.plan,
+          renewal_policy: 'queue',
+          quota_reset_period: 'never',
+        },
+      },
+      activeSubscription: { ...activeSubscription, amount_used: 1_000_000 },
+    })
+    expect(screen.getByText('Immediately upon payment')).toBeVisible()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  })
+
+  test('does not start a queued renewal when a rolling window is depleted', () => {
+    renderDialog({
+      plan: {
+        plan: {
+          ...planRecord.plan,
+          renewal_policy: 'queue',
+          quota_reset_period: 'never',
+        },
+      },
+      activeSubscription: {
+        ...activeSubscription,
+        amount_used: 1_000_000,
+        quota_windows: [
+          {
+            window_seconds: 300,
+            quota_limit: 1_000_000,
+            used: 1_000_000,
+            remaining: 0,
+            next_release_at: 4_102_444_800,
+            sort_order: 0,
+          },
+        ],
+      },
+    })
+    expect(screen.getByText('Estimated Start')).toBeVisible()
+    expect(
+      screen.queryByText('Immediately upon payment')
+    ).not.toBeInTheDocument()
+  })
+
+  test('does not authorize forfeiture when the current term is already exhausted', async () => {
+    const user = userEvent.setup()
+    mocks.paySubscriptionStripe.mockResolvedValue({ message: 'failed' })
+    renderDialog({
+      plan: {
+        plan: {
+          ...planRecord.plan,
+          renewal_policy: 'immediate',
+          quota_reset_period: 'never',
+        },
+      },
+      activeSubscription: { ...activeSubscription, amount_used: 1_000_000 },
+    })
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Stripe' }))
+    expect(mocks.paySubscriptionStripe).toHaveBeenCalledWith({ plan_id: 1 })
+  })
+
+  test('requires confirmation for an immediate restart and binds payment to this subscription', async () => {
     const user = userEvent.setup()
     mocks.paySubscriptionBalance.mockResolvedValue({
       success: true,
@@ -220,20 +311,17 @@ describe('SubscriptionPurchaseDialog', () => {
     })
     renderDialog({
       userQuota: 100_000_000,
-      requiresReplacement: true,
+      plan: { plan: { ...planRecord.plan, renewal_policy: 'immediate' } },
+      activeSubscription,
     })
 
     const payButton = screen.getByRole('button', { name: 'Pay with Balance' })
     expect(payButton).toBeDisabled()
-    expect(
-      screen.getByText(
-        'Switching plans will end your current subscription and the remaining quota will not be refunded.'
-      )
-    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Stripe' })).toBeDisabled()
 
     await user.click(
       screen.getByRole('checkbox', {
-        name: 'I understand switching plans ends my current subscription and the remaining quota is not refunded.',
+        name: 'I agree to restart this plan and forfeit its remaining time and quota.',
       })
     )
     expect(payButton).toBeEnabled()
@@ -248,7 +336,7 @@ describe('SubscriptionPurchaseDialog', () => {
     await waitFor(() =>
       expect(mocks.paySubscriptionBalance).toHaveBeenCalledWith({
         plan_id: 1,
-        replace_existing: true,
+        renewal_target_id: 82,
       })
     )
   })

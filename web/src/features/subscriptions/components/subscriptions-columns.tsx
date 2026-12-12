@@ -32,6 +32,7 @@ import {
   formatPlanPrice,
   formatResetPeriod,
   formatWindowDuration,
+  renewalPolicyLabel,
 } from '../lib'
 import type { PlanRecord } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
@@ -91,6 +92,9 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
         cell: ({ row }) => (
           <span className='text-muted-foreground'>
             {formatDuration(row.original.plan, t)}
+            <span className='block text-xs'>
+              {renewalPolicyLabel(row.original.plan.renewal_policy, t)}
+            </span>
           </span>
         ),
         size: 100,
@@ -190,6 +194,9 @@ export function useSubscriptionsColumns(): ColumnDef<PlanRecord>[] {
           return (
             <span className='text-muted-foreground'>
               {total > 0 ? formatQuota(total) : t('Unlimited')}
+              {row.original.plan.match_balance_quota && (
+                <span className='block text-xs'>{t('Match wallet cost')}</span>
+              )}
             </span>
           )
         },

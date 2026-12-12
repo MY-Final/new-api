@@ -116,6 +116,43 @@ beforeEach(() => {
   mocks.updatePlan.mockResolvedValue({ success: true })
 })
 
+test('preserves the legacy policy until an administrator selects a renewal policy', async () => {
+  const user = userEvent.setup()
+  renderDrawer(0.154)
+  const policy = await screen.findByRole('combobox', { name: 'Renewal policy' })
+  expect(policy).toHaveTextContent('Extend and reset quota')
+  const redemption = screen.getByRole('switch', {
+    name: 'Allow balance redemption',
+  })
+  await user.click(redemption)
+  expect(redemption).not.toBeChecked()
+  await user.click(screen.getByRole('switch', { name: 'Match wallet cost' }))
+  expect(policy).toHaveTextContent('Restart immediately')
+  await user.click(policy)
+  expect(
+    screen.queryByRole('option', { name: 'Extend and reset quota' })
+  ).not.toBeInTheDocument()
+  await user.click(screen.getByRole('option', { name: 'Queue next term' }))
+  expect(redemption).toBeChecked()
+  expect(redemption).toHaveAttribute('aria-disabled', 'true')
+  expect(
+    screen.queryByRole('switch', { name: 'Allow automatic wallet fallback' })
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Custom Window' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() =>
+    expect(mocks.updatePlan).toHaveBeenCalledWith(7, {
+      plan: expect.objectContaining({
+        renewal_policy: 'queue',
+        match_balance_quota: true,
+        allow_balance_pay: true,
+        allow_wallet_overflow: false,
+        quota_reset_period: 'never',
+      }),
+    })
+  )
+})
+
 test('starts with inheritance disabled and saves an explicit plan multiplier', async () => {
   const user = userEvent.setup()
   renderDrawer(0.154)

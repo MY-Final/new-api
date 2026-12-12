@@ -33,7 +33,6 @@ import { Separator } from '@/components/ui/separator'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber, formatQuota, parseQuotaFromDollars } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
-import { getServerErrorStatus } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import {
@@ -49,9 +48,16 @@ import {
   formatMultiplier,
   formatPlanPrice,
   formatResetPeriod,
+  formatTimestamp,
   formatWindowDuration,
+  renewalPolicyDescription,
+  renewalPolicyLabel,
 } from '../../lib'
-import type { PlanRecord } from '../../types'
+import type {
+  PlanRecord,
+  SubscriptionPayRequest,
+  UserSubscription,
+} from '../../types'
 
 interface PaymentMethod {
   type: string
@@ -72,7 +78,8 @@ interface Props {
   userQuota?: number
   userPaidQuota?: number
   groupRatioMap?: Record<string, number>
-  requiresReplacement?: boolean
+  activeSubscription?: UserSubscription
+  queuedUntil?: number
   onPurchaseSuccess?: () => void | Promise<void>
 }
 
@@ -82,7 +89,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [paying, setPaying] = useState(false)
   const [selectedEpayMethod, setSelectedEpayMethod] = useState('')
-  const [replaceConfirmed, setReplaceConfirmed] = useState(false)
+  const [restartConfirmed, setRestartConfirmed] = useState(false)
   const [balanceConfirmOpen, setBalanceConfirmOpen] = useState(false)
 
   useEffect(() => {
@@ -94,9 +101,14 @@ export function SubscriptionPurchaseDialog(props: Props) {
   }, [props.open, props.epayMethods])
 
   useEffect(() => {
-    setReplaceConfirmed(false)
+    setRestartConfirmed(false)
     setBalanceConfirmOpen(false)
-  }, [props.open, props.plan?.plan.id, props.requiresReplacement])
+  }, [
+    props.open,
+    props.plan?.plan.id,
+    props.activeSubscription?.id,
+    props.plan?.plan.renewal_policy,
+  ])
 
   const plan = props.plan?.plan
   if (!plan) return null
@@ -117,10 +129,10 @@ export function SubscriptionPurchaseDialog(props: Props) {
     plan.currency,
     locale
   )
-  const balanceCost = Math.max(
-    0,
-    parseQuotaFromDollars(Number(plan.price_amount || 0))
-  )
+  const balanceCost =
+    plan.match_balance_quota && totalAmount > 0
+      ? totalAmount
+      : Math.max(0, parseQuotaFromDollars(Number(plan.price_amount || 0)))
   const userPaidQuota = Math.max(
     0,
     Number(props.userPaidQuota ?? props.userQuota ?? 0)
@@ -134,14 +146,34 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const limitReached =
     (props.purchaseLimit || 0) > 0 &&
     (props.purchaseCount || 0) >= (props.purchaseLimit || 0)
-  const replacementBlocked =
-    Boolean(props.requiresReplacement) && !replaceConfirmed
-  const estimatedExpiry = estimatePlanEndTime(plan)
+  const current = props.activeSubscription
+  const exhausted =
+    current &&
+    current.amount_total > 0 &&
+    current.amount_used >= current.amount_total &&
+    !current.quota_windows?.length &&
+    !current.next_reset_time &&
+    (current.quota_reset_period || plan.quota_reset_period) === 'never'
+  const policy = plan.renewal_policy || 'legacy'
+  const renewing = !!current && !exhausted
+  const restart = policy === 'immediate' && renewing
+  const paymentBlocked =
+    paying || limitReached || (restart && !restartConfirmed)
+  const request: SubscriptionPayRequest = { plan_id: plan.id }
+  if (restart && restartConfirmed && current) {
+    request.renewal_target_id = current.id
+  }
+  const previousEnd = Math.max(props.queuedUntil || 0, current?.end_time || 0)
+  const queue = policy === 'queue' && (renewing || !!props.queuedUntil)
+  const expiryBase =
+    queue || (renewing && policy === 'legacy') ? previousEnd * 1000 : undefined
+  const estimatedExpiry = estimatePlanEndTime(plan, expiryBase)
+  const renewalDescription = renewalPolicyDescription(policy, t)
 
   const handlePayStripe = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionStripe({ plan_id: plan.id })
+      const res = await paySubscriptionStripe(request)
       if (res.message === 'success' && res.data?.pay_link) {
         window.open(res.data.pay_link, '_blank')
         toast.success(t('Payment page opened'))
@@ -159,7 +191,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const handlePayCreem = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionCreem({ plan_id: plan.id })
+      const res = await paySubscriptionCreem(request)
       if (res.message === 'success' && res.data?.checkout_url) {
         window.open(res.data.checkout_url, '_blank')
         toast.success(t('Payment page opened'))
@@ -179,7 +211,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const handlePayWaffoPancake = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionWaffoPancake({ plan_id: plan.id })
+      const res = await paySubscriptionWaffoPancake(request)
       if (res.message === 'success' && res.data?.checkout_url) {
         toast.success(t('Redirecting to payment page...'))
         window.location.href = res.data.checkout_url
@@ -205,7 +237,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
     setPaying(true)
     try {
       const res = await paySubscriptionEpay({
-        plan_id: plan.id,
+        ...request,
         payment_method: selectedEpayMethod,
       })
       if (res.message === 'success' && res.url) {
@@ -253,31 +285,22 @@ export function SubscriptionPurchaseDialog(props: Props) {
   const performBalancePayment = async () => {
     setPaying(true)
     try {
-      const res = await paySubscriptionBalance({
-        plan_id: plan.id,
-        replace_existing: Boolean(props.requiresReplacement),
-      })
+      const res = await paySubscriptionBalance(request)
       if (res.success) {
-        toast.success(
-          res.data?.renewed
-            ? t('Subscription renewed successfully')
-            : t('Subscription purchased successfully')
-        )
+        if (res.data?.queued) {
+          toast.success(t('Subscription queued'))
+        } else if (res.data?.renewed) {
+          toast.success(t('Subscription renewed successfully'))
+        } else {
+          toast.success(t('Subscription purchased successfully'))
+        }
         void props.onPurchaseSuccess?.()
         props.onOpenChange(false)
       } else {
         handleServerError(res, t('Payment request failed'))
       }
     } catch (error) {
-      if (getServerErrorStatus(error) === 409) {
-        toast.error(
-          t(
-            'You already have an active subscription with remaining quota for another plan. Use it up, wait until it expires, or ask an administrator to cancel it before purchasing this plan.'
-          )
-        )
-      } else {
-        handleServerError(error, t('Payment request failed'))
-      }
+      handleServerError(error, t('Payment request failed'))
     } finally {
       setPaying(false)
     }
@@ -320,9 +343,19 @@ export function SubscriptionPurchaseDialog(props: Props) {
             </div>
             <div className='flex items-center justify-between gap-4'>
               <span className='text-muted-foreground text-sm'>
-                {t('Effective Time')}
+                {queue ? t('Estimated Start') : t('Effective Time')}
               </span>
-              <span className='text-sm'>{t('Immediately upon payment')}</span>
+              <span className='text-end text-sm tabular-nums'>
+                {queue
+                  ? formatTimestamp(previousEnd)
+                  : t('Immediately upon payment')}
+              </span>
+            </div>
+            <div className='flex items-center justify-between gap-4 text-sm'>
+              <span className='text-muted-foreground'>
+                {t('Renewal policy')}
+              </span>
+              <span className='text-end'>{renewalPolicyLabel(policy, t)}</span>
             </div>
             {estimatedExpiry && (
               <div className='flex items-center justify-between gap-4'>
@@ -497,29 +530,25 @@ export function SubscriptionPurchaseDialog(props: Props) {
 
           <p className='text-muted-foreground text-xs'>
             {t(
-              'Renewing the same plan extends the current expiry. Switching to a different plan ends the current subscription when the new plan takes effect; any remaining quota is not refunded.'
-            )}
+              'One-time purchase. No automatic renewal or extra charge on activation.'
+            )}{' '}
+            {t('Other plans remain active.')} {renewalDescription}
           </p>
 
-          {props.requiresReplacement && (
+          {restart && (
             <Alert variant='destructive'>
               <AlertDescription className='space-y-2 text-xs leading-relaxed'>
-                <div>
-                  {t(
-                    'Switching plans will end your current subscription and the remaining quota will not be refunded.'
-                  )}
-                </div>
                 <label className='flex w-full items-start gap-2'>
                   <Checkbox
                     className='mt-0.5'
-                    checked={replaceConfirmed}
+                    checked={restartConfirmed}
                     onCheckedChange={(checked) =>
-                      setReplaceConfirmed(checked === true)
+                      setRestartConfirmed(checked === true)
                     }
                   />
                   <span>
                     {t(
-                      'I understand switching plans ends my current subscription and the remaining quota is not refunded.'
+                      'I agree to restart this plan and forfeit its remaining time and quota.'
                     )}
                   </span>
                 </label>
@@ -583,11 +612,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
               variant='outline'
               onClick={handlePayBalance}
               disabled={
-                paying ||
-                limitReached ||
-                replacementBlocked ||
-                !allowBalancePay ||
-                insufficientBalance
+                paymentBlocked || !allowBalancePay || insufficientBalance
               }
             >
               {t('Pay with Balance')}
@@ -606,7 +631,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
                       variant='outline'
                       className='flex-1'
                       onClick={handlePayStripe}
-                      disabled={paying || limitReached || replacementBlocked}
+                      disabled={paymentBlocked}
                     >
                       Stripe
                     </Button>
@@ -616,7 +641,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
                       variant='outline'
                       className='flex-1'
                       onClick={handlePayCreem}
-                      disabled={paying || limitReached || replacementBlocked}
+                      disabled={paymentBlocked}
                     >
                       Creem
                     </Button>
@@ -626,7 +651,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
                       variant='outline'
                       className='flex-1'
                       onClick={handlePayWaffoPancake}
-                      disabled={paying || limitReached || replacementBlocked}
+                      disabled={paymentBlocked}
                     >
                       Waffo Pancake
                     </Button>
@@ -644,17 +669,12 @@ export function SubscriptionPurchaseDialog(props: Props) {
                     onValueChange={(v) =>
                       v !== null && setSelectedEpayMethod(v)
                     }
-                    disabled={limitReached || replacementBlocked}
+                    disabled={paymentBlocked}
                     className='flex-1'
                   />
                   <Button
                     onClick={handlePayEpay}
-                    disabled={
-                      paying ||
-                      !selectedEpayMethod ||
-                      limitReached ||
-                      replacementBlocked
-                    }
+                    disabled={paymentBlocked || !selectedEpayMethod}
                   >
                     {t('Pay')}
                   </Button>
@@ -683,16 +703,15 @@ export function SubscriptionPurchaseDialog(props: Props) {
               <span>{t('Available')}</span>
               <span className='font-medium'>{formatQuota(userPaidQuota)}</span>
             </div>
-            {props.requiresReplacement && (
-              <p className='text-destructive'>
-                {t(
-                  'Switching plans will end your current subscription and the remaining quota will not be refunded.'
-                )}
+            {(renewing || queue) && (
+              <p className={cn(restart && 'text-destructive')}>
+                {renewalDescription}
               </p>
             )}
           </div>
         }
         confirmText={t('Pay with Balance')}
+        disabled={paymentBlocked || insufficientBalance || !allowBalancePay}
         isLoading={paying}
         handleConfirm={() => {
           setBalanceConfirmOpen(false)

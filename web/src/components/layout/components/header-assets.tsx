@@ -13,8 +13,8 @@ import {
 } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
 import {
+  fetchSelfSubscription,
   getPublicPlans,
-  getSelfSubscriptionFull,
 } from '@/features/subscriptions/api'
 import { formatWindowDuration } from '@/features/subscriptions/lib'
 import type { UserSubscription } from '@/features/subscriptions/types'
@@ -69,6 +69,7 @@ function SubscriptionDetails(props: {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const plan = props.plan
+  const queued = plan.status === 'queued'
   const windows = plan.quota_windows ?? []
   const limits = windows.length
     ? windows
@@ -83,9 +84,12 @@ function SubscriptionDetails(props: {
   return (
     <section className='space-y-2 border-t py-3 text-xs'>
       <h4 className='text-sm font-medium wrap-anywhere'>
-        {props.title || `${t('Subscription')} #${plan.plan_id}`}
+        {plan.plan_title ||
+          props.title ||
+          `${t('Subscription')} #${plan.plan_id}`}
       </h4>
-      {!props.hidden &&
+      {!queued &&
+        !props.hidden &&
         limits.map((period) => {
           if (!period.quota_limit) {
             return <div key={period.window_seconds}>{t('Unlimited')}</div>
@@ -124,7 +128,8 @@ function SubscriptionDetails(props: {
           )
         })}
       <div className='text-muted-foreground'>
-        {t('Until')}: {formatTimestamp(plan.end_time)}
+        {queued ? t('Estimated Start') : t('Until')}:{' '}
+        {formatTimestamp(queued ? plan.start_time : plan.end_time)}
       </div>
     </section>
   )
@@ -185,23 +190,27 @@ function AssetPopover(props: {
   const subscriptions = useQuery({
     queryKey: ['header-subscriptions', props.userId],
     enabled: props.subscriptions,
-    queryFn: async () =>
-      requireServerSuccess(await getSelfSubscriptionFull()).data
-        ?.subscriptions ?? [],
+    queryFn: fetchSelfSubscription,
     refetchInterval: 60_000,
     meta: { errorToast: false },
   })
   const active = props.subscriptions
-    ? (subscriptions.data ?? [])
+    ? (subscriptions.data?.subscriptions ?? [])
         .map((item) => item.subscription)
         .filter(
           (plan) =>
             plan.status === 'active' && plan.end_time > Date.now() / 1000
         )
     : []
+  const queued = props.subscriptions
+    ? (subscriptions.data?.all_subscriptions ?? [])
+        .map((item) => item.subscription)
+        .filter((plan) => plan.status === 'queued')
+        .sort((first, second) => first.start_time - second.start_time)
+    : []
   const plans = useQuery({
     queryKey: ['header-plans', props.userId],
-    enabled: open && active.length > 0,
+    enabled: open && [...active, ...queued].some((plan) => !plan.plan_title),
     queryFn: async () =>
       requireServerSuccess(await getPublicPlans()).data ?? [],
     staleTime: 300_000,
@@ -324,12 +333,28 @@ function AssetPopover(props: {
               <p className='text-destructive text-xs'>{t('Failed to load')}</p>
             )}
             {subscriptions.isPending && <p>{t('Loading...')}</p>}
-            {subscriptions.isSuccess && !active.length && (
+            {subscriptions.isSuccess && !active.length && !queued.length && (
               <p className='text-muted-foreground text-xs'>
                 {t('No active subscriptions')}
               </p>
             )}
             {active.map((plan) => (
+              <SubscriptionDetails
+                key={plan.id}
+                plan={plan}
+                hidden={hidden}
+                title={
+                  plans.data?.find((entry) => entry.plan.id === plan.plan_id)
+                    ?.plan.title
+                }
+              />
+            ))}
+            {queued.length > 0 && (
+              <div className='text-muted-foreground mb-2 text-xs font-medium'>
+                {t('Pending activation')}
+              </div>
+            )}
+            {queued.map((plan) => (
               <SubscriptionDetails
                 key={plan.id}
                 plan={plan}

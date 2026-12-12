@@ -33,17 +33,15 @@ import type { User } from '@/features/users/types'
 import { useDebounce } from '@/hooks/use-debounce'
 import { toIntlLocale } from '@/i18n/languages'
 import { handleServerError } from '@/lib/handle-server-error'
-import {
-  getServerErrorStatus,
-  getServerMessage,
-} from '@/lib/server-error-message'
+import { getServerMessage } from '@/lib/server-error-message'
 
 import { createUserSubscription } from '../../api'
-import { formatDuration, formatPlanPrice } from '../../lib'
+import {
+  formatDuration,
+  formatPlanPrice,
+  renewalPolicyDescription,
+} from '../../lib'
 import { useSubscriptions } from '../subscriptions-provider'
-
-const conflictingSubscriptionMessage =
-  'This user already has an active subscription for another plan. Cancel it before adding a different plan.'
 
 export function GrantSubscriptionDialog() {
   const { t, i18n } = useTranslation()
@@ -136,11 +134,7 @@ export function GrantSubscriptionDialog() {
         handleServerError(response)
       }
     } catch (error) {
-      if (getServerErrorStatus(error) === 409) {
-        toast.error(t(conflictingSubscriptionMessage))
-      } else {
-        handleServerError(error, t('Operation failed'))
-      }
+      handleServerError(error, t('Operation failed'))
     } finally {
       setGranting(false)
     }
@@ -235,9 +229,8 @@ export function GrantSubscriptionDialog() {
           </div>
 
           <div className='text-muted-foreground bg-muted/40 rounded-md px-3 py-2 text-sm'>
-            {t(
-              'Same-plan grants extend the current expiry date. A user with another active plan must wait for it to expire or have it cancelled first.'
-            )}
+            {t('Other plans remain active.')}{' '}
+            {renewalPolicyDescription(plan?.renewal_policy, t)}
           </div>
         </div>
       </Dialog>
@@ -291,6 +284,15 @@ export function GrantSubscriptionDialog() {
               {plan ? formatDuration(plan, t) : '-'}
             </span>
           </div>
+          <p
+            className={
+              plan?.renewal_policy === 'immediate'
+                ? 'text-destructive'
+                : 'text-muted-foreground'
+            }
+          >
+            {renewalPolicyDescription(plan?.renewal_policy, t)}
+          </p>
           {(plan?.route_groups || []).length > 0 && (
             <div className='flex items-start justify-between gap-3'>
               <span className='text-muted-foreground'>

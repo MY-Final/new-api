@@ -16,12 +16,21 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Crown, ReceiptText, RefreshCw, Sparkles, Check, Wallet } from 'lucide-react'
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Crown,
+  ReceiptText,
+  RefreshCw,
+  Sparkles,
+  Check,
+  Wallet,
+} from 'lucide-react'
+import { useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { EmptyState } from '@/components/empty-state'
+import { ErrorState } from '@/components/error-state'
 import { GroupBadge } from '@/components/group-badge'
 import {
   StatusBadge,
@@ -48,8 +57,8 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import {
+  fetchSelfSubscription,
   getPublicPlans,
-  getSelfSubscriptionFull,
   updateBillingPreference,
 } from '@/features/subscriptions/api'
 import { SubscriptionPurchaseDialog } from '@/features/subscriptions/components/dialogs/subscription-purchase-dialog'
@@ -60,9 +69,11 @@ import {
   formatPlanPrice,
   formatResetPeriod,
   formatWindowDuration,
+  renewalPolicyLabel,
 } from '@/features/subscriptions/lib'
 import type {
   PlanRecord,
+  SelfSubscriptionData,
   UserSubscriptionRecord,
 } from '@/features/subscriptions/types'
 import { toIntlLocale } from '@/i18n/languages'
@@ -71,6 +82,7 @@ import { formatNumber, formatQuota } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { PaymentMethod, TopupInfo } from '../types'
 
@@ -112,7 +124,7 @@ function getBillingPreferenceDescription(
   switch (preference) {
     case 'subscription_first':
       return t(
-        'Use the subscription first; fall back to wallet only when the plan allows it.'
+        'Before your first subscription, requests use the wallet. After that, only eligible plans are used unless you select the wallet.'
       )
     case 'wallet_first':
       return t(
@@ -140,20 +152,44 @@ export function SubscriptionPlansCard({
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
 
-  const [plans, setPlans] = useState<PlanRecord[]>([])
-  const [activeSubscriptions, setActiveSubscriptions] = useState<
-    UserSubscriptionRecord[]
-  >([])
-  const [allSubscriptions, setAllSubscriptions] = useState<
-    UserSubscriptionRecord[]
-  >([])
-  const [groupRatioMap, setGroupRatioMap] = useState<Record<string, number>>(
-    {}
-  )
-  const [billingPreference, setBillingPreference] =
-    useState('subscription_first')
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const queryClient = useQueryClient()
+  const subscriptionKey = ['header-subscriptions', userId]
+  const subscriptions = useQuery({
+    queryKey: subscriptionKey,
+    queryFn: fetchSelfSubscription,
+    meta: { errorToast: false },
+  })
+  const planQuery = useQuery({
+    queryKey: ['header-plans', userId],
+    queryFn: async () =>
+      requireServerSuccess(await getPublicPlans()).data ?? [],
+    meta: { errorToast: false },
+  })
+  const groups = useQuery({
+    queryKey: ['user-groups'],
+    queryFn: async () => requireServerSuccess(await getUserGroups()),
+    meta: { errorToast: false },
+  })
+  const groupRatioMap = useMemo(() => {
+    const ratios: Record<string, number> = {}
+    for (const [groupName, info] of Object.entries(groups.data?.data || {})) {
+      const ratio = Number(info?.ratio)
+      if (Number.isFinite(ratio) && ratio > 0) ratios[groupName] = ratio
+    }
+    return ratios
+  }, [groups.data])
+  const [pendingPreference, setPendingPreference] = useState<string>()
+  const billingPreference =
+    pendingPreference ??
+    subscriptions.data?.billing_preference ??
+    'subscription_first'
+  const plans = planQuery.data ?? []
+  const activeSubscriptions = subscriptions.data?.subscriptions ?? []
+  const allSubscriptions =
+    subscriptions.data?.all_subscriptions ?? activeSubscriptions
+  const refreshing = subscriptions.isFetching || planQuery.isFetching
+  const loadError = subscriptions.isError || planQuery.isError
 
   const [purchaseOpen, setPurchaseOpen] = useState(false)
   const [selectedPlan, setSelectedPlan] = useState<PlanRecord | null>(null)
@@ -168,118 +204,80 @@ export function SubscriptionPlansCard({
     [topupInfo?.pay_methods]
   )
 
-  const fetchPlans = useCallback(async () => {
-    try {
-      const res = requireServerSuccess(await getPublicPlans())
-      if (res.success) {
-        setPlans(res.data || [])
-      }
-    } catch (error) {
-      handleServerError(error)
-      setPlans([])
-    }
-  }, [])
-
-  const fetchSelfSubscription = useCallback(async () => {
-    try {
-      const res = requireServerSuccess(await getSelfSubscriptionFull())
-      if (res.success && res.data) {
-        setBillingPreference(
-          res.data.billing_preference || 'subscription_first'
-        )
-        setActiveSubscriptions(res.data.subscriptions || [])
-        setAllSubscriptions(res.data.all_subscriptions || [])
-      }
-    } catch (error) {
-      handleServerError(error)
-    }
-  }, [])
-
-  const fetchUserGroups = useCallback(async () => {
-    try {
-      const res = await getUserGroups()
-      if (res.success && res.data) {
-        const nextMap: Record<string, number> = {}
-        for (const [groupName, info] of Object.entries(res.data)) {
-          const ratio = Number(info?.ratio)
-          if (Number.isFinite(ratio) && ratio > 0) {
-            nextMap[groupName] = ratio
-          }
-        }
-        setGroupRatioMap(nextMap)
-      }
-    } catch {
-      // Optional enrichment: keep plan cards functional if group ratios fail to load.
-    }
-  }, [])
-
-  useEffect(() => {
-    const init = async () => {
-      setLoading(true)
-      await Promise.all([
-        fetchPlans(),
-        fetchSelfSubscription(),
-        fetchUserGroups(),
-      ])
-      setLoading(false)
-    }
-    init()
-  }, [fetchPlans, fetchSelfSubscription, fetchUserGroups])
-
-  const handleRefresh = async () => {
-    setRefreshing(true)
-    try {
-      await fetchSelfSubscription()
-    } finally {
-      setRefreshing(false)
-    }
+  const handleRefresh = () => {
+    void subscriptions.refetch({ cancelRefetch: false })
+    void planQuery.refetch({ cancelRefetch: false })
   }
 
   const handlePreferenceChange = async (pref: string) => {
-    const previous = billingPreference
-    setBillingPreference(pref)
+    setPendingPreference(pref)
     try {
       const res = await updateBillingPreference(pref)
       if (res.success) {
         toast.success(t('Updated successfully'))
         const normalized = res.data?.billing_preference || pref
-        setBillingPreference(normalized)
+        queryClient.setQueryData<SelfSubscriptionData>(
+          subscriptionKey,
+          (previous) =>
+            previous && { ...previous, billing_preference: normalized }
+        )
       } else {
         handleServerError(res, t('Update failed'))
-        setBillingPreference(previous)
       }
     } catch (error) {
       handleServerError(error, t('Request failed'))
-      setBillingPreference(previous)
+    } finally {
+      setPendingPreference(undefined)
     }
   }
 
   const hasActive = activeSubscriptions.length > 0
   const hasAny = allSubscriptions.length > 0
+  const expiredCount = allSubscriptions.filter(
+    ({ subscription }) =>
+      subscription.status === 'expired' ||
+      (subscription.status === 'active' &&
+        subscription.end_time <= Date.now() / 1000)
+  ).length
+  const selectedPlanId = selectedPlan?.plan.id
+  const samePlan = activeSubscriptions.find(
+    ({ subscription }) => subscription.plan_id === selectedPlanId
+  )?.subscription
+  const queuedUntil = allSubscriptions.reduce(
+    (end, { subscription }) =>
+      subscription.status === 'queued' &&
+      subscription.plan_id === selectedPlanId
+        ? Math.max(end, subscription.end_time)
+        : end,
+    0
+  )
   const disablePref = !hasActive
   const isSubPref =
     billingPreference === 'subscription_first' ||
     billingPreference === 'subscription_only'
 
-  const planPurchaseCountMap = useMemo(() => {
-    const map = new Map<number, number>()
+  const purchaseCounts = useMemo(() => {
+    if (subscriptions.data?.purchase_counts) {
+      return subscriptions.data.purchase_counts
+    }
+    const counts: Record<number, number> = {}
     for (const sub of allSubscriptions) {
       const planId = sub?.subscription?.plan_id
       if (!planId) continue
-      map.set(planId, (map.get(planId) || 0) + 1)
+      counts[planId] = (counts[planId] || 0) + 1
     }
-    return map
-  }, [allSubscriptions])
+    return counts
+  }, [allSubscriptions, subscriptions.data?.purchase_counts])
 
   const planTitleMap = useMemo(() => {
     const map = new Map<number, string>()
-    for (const p of plans) {
+    for (const p of planQuery.data ?? []) {
       if (p?.plan?.id) {
         map.set(p.plan.id, p.plan.title || '')
       }
     }
     return map
-  }, [plans])
+  }, [planQuery.data])
 
   const getRemainingDays = (sub: UserSubscriptionRecord) => {
     const endTime = sub?.subscription?.end_time || 0
@@ -295,7 +293,7 @@ export function SubscriptionPlansCard({
     return Math.round((used / total) * 100)
   }
 
-  if (loading) {
+  if (subscriptions.isPending || planQuery.isPending) {
     return (
       <div className='space-y-6'>
         <Skeleton className='h-14 w-full rounded-xl' />
@@ -305,6 +303,15 @@ export function SubscriptionPlansCard({
           ))}
         </div>
       </div>
+    )
+  }
+
+  if (!subscriptions.data || !planQuery.data) {
+    return (
+      <ErrorState
+        title={t('Failed to load subscriptions')}
+        onRetry={handleRefresh}
+      />
     )
   }
 
@@ -319,7 +326,7 @@ export function SubscriptionPlansCard({
         <div className='flex min-w-0 flex-wrap items-center gap-2'>
           {!hasAny && (
             <div className='flex items-center gap-2'>
-              <Crown className='text-amber-500 h-4 w-4 shrink-0' />
+              <Crown className='h-4 w-4 shrink-0 text-amber-500' />
               <span className='text-sm font-medium'>
                 {t('My Subscriptions')}
               </span>
@@ -340,12 +347,11 @@ export function SubscriptionPlansCard({
             ) : (
               <span className='text-muted-foreground'>{t('No Active')}</span>
             )}
-            {allSubscriptions.length > activeSubscriptions.length && (
+            {expiredCount > 0 && (
               <>
                 <span className='text-muted-foreground/30'>·</span>
                 <span className='text-muted-foreground'>
-                  {allSubscriptions.length - activeSubscriptions.length}{' '}
-                  {t('expired')}
+                  {expiredCount} {t('expired')}
                 </span>
               </>
             )}
@@ -387,6 +393,7 @@ export function SubscriptionPlansCard({
               },
             ]}
             value={billingPreference}
+            disabled={subscriptions.isError || !!pendingPreference}
             onValueChange={(v) => v !== null && handlePreferenceChange(v)}
           >
             <SelectTrigger
@@ -443,19 +450,21 @@ export function SubscriptionPlansCard({
         </div>
       </div>
 
-      {disablePref && isSubPref && (
-        <p className='text-muted-foreground mt-2 text-xs'>
-          {billingPreference === 'subscription_only'
-            ? t(
-                'Preference saved as {{pref}}, but no active subscription. Requests will be rejected.',
-                { pref: t('Subscription Only') }
-              )
-            : t(
-                'Preference saved as {{pref}}, but no active subscription. Wallet will be used automatically.',
-                { pref: t('Subscription First') }
-              )}
+      {loadError && (
+        <p className='text-destructive mt-2 text-xs' role='alert'>
+          {t('Failed to load subscriptions')}
         </p>
       )}
+      {disablePref &&
+        isSubPref &&
+        (hasAny || billingPreference === 'subscription_only') && (
+          <p className='text-muted-foreground mt-2 text-xs'>
+            {t(
+              'Preference saved as {{pref}}, but no active subscription. Requests will be rejected.',
+              { pref: getBillingPreferenceLabel(billingPreference, t) }
+            )}
+          </p>
+        )}
       {hasAny && (
         <p className='text-muted-foreground mt-2 text-xs leading-5'>
           {getBillingPreferenceDescription(billingPreference, t)}
@@ -470,6 +479,14 @@ export function SubscriptionPlansCard({
         <p className='text-muted-foreground mt-2 text-xs leading-5'>
           {t(
             'Subscription payments use each plan route multiplier. Wallet payments use the normal route multiplier and do not consume subscription quota.'
+          )}
+          {activeSubscriptions.length > 1 && (
+            <>
+              {' '}
+              {t(
+                'For the same group, the eligible subscription that expires first is used first.'
+              )}
+            </>
           )}
         </p>
       )}
@@ -491,11 +508,15 @@ export function SubscriptionPlansCard({
                 totalAmount > 0 ? Math.max(0, totalAmount - usedAmount) : 0
               const quotaWindows = subscription?.quota_windows || []
               const hasQuotaWindows = quotaWindows.length > 0
-              const planTitle = planTitleMap.get(subscription?.plan_id) || ''
+              const planTitle =
+                subscription.plan_title ||
+                planTitleMap.get(subscription?.plan_id) ||
+                ''
               const remainDays = getRemainingDays(sub)
               const usagePercent = getUsagePercent(sub)
               const now = Date.now() / 1000
-              const isExpired = (subscription?.end_time || 0) < now
+              const isExpired = (subscription?.end_time || 0) <= now
+              const isQueued = subscription.status === 'queued'
               const isCancelled = subscription?.status === 'cancelled'
               const isActive = subscription?.status === 'active' && !isExpired
               const nextResetTime = subscription?.next_reset_time ?? 0
@@ -514,6 +535,14 @@ export function SubscriptionPlansCard({
                     copyable={false}
                   />
                 )
+              } else if (isQueued) {
+                statusBadge = (
+                  <StatusBadge
+                    label={t('Pending activation')}
+                    variant='info'
+                    copyable={false}
+                  />
+                )
               } else if (isCancelled) {
                 statusBadge = (
                   <StatusBadge
@@ -527,6 +556,8 @@ export function SubscriptionPlansCard({
               let endTimeLabel = t('Expired at')
               if (isActive) {
                 endTimeLabel = t('Until')
+              } else if (isQueued) {
+                endTimeLabel = t('Estimated Expiry')
               } else if (isCancelled) {
                 endTimeLabel = t('Cancelled at')
               }
@@ -637,6 +668,18 @@ export function SubscriptionPlansCard({
                   )}
 
                   <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3'>
+                    {isQueued && (
+                      <div className='bg-muted/25 rounded-lg border px-3 py-2'>
+                        <div className='text-muted-foreground text-[11px]'>
+                          {t('Estimated Start')}
+                        </div>
+                        <div className='mt-0.5 text-xs font-medium tabular-nums'>
+                          {new Date(
+                            subscription.start_time * 1000
+                          ).toLocaleString(locale)}
+                        </div>
+                      </div>
+                    )}
                     <div className='bg-muted/25 rounded-lg border px-3 py-2'>
                       <div className='text-muted-foreground text-[11px]'>
                         {endTimeLabel}
@@ -774,7 +817,7 @@ export function SubscriptionPlansCard({
                 const durationLabel = formatDuration(plan, t)
                 const isPopular = index === 0 && plans.length > 1
                 const limit = Number(plan.max_purchase_per_user || 0)
-                const count = planPurchaseCountMap.get(plan.id) || 0
+                const count = purchaseCounts[plan.id] || 0
                 const reached = limit > 0 && count >= limit
 
                 let primaryQuotaLabel: string | null = null
@@ -784,6 +827,7 @@ export function SubscriptionPlansCard({
                 }
 
                 const benefits = [
+                  `${t('Renewal policy')}: ${renewalPolicyLabel(plan.renewal_policy, t)}`,
                   formatResetPeriod(plan, t) !== t('No Reset')
                     ? `${t('Quota Reset')}: ${formatResetPeriod(plan, t)}`
                     : null,
@@ -962,6 +1006,7 @@ export function SubscriptionPlansCard({
                         <Button
                           variant={isPopular ? 'default' : 'outline'}
                           className='w-full'
+                          disabled={loadError || refreshing}
                           onClick={() => {
                             setSelectedPlan(p)
                             setPurchaseOpen(true)
@@ -992,11 +1037,11 @@ export function SubscriptionPlansCard({
       </div>
 
       <SubscriptionPurchaseDialog
-        open={purchaseOpen}
+        open={purchaseOpen && !loadError}
         onOpenChange={(open) => {
           setPurchaseOpen(open)
           if (!open) {
-            fetchSelfSubscription()
+            handleRefresh()
           }
         }}
         plan={selectedPlan}
@@ -1015,16 +1060,10 @@ export function SubscriptionPlansCard({
             : undefined
         }
         purchaseCount={
-          selectedPlan?.plan?.id
-            ? planPurchaseCountMap.get(selectedPlan.plan.id)
-            : undefined
+          selectedPlanId ? purchaseCounts[selectedPlanId] : undefined
         }
-        requiresReplacement={activeSubscriptions.some(
-          (sub) =>
-            sub?.subscription?.plan_id &&
-            selectedPlan?.plan?.id &&
-            sub.subscription.plan_id !== selectedPlan.plan.id
-        )}
+        activeSubscription={samePlan}
+        queuedUntil={queuedUntil}
       />
       <SubscriptionUsageDialog
         open={usageDialogOpen}

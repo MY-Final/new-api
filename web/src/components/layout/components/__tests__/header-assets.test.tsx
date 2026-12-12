@@ -36,6 +36,9 @@ function mount(status = {}, subscriptions = [plan]) {
       '/api/user/self': user,
       '/api/subscription/self': {
         subscriptions: subscriptions.map((subscription) => ({ subscription })),
+        all_subscriptions: subscriptions.map((subscription) => ({
+          subscription,
+        })),
       },
       '/api/subscription/plans': [{ plan: { id: 7, title: 'Pro' } }],
     }
@@ -86,11 +89,13 @@ it('counts only active plans and omits wallet actions in subscription-only mode'
     plan,
     { ...plan, id: 2 },
     { ...plan, id: 3, end_time: 1 },
+    { ...plan, id: 4, status: 'queued' },
   ])
   await screen.findByText('×2')
   await userEvent
     .setup()
     .click(screen.getByRole('button', { name: 'My assets' }))
   await screen.findByRole('link', { name: 'Subscription Plans' })
+  expect(await screen.findByText('Pending activation')).toBeVisible()
   expect(screen.queryByRole('link', { name: 'Wallet' })).not.toBeInTheDocument()
 })

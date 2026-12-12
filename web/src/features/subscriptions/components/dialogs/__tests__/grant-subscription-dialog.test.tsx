@@ -153,11 +153,11 @@ describe('GrantSubscriptionDialog', () => {
     expect(mocks.setOpen).toHaveBeenCalledWith(null)
   })
 
-  test('explains when the user already has a different active plan', async () => {
+  test('shows the server error without advising cancellation of other plans', async () => {
     mocks.createUserSubscription.mockRejectedValue({
       response: {
         status: 409,
-        data: { success: false },
+        data: { success: false, message: 'Subscription plan is not enabled' },
       },
     })
     const user = await selectUserAndReview()
@@ -166,7 +166,7 @@ describe('GrantSubscriptionDialog', () => {
 
     await waitFor(() => {
       expect(mocks.toast.error).toHaveBeenCalledWith(
-        'This user already has an active subscription for another plan. Cancel it before adding a different plan.'
+        'Subscription plan is not enabled'
       )
     })
     expect(mocks.triggerRefresh).not.toHaveBeenCalled()

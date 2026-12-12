@@ -45,6 +45,8 @@ export type SubscriptionQuotaWindowUsage = z.infer<
   typeof subscriptionQuotaWindowUsageSchema
 >
 
+export const renewalPolicySchema = z.enum(['queue', 'immediate', 'legacy'])
+
 export const subscriptionPlanSchema = z.object({
   id: z.number(),
   title: z.string(),
@@ -56,10 +58,12 @@ export const subscriptionPlanSchema = z.object({
   custom_seconds: z.number().optional(),
   quota_reset_period: z.enum(['never', 'daily', 'weekly', 'monthly', 'custom']),
   quota_reset_custom_seconds: z.number().optional(),
+  renewal_policy: renewalPolicySchema.optional(),
+  match_balance_quota: z.boolean().optional(),
   enabled: z.boolean(),
   sort_order: z.number(),
   allow_balance_pay: z.boolean().optional().default(true),
-  allow_wallet_overflow: z.boolean().optional().default(true),
+  allow_wallet_overflow: z.boolean().optional().default(false),
   max_purchase_per_user: z.number(),
   max_concurrency: z.number().optional(),
   max_output_tokens: z.number().optional(),
@@ -89,6 +93,10 @@ export const userSubscriptionSchema = z.object({
   id: z.number(),
   user_id: z.number(),
   plan_id: z.number(),
+  plan_title: z.string().optional(),
+  renewal_policy: renewalPolicySchema.optional(),
+  quota_reset_period:
+    subscriptionPlanSchema.shape.quota_reset_period.optional(),
   status: z.string(),
   source: z.string().optional(),
   start_time: z.number(),
@@ -249,7 +257,7 @@ export interface PlanPayload {
 export interface SubscriptionPayRequest {
   plan_id: number
   payment_method?: string
-  replace_existing?: boolean
+  renewal_target_id?: number
 }
 
 export interface SubscriptionPayResponse {
@@ -273,6 +281,7 @@ export interface SubscriptionPayResponse {
 
 export interface SubscriptionBalancePayData {
   renewed: boolean
+  queued?: boolean
   end_time: number
   upgrade_group: string
   route_groups: string[]
@@ -310,6 +319,7 @@ export interface SubscriptionResetResult {
 
 export interface SelfSubscriptionData {
   billing_preference: string
+  purchase_counts?: Record<number, number>
   subscriptions: UserSubscriptionRecord[]
   all_subscriptions: UserSubscriptionRecord[]
 }

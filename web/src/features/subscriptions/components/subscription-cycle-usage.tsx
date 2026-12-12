@@ -37,7 +37,11 @@ export function SubscriptionCycleUsage(props: SubscriptionCycleUsageProps) {
     <div className='space-y-4'>
       <div className='flex items-start justify-between gap-3'>
         <div className='text-muted-foreground space-y-1 text-xs leading-relaxed'>
-          <p>{t('Each paid purchase or renewal starts a new usage period.')}</p>
+          <p>
+            {t(
+              'Each subscription term starts a new usage period upon activation.'
+            )}
+          </p>
           <p>
             {t(
               'Only retained subscription consumption logs are counted. Wallet requests are excluded; cleared logs cannot be recovered.'

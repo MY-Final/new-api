@@ -272,10 +272,28 @@ describe('API keys mutate drawer Auto group integration', () => {
     }
   )
 
-  test('shows subscription discounts beside the original ratio in the create drawer', async () => {
+  test('shows the earliest usable subscription ratio, not the lowest one, beside the original ratio', async () => {
     installApiFixtures([], {
       billing_preference: 'subscription_first',
       subscriptions: [
+        {
+          subscription: {
+            status: 'active',
+            end_time: Date.now() / 1000 + 7200,
+            route_groups: ['vip'],
+            route_group_ratios: { vip: 0.5 },
+          },
+        },
+        {
+          subscription: {
+            status: 'active',
+            end_time: Date.now() / 1000 + 1800,
+            amount_total: 1000,
+            amount_used: 1000,
+            route_groups: ['vip'],
+            route_group_ratios: { vip: 0.75 },
+          },
+        },
         {
           subscription: {
             status: 'active',

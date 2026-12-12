@@ -89,6 +89,8 @@ import {
   PLAN_FORM_DEFAULTS,
   planToFormValues,
   formValuesToPlanPayload,
+  renewalPolicyDescription,
+  renewalPolicyLabel,
   type PlanFormValues,
 } from '../lib'
 import type { PlanRecord } from '../types'
@@ -176,6 +178,17 @@ export function SubscriptionsMutateDrawer({
   const durationUnit = form.watch('duration_unit')
   const resetPeriod = form.watch('quota_reset_period')
   const planCurrency = form.watch('currency')
+  const matchBalance = form.watch('match_balance_quota')
+  const renewalPolicies = (['queue', 'immediate', 'legacy'] as const)
+    .filter(
+      (policy) =>
+        policy !== 'legacy' ||
+        (!matchBalance &&
+          isEdit &&
+          (!currentRow?.plan.renewal_policy ||
+            currentRow.plan.renewal_policy === 'legacy'))
+    )
+    .map((policy) => ({ value: policy, label: renewalPolicyLabel(policy, t) }))
   const quotaWindows = form.watch('quota_windows')
   const routeGroupRatios = form.watch('route_group_ratios')
   const routeGroupCostRatios = form.watch('route_group_cost_ratios')
@@ -478,6 +491,7 @@ export function SubscriptionsMutateDrawer({
                             })
                           }
                           value={planCurrency}
+                          disabled={matchBalance}
                         >
                           <SelectTrigger
                             className='w-28 shrink-0'
@@ -517,7 +531,8 @@ export function SubscriptionsMutateDrawer({
                           {...field}
                           type='number'
                           min={0}
-                          disabled={hasQuotaWindows}
+                          value={matchBalance ? watchedPrice : field.value}
+                          disabled={hasQuotaWindows || matchBalance}
                           step={tokensOnly ? 1 : 0.01}
                           placeholder={
                             tokensOnly
@@ -533,25 +548,76 @@ export function SubscriptionsMutateDrawer({
                           }
                         />
                       </FormControl>
-                      <FormDescription>
-                        {hasQuotaWindows
-                          ? t(
-                              'Legacy total quota is ignored while rolling windows are configured.'
-                            )
-                          : t(
-                              'Total quota included in the plan, usable per billing period. 0 means unlimited.'
-                            )}
-                      </FormDescription>
+                      {!matchBalance && (
+                        <FormDescription>
+                          {hasQuotaWindows
+                            ? t(
+                                'Legacy total quota is ignored while rolling windows are configured.'
+                              )
+                            : t(
+                                'Total quota included in the plan, usable per billing period. 0 means unlimited.'
+                              )}
+                        </FormDescription>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}
                 />
               </div>
 
+              <FormField
+                control={form.control}
+                name='match_balance_quota'
+                render={({ field }) => (
+                  <FormItem>
+                    <div className='flex items-center gap-2'>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          disabled={hasQuotaWindows || planCurrency !== 'CNY'}
+                          onCheckedChange={(checked) => {
+                            field.onChange(checked)
+                            if (!checked) return
+                            form.setValue('allow_balance_pay', true, {
+                              shouldDirty: true,
+                            })
+                            form.setValue('upgrade_group', '', {
+                              shouldDirty: true,
+                            })
+                            form.setValue('downgrade_group', '', {
+                              shouldDirty: true,
+                            })
+                            form.setValue('quota_reset_period', 'never', {
+                              shouldDirty: true,
+                            })
+                            if (
+                              form.getValues('renewal_policy') === 'legacy' ||
+                              (!isEdit &&
+                                !form.getFieldState('renewal_policy').isDirty)
+                            ) {
+                              form.setValue('renewal_policy', 'immediate', {
+                                shouldDirty: true,
+                              })
+                            }
+                          }}
+                        />
+                      </FormControl>
+                      <FormLabel>{t('Match wallet cost')}</FormLabel>
+                    </div>
+                    <FormDescription>
+                      {t(
+                        'For CNY plans without rolling windows, the subscription quota equals the wallet cost. No periodic reset or automatic wallet fallback.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
               <p className='text-muted-foreground rounded-lg border border-dashed px-3 py-2 text-xs leading-5'>
-                {t(
-                  "Plan price and usage quota are separate. Price is charged in the selected payment currency. Quota is the internal usage limit and follows the site's display currency; changing a custom currency symbol or display rate does not change the amount charged."
-                )}{' '}
+                {!matchBalance &&
+                  t(
+                    "Plan price and usage quota are separate. Price is charged in the selected payment currency. Quota is the internal usage limit and follows the site's display currency; changing a custom currency symbol or display rate does not change the amount charged."
+                  )}{' '}
                 {t(
                   'Subscription payments use the plan route multiplier. Wallet payments use the normal route multiplier and never consume subscription quota.'
                 )}
@@ -566,6 +632,7 @@ export function SubscriptionsMutateDrawer({
                       <FormLabel>{t('Upgrade Group')}</FormLabel>
                       <FormControl>
                         <Combobox
+                          disabled={matchBalance}
                           options={[
                             { value: '__none__', label: t('No Upgrade') },
                             ...groupOptions.map((g) => ({
@@ -594,6 +661,7 @@ export function SubscriptionsMutateDrawer({
                       <FormLabel>{t('Downgrade Group')}</FormLabel>
                       <FormControl>
                         <Combobox
+                          disabled={matchBalance}
                           options={[
                             {
                               value: '__none__',
@@ -894,7 +962,7 @@ export function SubscriptionsMutateDrawer({
                 />
               </div>
 
-              <div className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
+              <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
                 <FormField
                   control={form.control}
                   name='enabled'
@@ -929,33 +997,12 @@ export function SubscriptionsMutateDrawer({
                       <FormControl>
                         <Switch
                           checked={field.value}
+                          disabled={matchBalance}
                           onCheckedChange={field.onChange}
                         />
                       </FormControl>
                       <FormLabel className='!mt-0'>
                         {t('Allow balance redemption')}
-                      </FormLabel>
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name='allow_wallet_overflow'
-                  render={({ field }) => (
-                    <FormItem
-                      className={sideDrawerSwitchItemClassName(
-                        'min-h-0 flex-row items-center justify-start gap-2 rounded-lg border px-3 py-3'
-                      )}
-                    >
-                      <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                      <FormLabel className='!mt-0'>
-                        {t('Allow automatic wallet fallback')}
                       </FormLabel>
                     </FormItem>
                   )}
@@ -971,6 +1018,43 @@ export function SubscriptionsMutateDrawer({
                 </IconBadge>
                 {t('Duration Settings')}
               </h3>
+
+              <FormField
+                control={form.control}
+                name='renewal_policy'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Renewal policy')}</FormLabel>
+                    <Select
+                      items={renewalPolicies}
+                      value={field.value}
+                      onValueChange={field.onChange}
+                    >
+                      <FormControl>
+                        <SelectTrigger
+                          className='w-full'
+                          aria-label={t('Renewal policy')}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          {renewalPolicies.map((policy) => (
+                            <SelectItem key={policy.value} value={policy.value}>
+                              {policy.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    <FormDescription>
+                      {renewalPolicyDescription(field.value, t)}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
 
               <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
                 <FormField
@@ -1088,7 +1172,7 @@ export function SubscriptionsMutateDrawer({
                         }))}
                         onValueChange={field.onChange}
                         value={field.value}
-                        disabled={hasQuotaWindows}
+                        disabled={hasQuotaWindows || matchBalance}
                       >
                         <FormControl>
                           <SelectTrigger>
@@ -1147,7 +1231,7 @@ export function SubscriptionsMutateDrawer({
                   </h3>
                   <p className='text-muted-foreground mt-1 text-xs'>
                     {t(
-                      'Each request cost counts toward every configured window. When a window is exhausted, Subscription First can fall back to wallet only if automatic wallet fallback is enabled.'
+                      'Each request cost counts toward every configured window. An exhausted window blocks this plan without charging the wallet.'
                     )}
                   </p>
                 </div>
@@ -1163,6 +1247,7 @@ export function SubscriptionsMutateDrawer({
                       variant='outline'
                       size='sm'
                       onClick={() => addQuotaWindow(preset.seconds)}
+                      disabled={matchBalance}
                     >
                       <Plus className='mr-1 h-3.5 w-3.5' />
                       {preset.label}
@@ -1173,6 +1258,7 @@ export function SubscriptionsMutateDrawer({
                     variant='outline'
                     size='sm'
                     onClick={() => addQuotaWindow(24 * 60 * 60)}
+                    disabled={matchBalance}
                   >
                     <Plus className='mr-1 h-3.5 w-3.5' />
                     {t('Custom Window')}

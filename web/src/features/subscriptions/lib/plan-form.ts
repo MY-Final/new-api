@@ -22,7 +22,11 @@ import { z } from 'zod'
 import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
 import { randomId } from '@/lib/utils'
 
-import type { SubscriptionPlan, PlanPayload } from '../types'
+import {
+  renewalPolicySchema,
+  type SubscriptionPlan,
+  type PlanPayload,
+} from '../types'
 
 export interface PlanQuotaWindowFormValue {
   window_seconds: number
@@ -51,6 +55,8 @@ export function getPlanFormSchema(t: TFunction) {
       sort_order: z.coerce.number(),
       allow_balance_pay: z.boolean(),
       allow_wallet_overflow: z.boolean(),
+      renewal_policy: renewalPolicySchema,
+      match_balance_quota: z.boolean(),
       max_purchase_per_user: z.coerce.number().min(0),
       max_concurrency: z.coerce.number().int().min(0),
       max_output_tokens: z.coerce
@@ -87,6 +93,20 @@ export function getPlanFormSchema(t: TFunction) {
       waffo_pancake_product_id: z.string().optional(),
     })
     .superRefine((value, ctx) => {
+      if (
+        value.match_balance_quota &&
+        (value.currency !== 'CNY' ||
+          value.price_amount <= 0 ||
+          value.quota_windows.length > 0)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['match_balance_quota'],
+          message: t(
+            'Matching quota requires a positive CNY price and no rolling windows'
+          ),
+        })
+      }
       const seen = new Set<number>()
       for (const [index, window] of value.quota_windows.entries()) {
         if (seen.has(window.window_seconds)) {
@@ -116,7 +136,9 @@ export const PLAN_FORM_DEFAULTS: PlanFormValues = {
   enabled: true,
   sort_order: 0,
   allow_balance_pay: true,
-  allow_wallet_overflow: true,
+  allow_wallet_overflow: false,
+  renewal_policy: 'queue',
+  match_balance_quota: false,
   max_purchase_per_user: 0,
   max_concurrency: 0,
   max_output_tokens: 4096,
@@ -146,7 +168,9 @@ export function planToFormValues(plan: SubscriptionPlan): PlanFormValues {
     enabled: plan.enabled !== false,
     sort_order: Number(plan.sort_order || 0),
     allow_balance_pay: plan.allow_balance_pay !== false,
-    allow_wallet_overflow: plan.allow_wallet_overflow !== false,
+    allow_wallet_overflow: false,
+    renewal_policy: plan.renewal_policy || 'legacy',
+    match_balance_quota: plan.match_balance_quota === true,
     max_purchase_per_user: Number(plan.max_purchase_per_user || 0),
     max_concurrency: Number(plan.max_concurrency || 0),
     max_output_tokens: Number(plan.max_output_tokens || 4096),
@@ -198,13 +222,19 @@ export function formValuesToPlanPayload(values: PlanFormValues): PlanPayload {
       max_purchase_per_user: Number(values.max_purchase_per_user || 0),
       max_concurrency: Number(values.max_concurrency || 0),
       max_output_tokens: Number(values.max_output_tokens),
-      total_amount: parseQuotaFromDollars(Number(values.total_amount || 0)),
+      total_amount: parseQuotaFromDollars(
+        Number(
+          (values.match_balance_quota
+            ? values.price_amount
+            : values.total_amount) || 0
+        )
+      ),
       quota_windows: values.quota_windows.map((window, index) => ({
         window_seconds: Number(window.window_seconds || 0),
         quota_limit: parseQuotaFromDollars(Number(window.quota_amount || 0)),
         sort_order: index,
       })),
-      allow_wallet_overflow: values.allow_wallet_overflow,
+      allow_wallet_overflow: false,
       upgrade_group: values.upgrade_group || '',
       route_groups: [
         ...new Set(

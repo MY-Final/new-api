@@ -52,10 +52,7 @@ import { Switch } from '@/components/ui/switch'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatQuota } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
-import {
-  getServerErrorStatus,
-  getServerMessage,
-} from '@/lib/server-error-message'
+import { getServerMessage } from '@/lib/server-error-message'
 
 import {
   getAdminPlans,
@@ -69,6 +66,7 @@ import {
   formatPlanPrice,
   formatTimestamp,
   formatWindowDuration,
+  renewalPolicyDescription,
 } from '../../lib'
 import type { PlanRecord, UserSubscriptionRecord } from '../../types'
 import { SubscriptionCycleUsageDialog } from './subscription-cycle-usage-dialog'
@@ -106,6 +104,15 @@ function SubscriptionStatusBadge(props: {
       />
     )
   }
+  if (props.sub.status === 'queued') {
+    return (
+      <StatusBadge
+        label={props.t('Pending activation')}
+        variant='info'
+        copyable={false}
+      />
+    )
+  }
   return (
     <StatusBadge
       label={props.t('Expired')}
@@ -124,6 +131,10 @@ export function UserSubscriptionsDialog(props: Props) {
   const [subs, setSubs] = useState<UserSubscriptionRecord[]>([])
   const [usageOpen, setUsageOpen] = useState(false)
   const [selectedPlanId, setSelectedPlanId] = useState<string>('')
+  const [confirmRestart, setConfirmRestart] = useState(false)
+  const selectedPlan = plans.find(
+    ({ plan }) => plan.id === Number(selectedPlanId)
+  )?.plan
   const [resetting, setResetting] = useState(false)
   const [advanceResetTime, setAdvanceResetTime] = useState(true)
   const [resetAction, setResetAction] = useState<{
@@ -171,6 +182,7 @@ export function UserSubscriptionsDialog(props: Props) {
   useEffect(() => {
     if (props.open && props.user?.id) {
       setSelectedPlanId('')
+      setConfirmRestart(false)
       setUsageOpen(false)
       loadData()
     }
@@ -195,17 +207,10 @@ export function UserSubscriptionsDialog(props: Props) {
         handleServerError(res)
       }
     } catch (error) {
-      if (getServerErrorStatus(error) === 409) {
-        toast.error(
-          t(
-            'This user already has an active subscription for another plan. Cancel it before adding a different plan.'
-          )
-        )
-      } else {
-        handleServerError(error, t('Request failed'))
-      }
+      handleServerError(error, t('Request failed'))
     } finally {
       setCreating(false)
+      setConfirmRestart(false)
     }
   }
 
@@ -302,13 +307,32 @@ export function UserSubscriptionsDialog(props: Props) {
                 placeholder={t('Select subscription plan')}
               />
               <Button
-                onClick={handleCreate}
-                disabled={creating || !selectedPlanId}
+                onClick={() => {
+                  if (
+                    selectedPlan?.renewal_policy === 'immediate' &&
+                    subs.some(
+                      ({ subscription }) =>
+                        subscription.plan_id === selectedPlan.id &&
+                        subscription.status === 'active'
+                    )
+                  ) {
+                    setConfirmRestart(true)
+                  } else {
+                    void handleCreate()
+                  }
+                }}
+                disabled={loading || creating || !selectedPlan}
               >
                 <Plus className='mr-1 h-4 w-4' />
                 {t('Add subscription')}
               </Button>
             </div>
+            {selectedPlan && (
+              <p className='text-muted-foreground text-xs'>
+                {t('Other plans remain active.')}{' '}
+                {renewalPolicyDescription(selectedPlan.renewal_policy, t)}
+              </p>
+            )}
 
             <StaticDataTable
               data={loading ? [] : subs}
@@ -332,7 +356,9 @@ export function UserSubscriptionsDialog(props: Props) {
                     return (
                       <div>
                         <div className='font-medium'>
-                          {planTitleMap.get(sub.plan_id) || `#${sub.plan_id}`}
+                          {sub.plan_title ||
+                            planTitleMap.get(sub.plan_id) ||
+                            `#${sub.plan_id}`}
                         </div>
                         <div className='text-muted-foreground text-sm'>
                           {t('Source')}: {sub.source || '-'}
@@ -364,10 +390,16 @@ export function UserSubscriptionsDialog(props: Props) {
                     return (
                       <div className='text-sm'>
                         <div>
-                          {t('Start')}: {formatTimestamp(sub.start_time)}
+                          {sub.status === 'queued'
+                            ? t('Estimated Start')
+                            : t('Start')}
+                          : {formatTimestamp(sub.start_time)}
                         </div>
                         <div>
-                          {t('End')}: {formatTimestamp(sub.end_time)}
+                          {sub.status === 'queued'
+                            ? t('Estimated Expiry')
+                            : t('End')}
+                          : {formatTimestamp(sub.end_time)}
                         </div>
                       </div>
                     )
@@ -423,6 +455,7 @@ export function UserSubscriptionsDialog(props: Props) {
                             setResetAction({
                               planId: sub.plan_id,
                               planTitle:
+                                sub.plan_title ||
                                 planTitleMap.get(sub.plan_id) ||
                                 `#${sub.plan_id}`,
                             })
@@ -434,7 +467,7 @@ export function UserSubscriptionsDialog(props: Props) {
                           </DropdownMenuShortcut>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          disabled={!isActive}
+                          disabled={!isActive && sub.status !== 'queued'}
                           onClick={() =>
                             setConfirmAction({
                               type: 'invalidate',
@@ -477,6 +510,22 @@ export function UserSubscriptionsDialog(props: Props) {
         onOpenChange={setUsageOpen}
         user={props.user}
       />
+
+      {selectedPlan && confirmRestart && (
+        <ConfirmDialog
+          open={props.open}
+          onOpenChange={setConfirmRestart}
+          title={t('Grant "{{plan}}" to {{user}}?', {
+            plan: selectedPlan.title,
+            user: props.user?.username || `#${props.user?.id}`,
+          })}
+          desc={renewalPolicyDescription(selectedPlan.renewal_policy, t)}
+          confirmText={t('Restart immediately')}
+          handleConfirm={handleCreate}
+          isLoading={creating}
+          destructive
+        />
+      )}
 
       {confirmAction && (
         <ConfirmDialog

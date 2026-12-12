@@ -24,6 +24,8 @@ export {
   formatResetPeriod,
   formatTimestamp,
   formatWindowDuration,
+  renewalPolicyLabel,
+  renewalPolicyDescription,
 } from './format'
 export {
   getPlanFormSchema,
