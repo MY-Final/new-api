@@ -2,13 +2,14 @@ package relay
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -76,31 +77,28 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.N
 // after an Auto-group retry. The previous reservation is refunded before the
 // selected group is repriced and its new source is reserved.
 func PrepareSelectedGroupBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
-	currentSource := info.BillingSource
-	currentSubscriptionID := 0
-	if session, ok := info.Billing.(*service.BillingSession); ok {
-		currentSubscriptionID = session.SubscriptionID()
+	if group := common.GetContextKeyString(c, constant.ContextKeyAutoGroup); group != "" {
+		info.UsingGroup = group
 	}
-	currentGroupRatio := info.PriceData.GroupRatioInfo.GroupRatio
-	if err := helper.PrepareSubscriptionRequest(c, info); err != nil {
-		return types.NewErrorWithStatusCode(
-			err,
-			types.ErrorCodeInvalidRequest,
-			http.StatusBadRequest,
-			types.ErrOptionWithSkipRetry(),
-		)
-	}
-	desiredSubscriptionID := info.SubscriptionId
-	sourceChanged := desiredSubscriptionID > 0 && currentSource != service.BillingSourceSubscription ||
-		desiredSubscriptionID == 0 && currentSource == service.BillingSourceSubscription
-	subscriptionChanged := desiredSubscriptionID > 0 &&
-		currentSource == service.BillingSourceSubscription &&
-		currentSubscriptionID != desiredSubscriptionID
-	groupRatioChanged := helper.HandleGroupRatio(c, info).GroupRatio != currentGroupRatio
-	if !sourceChanged && !subscriptionChanged && !groupRatioChanged {
+	if info.BillingGroup == info.UsingGroup {
 		return nil
 	}
+	if apiErr := cancelPreviousGroupBilling(info); apiErr != nil {
+		return apiErr
+	}
+	if err := helper.PrepareSubscriptionRequest(c, info); err != nil {
+		return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	var meta *types.TokenCountMeta
+	if info.Request != nil {
+		meta = info.Request.GetTokenCountMeta()
+	} else {
+		meta = &types.TokenCountMeta{}
+	}
+	return reserveRequestBilling(c, info, info.GetEstimatePromptTokens(), meta)
+}
 
+func cancelPreviousGroupBilling(info *relaycommon.RelayInfo) *types.NewAPIError {
 	if info.Billing != nil {
 		session, ok := info.Billing.(*service.BillingSession)
 		if !ok {
@@ -116,43 +114,49 @@ func PrepareSelectedGroupBilling(c *gin.Context, info *relaycommon.RelayInfo) *t
 		info.Billing = nil
 	}
 	info.BillingSource = ""
+	info.BillingGroup = ""
 	info.SubscriptionUsageRequestId = ""
-	if desiredSubscriptionID > 0 {
-		info.SubscriptionUsageRequestId = fmt.Sprintf("%s:subscription:%s", info.RequestId, common.NewRequestId())
-	}
 	info.SubscriptionPreConsumed = 0
 	info.SubscriptionPostDelta = 0
 	info.SubscriptionAmountTotal = 0
 	info.SubscriptionAmountUsedAfterPreConsume = 0
 	info.SubscriptionPlanId = 0
 	info.SubscriptionPlanTitle = ""
-	info.SubscriptionGroupRatio = 0
-	info.SubscriptionAllowWalletOverflow = false
 	info.BillingSourceTarget = ""
 	info.FinalPreConsumedQuota = 0
 	info.TieredBillingSnapshot = nil
-	info.BillingRequestInput = nil
 	info.QuotaClamp = nil
 
-	var meta *types.TokenCountMeta
-	if info.Request != nil {
-		meta = info.Request.GetTokenCountMeta()
-	} else {
-		meta = &types.TokenCountMeta{}
-	}
-	return reserveRequestBilling(c, info, info.GetEstimatePromptTokens(), meta)
+	return nil
 }
 
 func reserveRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, tokens int, meta *types.TokenCountMeta) *types.NewAPIError {
-	candidates := requestBillingSourceCandidates(info)
-	var lastErr *types.NewAPIError
-	for index, source := range candidates {
-		info.BillingSourceTarget = source
-		info.QuotaClamp = nil
+	return reserveBillingCandidates(c, info, func() (int, error) {
 		info.TieredBillingSnapshot = nil
-		info.BillingRequestInput = nil
-
 		priceData, err := helper.ModelPriceHelper(c, info, tokens, meta)
+		return priceData.QuotaToPreConsume, err
+	})
+}
+
+type requestBillingCandidate struct {
+	source string
+	route  *model.ActiveSubscriptionRoute
+}
+
+func reserveBillingCandidates(c *gin.Context, info *relaycommon.RelayInfo, price func() (int, error)) *types.NewAPIError {
+	candidates, err := requestBillingSourceCandidates(c, info)
+	if err != nil {
+		return types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+	}
+	usageID := info.SubscriptionUsageRequestId
+	for index, candidate := range candidates {
+		info.BillingSourceTarget = candidate.source
+		info.SubscriptionUsageRequestId = usageID
+		if err := helper.BindSubscriptionRoute(info, candidate.route); err != nil {
+			return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+		}
+		info.QuotaClamp = nil
+		quota, err := price()
 		if err != nil {
 			return types.NewErrorWithStatusCode(
 				err,
@@ -161,26 +165,26 @@ func reserveRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, tokens i
 				types.ErrOptionWithSkipRetry(),
 			)
 		}
-		if priceData.FreeModel {
+		if info.PriceData.FreeModel {
+			route := candidate.route
+			if route == nil {
+				route, err = model.GetActiveSubscriptionRouteWithContext(c, info.UserId, info.UsingGroup)
+				if err != nil {
+					return types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+				}
+			}
 			logger.LogInfo(c, common.LogText("model %s is free, skipping pre-consume", info.OriginModelName))
+			info.BillingGroup = info.UsingGroup
+			middleware.BindBillingConcurrency(c, info.UserId, info.UsingGroup, route)
 			return nil
 		}
-		lastErr = service.PreConsumeBilling(c, priceData.QuotaToPreConsume, info)
+		lastErr := service.PreConsumeBilling(c, quota, info)
 		if lastErr == nil {
+			info.BillingGroup = info.UsingGroup
+			middleware.BindBillingConcurrency(c, info.UserId, info.UsingGroup, candidate.route)
 			return nil
 		}
-		if source == service.BillingSourceSubscription {
-			// A failed subscription attempt must not leave its candidate usage
-			// ID or partial compatibility state attached to a wallet fallback.
-			info.SubscriptionUsageRequestId = ""
-			info.SubscriptionPreConsumed = 0
-			info.SubscriptionPostDelta = 0
-			info.SubscriptionAmountTotal = 0
-			info.SubscriptionAmountUsedAfterPreConsume = 0
-			info.SubscriptionPlanId = 0
-			info.SubscriptionPlanTitle = ""
-		}
-		if source == service.BillingSourceWallet &&
+		if candidate.source == service.BillingSourceWallet &&
 			index == len(candidates)-1 &&
 			common.NormalizeBillingPreference(info.UserSetting.BillingPreference) == "wallet_first" &&
 			info.UsingGroup == "auto" &&
@@ -194,7 +198,7 @@ func reserveRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, tokens i
 				if c.Writer != nil {
 					c.Writer.Header().Del("Retry-After")
 				}
-				return reserveRequestBilling(c, info, tokens, meta)
+				return reserveBillingCandidates(c, info, price)
 			}
 		}
 		if index == len(candidates)-1 || !requestBillingCanFallback(lastErr) {
@@ -204,34 +208,36 @@ func reserveRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, tokens i
 			c.Writer.Header().Del("Retry-After")
 		}
 	}
-	return lastErr
+	return nil
 }
 
 // requestBillingSourceCandidates keeps the selected source order aligned with
 // the user's preference. Each source is repriced before reservation because
 // subscription and wallet requests can use different route multipliers.
-func requestBillingSourceCandidates(info *relaycommon.RelayInfo) []string {
+func requestBillingSourceCandidates(c *gin.Context, info *relaycommon.RelayInfo) ([]requestBillingCandidate, error) {
 	preference := common.NormalizeBillingPreference(info.UserSetting.BillingPreference)
-	hasSubscription := info.SubscriptionId > 0
-	switch preference {
-	case "subscription_only":
-		return []string{service.BillingSourceSubscription}
-	case "wallet_only":
-		return []string{service.BillingSourceWallet}
-	case "wallet_first":
-		if hasSubscription {
-			return []string{service.BillingSourceWallet, service.BillingSourceSubscription}
+	wallet := requestBillingCandidate{source: service.BillingSourceWallet}
+	if preference == "wallet_only" || !info.SubscriptionRouteCovered {
+		if preference == "subscription_only" {
+			return []requestBillingCandidate{{source: service.BillingSourceSubscription}}, nil
 		}
-		return []string{service.BillingSourceWallet}
-	default:
-		if hasSubscription && info.SubscriptionAllowWalletOverflow {
-			return []string{service.BillingSourceSubscription, service.BillingSourceWallet}
-		}
-		if hasSubscription {
-			return []string{service.BillingSourceSubscription}
-		}
-		return []string{service.BillingSourceWallet}
+		return []requestBillingCandidate{wallet}, nil
 	}
+	routes, err := model.GetActiveSubscriptionRoutesWithContext(c, info.UserId, info.UsingGroup)
+	if err != nil {
+		return nil, err
+	}
+	if len(routes) == 0 {
+		return nil, errors.New("missing subscription route snapshot")
+	}
+	candidates := make([]requestBillingCandidate, 0, len(routes)+1)
+	if preference == "wallet_first" {
+		candidates = append(candidates, wallet)
+	}
+	for index := range routes {
+		candidates = append(candidates, requestBillingCandidate{source: service.BillingSourceSubscription, route: &routes[index]})
+	}
+	return candidates, nil
 }
 
 func requestBillingCanFallback(apiErr *types.NewAPIError) bool {

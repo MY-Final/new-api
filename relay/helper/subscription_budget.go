@@ -42,29 +42,31 @@ func PrepareSubscriptionRequest(c *gin.Context, info *relaycommon.RelayInfo) err
 			}
 		}
 	}
-	info.SubscriptionId = 0
-	info.SubscriptionOutputLimit = 0
-	info.SubscriptionGroupRatio = 0
-	info.SubscriptionCostRatio = 0
-	info.SubscriptionAllowWalletOverflow = false
 	info.SubscriptionRouteCovered = false
 	if group == "" {
-		return nil
+		return BindSubscriptionRoute(info, nil)
 	}
+	info.UsingGroup = group
 	if service.IsFreeGroup(c, group) {
-		info.UsingGroup = group
-		return nil
+		return BindSubscriptionRoute(info, nil)
 	}
 	subscription, err := model.GetActiveSubscriptionRouteWithContext(c, info.UserId, group)
 	if err != nil {
 		return err
 	}
-	info.UsingGroup = group
-	if subscription == nil {
-		return nil
-	}
-	info.SubscriptionRouteCovered = true
+	info.SubscriptionRouteCovered = subscription != nil
 	if preference == "wallet_only" {
+		subscription = nil
+	}
+	return BindSubscriptionRoute(info, subscription)
+}
+
+func BindSubscriptionRoute(info *relaycommon.RelayInfo, subscription *model.ActiveSubscriptionRoute) error {
+	if subscription == nil {
+		info.SubscriptionId = 0
+		info.SubscriptionOutputLimit = 0
+		info.SubscriptionGroupRatio = 0
+		info.SubscriptionCostRatio = 0
 		return nil
 	}
 
@@ -79,7 +81,6 @@ func PrepareSubscriptionRequest(c *gin.Context, info *relaycommon.RelayInfo) err
 	info.SubscriptionOutputLimit = outputLimit
 	info.SubscriptionGroupRatio = subscription.Ratio
 	info.SubscriptionCostRatio = subscription.CostRatio
-	info.SubscriptionAllowWalletOverflow = subscription.AllowWalletOverflow
 	return nil
 }
 

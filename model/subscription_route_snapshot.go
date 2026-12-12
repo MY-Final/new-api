@@ -19,12 +19,11 @@ const userSubscriptionRouteSnapshotKey = "user_subscription_route_snapshot"
 // ActiveSubscriptionRoute is the subset of an active subscription that decides
 // whether a route group is covered and what budget applies to one request.
 type ActiveSubscriptionRoute struct {
-	AllowWalletOverflow bool
-	SubscriptionId      int
-	MaxOutputTokens     int
-	MaxConcurrency      int
-	Ratio               float64
-	CostRatio           float64
+	SubscriptionId  int
+	MaxOutputTokens int
+	MaxConcurrency  int
+	Ratio           float64
+	CostRatio       float64
 }
 
 type userSubscriptionRouteSnapshot struct {

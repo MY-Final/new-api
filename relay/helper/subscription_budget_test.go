@@ -196,13 +196,30 @@ func TestSubscriptionInputReservationDatabaseMatrix(t *testing.T) {
 					if tc.name == "astra-default-output" {
 						session, ok := info.Billing.(*service.BillingSession)
 						require.True(t, ok)
+						var first model.SubscriptionPreConsumeRecord
+						require.NoError(t, database.Where("request_id = ?", info.RequestId).First(&first).Error)
 						require.NoError(t, session.CancelReservation())
 						require.NoError(t, model.PopulateUserSubscriptionUsageForResponse(&subscription, now))
 						assert.Zero(t, subscription.AmountUsedWithReserved)
-						info.RequestId += "-retry"
 						info.SubscriptionUsageRequestId = ""
 						info.Billing = nil
 						require.Nil(t, service.PreConsumeBilling(ctx, price.QuotaToPreConsume, info))
+						require.NoError(t, model.CancelSubscriptionRouteReservation(info.RequestId, first.Id))
+						require.NoError(t, session.Settle(1))
+						var replacement model.SubscriptionPreConsumeRecord
+						require.NoError(t, database.Where("request_id = ?", info.RequestId).First(&replacement).Error)
+						assert.NotEqual(t, first.Id, replacement.Id)
+						assert.EqualValues(t, tc.wantQuota, replacement.UsageQuota)
+						_, err = model.PreConsumeSubscriptionForRoute(info.RequestId, user.Id, subscription.Id+1, user.Group, int64(tc.wantQuota))
+						require.Error(t, err)
+						refundID := info.RequestId + "-refund"
+						_, err = model.PreConsumeSubscriptionForRoute(refundID, user.Id, subscription.Id, user.Group, 100)
+						require.NoError(t, err)
+						require.NoError(t, model.RefundSubscriptionPreConsume(refundID))
+						require.NoError(t, model.RefundSubscriptionPreConsume(refundID))
+						var refunded model.SubscriptionPreConsumeRecord
+						require.NoError(t, database.Where("request_id = ?", refundID).First(&refunded).Error)
+						assert.Equal(t, model.SubscriptionUsageStatusRefunded, refunded.Status)
 					}
 					require.NoError(t, info.Billing.Settle(5000001))
 					require.NoError(t, model.FinalizeSubscriptionUsage(info.RequestId))
@@ -223,6 +240,23 @@ func TestSubscriptionInputReservationDatabaseMatrix(t *testing.T) {
 					var wallet model.User
 					require.NoError(t, database.First(&wallet, user.Id).Error)
 					assert.Zero(t, wallet.Quota)
+					if tc.name == "astra-default-output" {
+						queued := model.UserSubscription{UserId: user.Id, PlanId: plan.Id, Status: model.SubscriptionStatusQueued, StartTime: subscription.EndTime, EndTime: subscription.EndTime + 3600}
+						require.NoError(t, database.Create(&queued).Error)
+						t.Cleanup(func() {
+							require.NoError(t, database.Where("user_subscription_id = ?", queued.Id).Delete(&model.UserSubscriptionRouteGroup{}).Error)
+							require.NoError(t, database.Delete(&queued).Error)
+						})
+						require.NoError(t, model.SnapshotPlanRouteGroupsWithCostRatiosTx(database, queued.Id, []string{user.Group}, map[string]float64{user.Group: 0.25}, map[string]float64{user.Group: 0.125}))
+						require.NoError(t, model.SyncPlanRouteGroupRatiosTx(database, plan.Id, map[string]float64{user.Group: 0.5}))
+						require.NoError(t, model.SyncPlanRouteGroupCostRatiosTx(database, plan.Id, map[string]float64{user.Group: 0.75}))
+						require.NoError(t, model.HydrateUserSubscriptionRouteGroups(&subscription))
+						require.NoError(t, model.HydrateUserSubscriptionRouteGroups(&queued))
+						assert.Equal(t, 0.5, subscription.RouteGroupRatios[user.Group])
+						assert.Equal(t, 0.75, subscription.RouteGroupCostRatios[user.Group])
+						assert.Equal(t, 0.25, queued.RouteGroupRatios[user.Group])
+						assert.Equal(t, 0.125, queued.RouteGroupCostRatios[user.Group])
+					}
 				})
 			}
 		})

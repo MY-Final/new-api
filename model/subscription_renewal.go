@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrSubscriptionChanged = common.NewMessage("Your current subscription has changed. Refresh and confirm the renewal again.")
@@ -101,10 +102,13 @@ func checkSubscriptionPurchaseLimitTx(tx *gorm.DB, userId int, plan *Subscriptio
 }
 
 func dueSubscriptions(tx *gorm.DB, now int64) *gorm.DB {
-	waiting := tx.Model(&UserSubscription{}).Select("user_id", "plan_id").Where("status = ?", SubscriptionStatusQueued)
+	table := clause.Table{Name: clause.CurrentTable}
 	return tx.Model(&UserSubscription{}).Where("status = ?", "active").Where(`(end_time > 0 AND end_time <= ?) OR
 		(end_time > ? AND amount_total > 0 AND amount_used >= amount_total AND next_reset_time = 0
-		AND quota_reset_period IN ? AND (user_id, plan_id) IN (?))`, now, now, []string{"", SubscriptionResetNever}, waiting)
+		AND quota_reset_period IN ? AND EXISTS (
+			SELECT 1 FROM ? AS waiting WHERE waiting.user_id = ?.user_id
+			AND waiting.plan_id = ?.plan_id AND waiting.status = ?
+		))`, now, now, []string{"", SubscriptionResetNever}, table, table, table, SubscriptionStatusQueued)
 }
 
 func subscriptionTotalExhaustedTx(tx *gorm.DB, sub *UserSubscription) (bool, error) {

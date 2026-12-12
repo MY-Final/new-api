@@ -266,6 +266,19 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// 4. 价格计算：基础模型价格。重试可能换了插件或渠道，每次尝试都重新定价，
 	//    不沿用上一次尝试的表达式快照。
 	info.OriginModelName = modelName
+	if group := common.GetContextKeyString(c, constant.ContextKeyAutoGroup); group != "" {
+		info.UsingGroup = group
+	}
+	if info.BillingGroup != "" && info.BillingGroup != info.UsingGroup {
+		if apiErr := cancelPreviousGroupBilling(info); apiErr != nil {
+			return nil, service.TaskErrorFromAPIError(apiErr)
+		}
+	}
+	if info.Billing == nil {
+		if err := helper.PrepareSubscriptionRequest(c, info); err != nil {
+			return nil, service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+	}
 	info.TieredBillingSnapshot = nil
 	var priceData types.PriceData
 	var err error
@@ -316,11 +329,7 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 			}
 			return nil, service.TaskErrorWrapper(runErr, "model_price_error", http.StatusBadRequest, common.UpstreamAddresses(c)...)
 		}
-		groupRatioInfo := helper.HandleGroupRatio(c, info)
-		quota, clamp := common.QuotaRoundChecked(cost * common.QuotaPerUnit * groupRatioInfo.GroupRatio)
-		noteTaskQuotaClamp(info, clamp)
-		priceData = types.PriceData{Quota: quota, QuotaToPreConsume: quota, GroupRatioInfo: groupRatioInfo}
-		info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{BillingMode: billing_setting.BillingModeTieredExpr, ModelName: modelName, ExprString: exprStr, ExprHash: billingexpr.ExprHashString(exprStr), GroupRatio: groupRatioInfo.GroupRatio, EstimatedQuotaBeforeGroup: cost * common.QuotaPerUnit, EstimatedQuotaAfterGroup: quota, EstimatedTier: trace.MatchedTier, QuotaPerUnit: common.QuotaPerUnit, ExprVersion: billingexpr.ExprVersion(exprStr), TaskUsageBilling: true, UsageFacts: facts}
+		info.TieredBillingSnapshot = &billingexpr.BillingSnapshot{BillingMode: billing_setting.BillingModeTieredExpr, ModelName: modelName, ExprString: exprStr, ExprHash: billingexpr.ExprHashString(exprStr), EstimatedQuotaBeforeGroup: cost * common.QuotaPerUnit, EstimatedTier: trace.MatchedTier, QuotaPerUnit: common.QuotaPerUnit, ExprVersion: billingexpr.ExprVersion(exprStr), TaskUsageBilling: true, UsageFacts: facts}
 	} else {
 		priceData, err = helper.ModelPriceHelperPerCall(c, info)
 		if err == nil && relaysModel && !priceData.UsePrice {
@@ -331,9 +340,6 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		}
 	}
 	info.PriceData = priceData
-	if service.IsFreeGroup(c, info.UsingGroup) {
-		info.PriceData.FreeModel = true
-	}
 
 	// 5. 计费估算：让适配器根据用户请求提供 OtherRatios（时长、分辨率等）
 	//    必须在 ModelPriceHelperPerCall 之后调用（它会重建 PriceData）。
@@ -356,20 +362,53 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	}
 
 	// 6. 将 OtherRatios 应用到基础额度（饱和转换，防止溢出成负数）
-	if info.TieredBillingSnapshot == nil && !common.StringsContains(constant.TaskPricePatches, modelName) {
-		quotaWithRatios := info.PriceData.ApplyOtherRatiosToFloat(float64(info.PriceData.Quota))
-		quota, clamp := common.QuotaFromFloatChecked(quotaWithRatios)
-		info.PriceData.Quota = quota
-		noteTaskQuotaClamp(info, clamp)
+	basePrice := info.PriceData
+	priceTask := func() (int, error) {
+		groupRatioInfo := helper.HandleGroupRatio(c, info)
+		if snapshot := info.TieredBillingSnapshot; snapshot != nil {
+			quota, clamp := common.QuotaRoundChecked(snapshot.EstimatedQuotaBeforeGroup * groupRatioInfo.GroupRatio)
+			noteTaskQuotaClamp(info, clamp)
+			snapshot.GroupRatio = groupRatioInfo.GroupRatio
+			snapshot.EstimatedQuotaAfterGroup = quota
+			info.PriceData = types.PriceData{Quota: quota, QuotaToPreConsume: quota, GroupRatioInfo: groupRatioInfo, FreeModel: service.IsFreeGroup(c, info.UsingGroup)}
+			return quota, nil
+		}
+		info.PriceData = basePrice
+		if groupRatioInfo != basePrice.GroupRatioInfo {
+			repriced, err := helper.ModelPriceHelperPerCall(c, info)
+			if err != nil {
+				return 0, err
+			}
+			for name, ratio := range basePrice.OtherRatios() {
+				repriced.AddOtherRatio(name, ratio)
+			}
+			info.PriceData = repriced
+		}
+		if !common.StringsContains(constant.TaskPricePatches, modelName) {
+			quotaWithRatios := info.PriceData.ApplyOtherRatiosToFloat(float64(info.PriceData.Quota))
+			quota, clamp := common.QuotaFromFloatChecked(quotaWithRatios)
+			info.PriceData.Quota = quota
+			noteTaskQuotaClamp(info, clamp)
+		}
+		return info.PriceData.Quota, nil
 	}
 
 	// 7. 预扣费：首次尝试创建计费会话；重试时会话已存在，换到更贵的渠道要在
 	//    发起上游请求前补足预扣，余额不足就不发请求。
-	if info.Billing != nil || !info.PriceData.FreeModel {
-		info.ForcePreConsume = true
-		if apiErr := service.PreConsumeBilling(c, info.PriceData.Quota, info); apiErr != nil {
+	info.ForcePreConsume = true
+	if info.Billing != nil {
+		quota, err := priceTask()
+		if err != nil {
+			return nil, service.TaskErrorWrapper(err, "model_price_error", http.StatusBadRequest, common.UpstreamAddresses(c)...)
+		}
+		if apiErr := service.PreConsumeBilling(c, quota, info); apiErr != nil {
 			return nil, service.TaskErrorFromAPIError(apiErr)
 		}
+	} else if apiErr := reserveBillingCandidates(c, info, priceTask); apiErr != nil {
+		return nil, service.TaskErrorFromAPIError(apiErr)
+	}
+	if apiErr := middleware.RecheckRequestConcurrency(c); apiErr != nil {
+		return nil, service.TaskErrorFromAPIError(apiErr)
 	}
 
 	// 8. 构建请求体

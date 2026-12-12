@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -310,6 +311,192 @@ func saveBillingConfig(t *testing.T) {
 	}))
 	t.Cleanup(func() {
 		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
+	})
+}
+
+func TestSubscriptionRouteBillingUsesReservedPlan(t *testing.T) {
+	database := setupRelayChannelDB(t)
+	require.NoError(t, i18n.Init())
+	require.NoError(t, database.AutoMigrate(
+		&model.User{}, &model.SubscriptionPlan{}, &model.UserSubscription{}, &model.UserSubscriptionRouteGroup{},
+		&model.UserSubscriptionQuotaWindow{}, &model.SubscriptionPreConsumeRecord{}, &model.SubscriptionPlanQuotaWindow{},
+		&model.SubscriptionPlanRouteGroup{}, &model.SystemTask{}, &model.Task{},
+	))
+	saveBillingConfig(t)
+	previousQuota, previousCache, previousBatch := common.QuotaPerUnit, common.RedisEnabled, common.BatchUpdateEnabled
+	common.QuotaPerUnit, common.RedisEnabled, common.BatchUpdateEnabled = 500000, false, false
+	t.Cleanup(func() {
+		common.QuotaPerUnit, common.RedisEnabled, common.BatchUpdateEnabled = previousQuota, previousCache, previousBatch
+	})
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":          `{"plan-test":"tiered_expr"}`,
+		"billing_setting.billing_expr":          `{"plan-test":"tier(\"flat\", fixed(0.002))"}`,
+		"group_ratio_setting.group_ratio":       `{"vip":2,"bonus":1}`,
+		"group_ratio_setting.group_group_ratio": `{"member":{"vip":0}}`,
+	}))
+	user := model.User{Username: "plan-billing", Group: "member", Quota: 10000, Status: common.UserStatusEnabled}
+	require.NoError(t, database.Create(&user).Error)
+	now := common.GetTimestamp()
+	for index, ratio := range []float64{0.5, 0.25} {
+		plan := model.SubscriptionPlan{Title: "Plan " + strconv.Itoa(index), Enabled: true}
+		require.NoError(t, database.Create(&plan).Error)
+		model.InvalidateSubscriptionPlanCache(plan.Id)
+		subscription := model.UserSubscription{
+			Id: index + 1, UserId: user.Id, PlanId: plan.Id, Status: "active", StartTime: now - 1, EndTime: now + 600,
+			MaxOutputTokens: 1024 * (index + 1), MaxConcurrency: index + 1, AllowWalletOverflow: index == 1,
+		}
+		require.NoError(t, database.Create(&subscription).Error)
+		require.NoError(t, model.SnapshotPlanRouteGroupsWithCostRatiosTx(database, subscription.Id, []string{"vip", "bonus"},
+			map[string]float64{"vip": ratio, "bonus": ratio * 2}, map[string]float64{"vip": ratio / 2}))
+		require.NoError(t, model.SnapshotPlanQuotaWindowsTx(database, subscription.Id,
+			[]model.SubscriptionQuotaWindow{{WindowSeconds: 86400, QuotaLimit: 500}}))
+	}
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	ctx.Set("free_group_setting", model.FreeGroupSetting{})
+	info := &relaycommon.RelayInfo{
+		UserId: user.Id, UserGroup: user.Group, UsingGroup: "vip", IsPlayground: true, RequestId: common.NewRequestId(),
+		OriginModelName: "plan-test", UserSetting: kitdto.UserSetting{BillingPreference: "subscription_only"},
+	}
+	require.NoError(t, helper.PrepareSubscriptionRequest(ctx, info))
+	require.Nil(t, reserveRequestBilling(ctx, info, 1, &kittypes.TokenCountMeta{}))
+	require.Equal(t, 1, info.SubscriptionId)
+	common.SetContextKey(ctx, constant.ContextKeyAutoGroup, "bonus")
+	require.Nil(t, PrepareSelectedGroupBilling(ctx, info))
+	require.Equal(t, 2, info.SubscriptionId)
+	assert.Equal(t, 0.5, info.SubscriptionGroupRatio)
+	assert.Equal(t, 500, info.Billing.GetPreConsumedQuota())
+	var usage model.SubscriptionPreConsumeRecord
+	require.NoError(t, database.Where("request_id = ?", info.RequestId).First(&usage).Error)
+	assert.Equal(t, 2, usage.UserSubscriptionId)
+	require.NoError(t, info.Billing.(*service.BillingSession).CancelReservation())
+	t.Run("free models retain package concurrency", func(t *testing.T) {
+		for _, preference := range []string{"subscription_only", "wallet_only"} {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			ctx.Set("id", user.Id)
+			common.SetContextKey(ctx, constant.ContextKeyUsingGroup, "vip")
+			info := &relaycommon.RelayInfo{UserId: user.Id, UserGroup: user.Group, UsingGroup: "vip", UserSetting: kitdto.UserSetting{BillingPreference: preference}}
+			release, apiErr := middleware.AcquireRequestConcurrency(ctx)
+			require.Nil(t, apiErr)
+			t.Cleanup(release)
+			require.NoError(t, helper.PrepareSubscriptionRequest(ctx, info))
+			require.Nil(t, reserveBillingCandidates(ctx, info, func() (int, error) {
+				info.PriceData.FreeModel = true
+				return 0, nil
+			}))
+			assert.Nil(t, info.Billing)
+			apiErr = middleware.RecheckRequestConcurrency(ctx)
+			if preference == "subscription_only" {
+				require.Nil(t, apiErr)
+			} else {
+				require.NotNil(t, apiErr)
+				assert.Equal(t, http.StatusTooManyRequests, apiErr.StatusCode)
+			}
+		}
+	})
+	for _, test := range []struct {
+		name, preference      string
+		usedFirst, usedSecond int64
+		allowOverflow         bool
+		wantID, wantQuota     int
+		wantRatio             float64
+	}{
+		{"same expiry prefers lowest id", "subscription_first", 0, 0, false, 1, 500, 0.5},
+		{"window overflow reprices next plan", "subscription_first", 500, 0, false, 2, 250, 0.25},
+		{"explicit wallet skips plan discount", "wallet_only", 0, 0, false, 0, 2000, 2},
+		{"use remaining plan", "subscription_only", 500, 250, false, 2, 250, 0.25},
+		{"strict plan prevents wallet overflow", "subscription_first", 500, 500, false, 0, 0, 0},
+		{"legacy overflow flag cannot charge wallet", "subscription_first", 500, 500, true, 0, 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			require.NoError(t, database.Where("user_id = ?", user.Id).Delete(&model.SubscriptionPreConsumeRecord{}).Error)
+			require.NoError(t, database.Model(&model.UserSubscription{}).Where("id = ?", 1).Update("allow_wallet_overflow", test.allowOverflow).Error)
+			for index, used := range []int64{test.usedFirst, test.usedSecond} {
+				require.NoError(t, database.Model(&model.UserSubscription{}).Where("id = ?", index+1).Update("amount_used", 0).Error)
+				if used > 0 {
+					_, err := model.PreConsumeSubscriptionForRoute(common.NewRequestId(), user.Id, index+1, "vip", used)
+					require.NoError(t, err)
+				}
+			}
+			before, err := model.GetUserQuota(user.Id, true)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				after, err := model.GetUserQuota(user.Id, true)
+				require.NoError(t, err)
+				if test.wantID == 0 {
+					assert.Equal(t, before-test.wantQuota, after)
+				} else {
+					assert.Equal(t, before, after)
+				}
+			})
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			ctx.Set("free_group_setting", model.FreeGroupSetting{})
+			info := &relaycommon.RelayInfo{
+				UserId: user.Id, UserGroup: user.Group, UsingGroup: "vip", IsPlayground: true, RequestId: common.NewRequestId(),
+				OriginModelName: "plan-test", UserSetting: kitdto.UserSetting{BillingPreference: test.preference},
+			}
+			require.NoError(t, helper.PrepareSubscriptionRequest(ctx, info))
+			apiErr := reserveRequestBilling(ctx, info, 1, &kittypes.TokenCountMeta{})
+			if test.wantQuota == 0 {
+				require.NotNil(t, apiErr)
+				assert.Equal(t, http.StatusTooManyRequests, apiErr.StatusCode)
+				assert.NotEmpty(t, ctx.Writer.Header().Get("Retry-After"))
+				return
+			}
+			require.Nil(t, apiErr)
+			require.NotNil(t, info.Billing)
+			original := info.Billing
+			require.Nil(t, PrepareSelectedGroupBilling(ctx, info))
+			assert.Same(t, original, info.Billing)
+			assert.Empty(t, ctx.Writer.Header().Get("Retry-After"))
+			assert.Equal(t, test.wantID, info.SubscriptionId)
+			assert.Equal(t, test.wantQuota, info.Billing.GetPreConsumedQuota())
+			assert.Equal(t, test.wantRatio, info.PriceData.GroupRatioInfo.GroupRatio)
+			require.NotNil(t, info.TieredBillingSnapshot)
+			assert.Equal(t, test.wantRatio, info.TieredBillingSnapshot.GroupRatio)
+			assert.Equal(t, test.wantID*1024, info.SubscriptionOutputLimit)
+			if test.wantID > 0 {
+				assert.Equal(t, test.wantRatio/2, info.SubscriptionCostRatio)
+				var usage model.SubscriptionPreConsumeRecord
+				require.NoError(t, database.Where("request_id = ?", info.RequestId).First(&usage).Error)
+				assert.Equal(t, test.wantID, usage.UserSubscriptionId)
+				assert.EqualValues(t, test.wantQuota, usage.PreConsumed)
+			} else {
+				assert.Equal(t, service.BillingSourceWallet, info.BillingSource)
+				assert.Zero(t, info.SubscriptionCostRatio)
+				assert.Zero(t, info.SubscriptionGroupRatio)
+			}
+			require.NoError(t, info.Billing.Settle(test.wantQuota))
+		})
+	}
+	t.Run("task skips exhausted fixed quota and charges its selected plan", func(t *testing.T) {
+		require.NoError(t, database.Where("user_subscription_id IN ?", []int{1, 2}).Delete(&model.UserSubscriptionQuotaWindow{}).Error)
+		require.NoError(t, database.Model(&model.UserSubscription{}).Where("id = ?", 1).Updates(map[string]any{"amount_total": 100, "amount_used": 100}).Error)
+		require.NoError(t, database.Model(&model.UserSubscription{}).Where("id = ?", 2).Updates(map[string]any{"amount_total": 250, "amount_used": 0}).Error)
+		previousPrice := ratio_setting.ModelPrice2JSONString()
+		t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrice)) })
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"declared-model":0.002}`))
+		service.InitHttpClient()
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(`{"id":"plan-task"}`))
+		}))
+		defer server.Close()
+		ctx, info := newTaskSubmitContext(t, "declared-model", "")
+		common.SetContextKey(ctx, constant.ContextKeyChannelBaseUrl, server.URL)
+		pinMappingOrderPlugin(t, ctx, billingFallbackPlugin)
+		info.UserId, info.UserGroup, info.UsingGroup = user.Id, user.Group, "vip"
+		info.OriginModelName, info.RequestId, info.IsPlayground = "declared-model", common.NewRequestId(), true
+		info.UserSetting.BillingPreference = "subscription_only"
+		result, taskErr := RelayTaskSubmit(ctx, info)
+		require.Nil(t, taskErr)
+		require.NotNil(t, result)
+		assert.Equal(t, 2, info.SubscriptionId)
+		assert.Equal(t, 250, result.Quota)
+		assert.Equal(t, 0.25, info.PriceData.GroupRatioInfo.GroupRatio)
+		assert.Equal(t, result.Quota, info.Billing.GetPreConsumedQuota())
 	})
 }
 

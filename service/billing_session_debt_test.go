@@ -18,6 +18,7 @@ package service
 
 import (
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -286,6 +287,27 @@ func TestNewBillingSessionUsesWalletOutsidePackageRoutes(t *testing.T) {
 	assert.Equal(t, 930, getUserQuota(t, userID))
 }
 
+func TestNewBillingSessionExpiredPackageRequiresExplicitWallet(t *testing.T) {
+	truncate(t)
+	const userID = 916
+	seedUser(t, userID, 1000)
+	require.NoError(t, model.DB.Create(&model.UserSubscription{UserId: userID, PlanId: 1, Status: "expired", EndTime: time.Now().Unix() - 60, AllowWalletOverflow: true}).Error)
+	for _, target := range []string{"", BillingSourceWallet} {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		info := &relaycommon.RelayInfo{UserId: userID, UsingGroup: "paid-gpt", IsPlayground: true, RequestId: common.NewRequestId(), BillingSourceTarget: target}
+		session, apiErr := NewBillingSession(ctx, info, 50)
+		require.Nil(t, session)
+		require.NotNil(t, apiErr)
+		assert.Equal(t, types.ErrorCodeInsufficientUserQuota, apiErr.GetErrorCode())
+		assert.Equal(t, 1000, getUserQuota(t, userID))
+		info.UserSetting.BillingPreference = "wallet_only"
+		session, apiErr = NewBillingSession(ctx, info, 50)
+		require.Nil(t, apiErr)
+		require.NoError(t, session.CancelReservation())
+	}
+}
+
 func TestNewBillingSessionExhaustedPackageWindowHonorsPreference(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for index, tc := range []struct {
@@ -309,11 +331,11 @@ func TestNewBillingSessionExhaustedPackageWindowHonorsPreference(t *testing.T) {
 			wantError:       types.ErrorCodeRateLimitExceeded,
 		},
 		{
-			name:                "subscription first with fallback",
+			name:                "legacy overflow setting cannot charge the wallet",
 			preference:          "subscription_first",
 			allowWalletOverflow: true,
-			wantSource:          BillingSourceWallet,
-			wantWalletQuota:     930,
+			wantError:           types.ErrorCodeRateLimitExceeded,
+			wantWalletQuota:     1000,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -350,13 +372,12 @@ func TestNewBillingSessionExhaustedPackageWindowHonorsPreference(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(recorder)
 			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
 			relayInfo := &relaycommon.RelayInfo{
-				UserId:                          userID,
-				RequestId:                       "exhausted-package-window-" + tc.preference,
-				IsPlayground:                    true,
-				UsingGroup:                      "deepseek-a",
-				SubscriptionId:                  subscription.Id,
-				SubscriptionOutputLimit:         4096,
-				SubscriptionAllowWalletOverflow: tc.allowWalletOverflow,
+				UserId:                  userID,
+				RequestId:               "exhausted-package-window-" + tc.preference,
+				IsPlayground:            true,
+				UsingGroup:              "deepseek-a",
+				SubscriptionId:          subscription.Id,
+				SubscriptionOutputLimit: 4096,
 				UserSetting: dto.UserSetting{
 					BillingPreference: tc.preference,
 				},

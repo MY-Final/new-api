@@ -172,15 +172,13 @@ type RelayInfo struct {
 	// price estimate. PrepareRequestBilling changes it before repricing a
 	// fallback attempt so each source uses its own multiplier.
 	BillingSourceTarget string
+	BillingGroup        string
 	// SubscriptionGroupRatio is the route-group multiplier snapshotted on
 	// the user subscription. Zero inherits the route group's normal ratio.
 	SubscriptionGroupRatio float64
 	// SubscriptionCostRatio is the upstream cost multiplier snapshotted on the
 	// user subscription for business analytics. It never affects billing.
 	SubscriptionCostRatio float64
-	// SubscriptionAllowWalletOverflow controls automatic wallet fallback
-	// for Subscription First. Explicit Wallet Only remains available.
-	SubscriptionAllowWalletOverflow bool
 	// SubscriptionRouteCovered records that an active subscription covers the
 	// selected route even when the user explicitly pays from the wallet. Wallet
 	// pricing then uses the normal route multiplier and ignores account-level

@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/common/concurrency"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -21,6 +22,34 @@ import (
 
 const requestConcurrencyKey = "request_concurrency_guard"
 const concurrencyCancellationKey = "concurrency_cancel_upstream"
+const billingConcurrencyKey = "billing_concurrency_route"
+
+type billingConcurrency struct {
+	userID int
+	group  string
+	route  *model.ActiveSubscriptionRoute
+}
+
+func BindBillingConcurrency(c *gin.Context, userID int, group string, route *model.ActiveSubscriptionRoute) {
+	c.Set(billingConcurrencyKey, billingConcurrency{userID: userID, group: group, route: route})
+}
+
+func subscriptionConcurrencyRoute(c *gin.Context, userID int, group string) (*model.ActiveSubscriptionRoute, error) {
+	value, _ := c.Get(billingConcurrencyKey)
+	if bound, ok := value.(billingConcurrency); ok && bound.userID == userID && bound.group == group {
+		return bound.route, nil
+	}
+	settings, _ := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
+	preference := common.NormalizeBillingPreference(settings.BillingPreference)
+	if preference == "wallet_only" || preference == "wallet_first" {
+		return nil, nil
+	}
+	routes, err := model.GetActiveSubscriptionRoutesWithContext(c, userID, group)
+	if err != nil || len(routes) != 1 {
+		return nil, err
+	}
+	return &routes[0], nil
+}
 
 // RequestConcurrency owns one logical request or WebSocket connection. Retries
 // replace its scopes without creating another owner or another heartbeat.
@@ -111,9 +140,9 @@ func AcquireRequestConcurrency(c *gin.Context) (func(), *types.NewAPIError) {
 	if usingGroup == "auto" {
 		usingGroup = common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
 	}
-	subscriptionID, limit, err := model.GetActiveSubscriptionConcurrencyWithContext(c, userID, usingGroup)
-	if err == nil && subscriptionID > 0 && limit > 0 {
-		scopes = append(scopes, concurrency.Scope{Name: fmt.Sprintf("subscription:%d", subscriptionID), Limit: limit})
+	route, err := subscriptionConcurrencyRoute(c, userID, usingGroup)
+	if route != nil && route.MaxConcurrency > 0 {
+		scopes = append(scopes, concurrency.Scope{Name: fmt.Sprintf("subscription:%d", route.SubscriptionId), Limit: route.MaxConcurrency})
 	}
 	// Rebuild already accepted asynchronous work before admitting new work. This
 	// also closes the Redis-restart window before the next poller heartbeat.

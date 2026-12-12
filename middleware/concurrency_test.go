@@ -179,6 +179,43 @@ func TestRetryIntoSubscriptionGroupMustAcquireItsCapacity(t *testing.T) {
 	assert.Equal(t, 429, apiErr.StatusCode)
 }
 
+func TestConcurrencyFollowsReservedSubscription(t *testing.T) {
+	setupConcurrencyAdmissionDB(t)
+	user := model.User{Username: "multi-plan-concurrency", Group: "default", Status: common.UserStatusEnabled}
+	require.NoError(t, model.DB.Create(&user).Error)
+	for index := range 2 {
+		plan := model.UserSubscription{UserId: user.Id, PlanId: index + 1, Status: "active", EndTime: time.Now().Add(time.Hour).Unix(), MaxConcurrency: 1}
+		require.NoError(t, model.DB.Create(&plan).Error)
+		require.NoError(t, model.SnapshotPlanRouteGroupsTx(model.DB, plan.Id, []string{"vip"}))
+	}
+	first := concurrencyAdmissionContext(user.Id, 11, 0, 0, "vip")
+	routes, err := model.GetActiveSubscriptionRoutesWithContext(first, user.Id, "vip")
+	require.NoError(t, err)
+	require.Len(t, routes, 2)
+	BindBillingConcurrency(first, user.Id, "vip", &routes[0])
+	releaseFirst, apiErr := AcquireRequestConcurrency(first)
+	require.Nil(t, apiErr)
+	t.Cleanup(releaseFirst)
+
+	second := concurrencyAdmissionContext(user.Id, 12, 0, 0, "vip")
+	releaseSecond, apiErr := AcquireRequestConcurrency(second)
+	require.Nil(t, apiErr)
+	t.Cleanup(releaseSecond)
+	BindBillingConcurrency(second, user.Id, "vip", &routes[1])
+	require.Nil(t, RecheckRequestConcurrency(second))
+
+	third := concurrencyAdmissionContext(user.Id, 13, 0, 0, "vip")
+	BindBillingConcurrency(third, user.Id, "vip", &routes[1])
+	_, apiErr = AcquireRequestConcurrency(third)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, types.ErrorCodeRateLimitExceeded, apiErr.GetErrorCode())
+	BindBillingConcurrency(second, user.Id, "vip", nil)
+	require.Nil(t, RecheckRequestConcurrency(second))
+	releaseThird, apiErr := AcquireRequestConcurrency(third)
+	require.Nil(t, apiErr)
+	t.Cleanup(releaseThird)
+}
+
 func TestLostConcurrencyLeaseCancelsTheUpstreamContextAndTransport(t *testing.T) {
 	setupConcurrencyAdmissionDB(t)
 	c := concurrencyAdmissionContext(901, 1, 0, 1, "paid")
