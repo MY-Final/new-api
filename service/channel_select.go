@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -12,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
 )
@@ -81,6 +83,34 @@ func (p *RetryParam) ResetRetryNextTry() {
 	p.resetNextTry = true
 }
 
+func (param *RetryParam) routingGroups() ([]string, bool, error) {
+	if param.TokenGroup != "auto" {
+		return []string{param.TokenGroup}, false, nil
+	}
+	ctx := param.Ctx
+	groups := GetRequestAutoGroups(ctx, common.GetContextKeyString(ctx, constant.ContextKeyUserGroup))
+	userID := ctx.GetInt("id")
+	if userID <= 0 || common.GetContextKeyBool(ctx, constant.ContextKeyIsPublicAccess) {
+		return groups, false, nil
+	}
+	settings, _ := common.GetContextKeyType[kitdto.UserSetting](ctx, constant.ContextKeyUserSetting)
+	preference := common.NormalizeBillingPreference(settings.BillingPreference)
+	if preference == "wallet_first" || preference == "wallet_only" {
+		return groups, false, nil
+	}
+	covered, err := model.GetActiveSubscriptionRouteGroupsWithContext(ctx, userID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(covered) == 0 {
+		return groups, false, nil
+	}
+	groups = slices.DeleteFunc(groups, func(group string) bool {
+		return !slices.Contains(covered, group)
+	})
+	return groups, true, nil
+}
+
 // CacheGetRandomSatisfiedChannel tries to get a random channel that satisfies the requirements.
 // 尝试获取一个满足要求的随机渠道。
 //
@@ -117,12 +147,18 @@ func (p *RetryParam) ResetRetryNextTry() {
 //	Retry=3: GroupB, priority1 (startRetryIndex=2, priorityRetry=1)
 //	         分组B, 优先级1
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
+	groups, _, err := param.routingGroups()
+	if err != nil {
+		return nil, param.TokenGroup, err
+	}
+	return cacheGetRandomSatisfiedChannel(param, groups)
+}
+
+func cacheGetRandomSatisfiedChannel(param *RetryParam, autoGroups []string) (*model.Channel, string, error) {
 	filters := GetChannelConstraints(param.Ctx).Filters
 	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
 
 	if param.TokenGroup == "auto" {
-		userGroup := common.GetContextKeyString(param.Ctx, constant.ContextKeyUserGroup)
-		autoGroups := GetRequestAutoGroups(param.Ctx, userGroup)
 		if len(autoGroups) == 0 {
 			return nil, param.TokenGroup, errors.New("auto groups is not enabled")
 		}
@@ -328,6 +364,13 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 	}
 
 	usingGroup := retry.TokenGroup
+	groups, subscriptionOnly, err := retry.routingGroups()
+	if err != nil {
+		return nil, "", &ChannelSelectError{StatusCode: http.StatusServiceUnavailable, Code: types.ErrorCodeQueryDataError, MessageID: i18n.MsgDatabaseError}
+	}
+	if subscriptionOnly && len(groups) == 0 {
+		return nil, "", &ChannelSelectError{StatusCode: http.StatusForbidden, Code: types.ErrorCodeModelNotFound, MessageID: i18n.MsgDistributorNoSubscriptionGroup}
+	}
 	var channel *model.Channel
 	var selectGroup string
 	if retry.GetRetry() == 0 {
@@ -340,8 +383,7 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			}
 			if affinitySatisfied {
 				if usingGroup == "auto" {
-					userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
-					for _, g := range GetRequestAutoGroups(c, userGroup) {
+					for _, g := range groups {
 						if model.IsChannelEnabledForGroupModel(g, modelName, preferred.Id) {
 							selectGroup = g
 							common.SetContextKey(c, constant.ContextKeyAutoGroup, g)
@@ -368,14 +410,9 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 	}
 
 	if channel == nil {
-		var err error
 		var configured bool
-		channel, selectGroup, err = CacheGetRandomSatisfiedChannel(retry)
+		channel, selectGroup, err = cacheGetRandomSatisfiedChannel(retry, groups)
 		if channel == nil && err == nil {
-			groups := []string{usingGroup}
-			if usingGroup == "auto" {
-				groups = GetRequestAutoGroups(c, common.GetContextKeyString(c, constant.ContextKeyUserGroup))
-			}
 			configured, err = model.IsModelConfiguredForGroups(groups, modelName)
 		}
 		if err != nil {
@@ -392,6 +429,8 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 			status, messageID := http.StatusNotFound, i18n.MsgDistributorModelNotFound
 			if configured {
 				status, messageID = http.StatusServiceUnavailable, i18n.MsgDistributorNoAvailableChannel
+			} else if subscriptionOnly {
+				status, messageID = http.StatusForbidden, i18n.MsgDistributorSubscriptionModelUnavailable
 			}
 			return nil, selectGroup, &ChannelSelectError{
 				StatusCode: status, Code: types.ErrorCodeModelNotFound, MessageID: messageID,
