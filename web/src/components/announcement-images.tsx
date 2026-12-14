@@ -17,12 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { X } from 'lucide-react'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ImagePreviewDialog } from '@/components/image-preview-dialog'
 import { Button } from '@/components/ui/button'
+import { api } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 type AnnouncementImagesProps = {
   images?: number[]
@@ -34,7 +36,43 @@ export function AnnouncementImages(props: AnnouncementImagesProps) {
   const { t } = useTranslation()
   const [previewId, setPreviewId] = useState<number | null>(null)
   const [failedIds, setFailedIds] = useState<number[]>([])
-  const images = (props.images ?? []).filter((id) => !failedIds.includes(id))
+  const userID = useAuthStore((state) => state.auth.user?.id)
+  const imageList = props.images?.join(',') ?? ''
+  const [sources, setSources] = useState<Record<number, string>>({})
+  useEffect(() => {
+    setSources({})
+    setFailedIds([])
+    if (!userID || !imageList) return
+    const controller = new AbortController()
+    const urls: string[] = []
+    for (const id of imageList.split(',').map(Number)) {
+      void api
+        .get<Blob>(`/api/user/self/announcement-images/${id}`, {
+          responseType: 'blob',
+          signal: controller.signal,
+        })
+        .then(({ data }) => {
+          if (controller.signal.aborted) return
+          const url = URL.createObjectURL(data)
+          urls.push(url)
+          setSources((current) => ({ ...current, [id]: url }))
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setFailedIds((current) => [...current, id])
+          }
+        })
+    }
+    return () => {
+      controller.abort()
+      urls.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [imageList, userID])
+  const source = (id: number) =>
+    userID ? sources[id] : `/api/console-images/${id}`
+  const images = (props.images ?? []).filter(
+    (id) => source(id) && !failedIds.includes(id)
+  )
   if (images.length === 0) return null
   const previewIndex = previewId === null ? -1 : images.indexOf(previewId)
   return (
@@ -53,7 +91,7 @@ export function AnnouncementImages(props: AnnouncementImagesProps) {
               className='block h-auto w-full cursor-zoom-in rounded-none p-0'
             >
               <img
-                src={`/api/console-images/${id}`}
+                src={source(id)}
                 alt={t('Announcement image')}
                 loading='lazy'
                 className='aspect-video w-full object-cover'
@@ -83,7 +121,7 @@ export function AnnouncementImages(props: AnnouncementImagesProps) {
         ))}
       </div>
       <ImagePreviewDialog
-        src={previewId === null ? null : `/api/console-images/${previewId}`}
+        src={previewId === null ? null : source(previewId)}
         alt={t('Announcement image')}
         onClose={() => setPreviewId(null)}
         onPrevious={

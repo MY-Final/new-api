@@ -30,7 +30,6 @@ import { getAnnouncementKey } from '@/features/dashboard/lib/announcements'
 import type { AnnouncementItem } from '@/features/dashboard/types'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { useNotificationStore } from '@/stores/notification-store'
 
 const TYPE_LABEL_KEYS: Record<string, string> = {
   default: 'Default',
@@ -53,11 +52,7 @@ const TYPE_CHIP_CLASS: Record<string, string> = {
 // until a newer announcement is published.
 export function AnnouncementPopup() {
   const { t } = useTranslation()
-  const { items, loading } = useAnnouncements()
-  const readKeys = useNotificationStore((state) => state.readAnnouncementKeys)
-  const markAnnouncementRead = useNotificationStore(
-    (state) => state.markAnnouncementRead
-  )
+  const { items, loading, readKeys, markRead } = useAnnouncements()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState<AnnouncementItem | null>(null)
 
@@ -85,7 +80,7 @@ export function AnnouncementPopup() {
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen)
     if (!nextOpen && active) {
-      markAnnouncementRead(getAnnouncementKey(active))
+      markRead([getAnnouncementKey(active)])
       setActive(null)
     }
   }

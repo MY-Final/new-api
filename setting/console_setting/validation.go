@@ -177,6 +177,9 @@ func validateAnnouncements(announcementsStr string) error {
 		"default": true, "ongoing": true, "success": true, "warning": true, "error": true,
 	}
 	for i, ann := range list {
+		if !ValidAudience(ann) {
+			return common.NewMessage("Invalid parameters")
+		}
 		content, ok := ann["content"].(string)
 		if !ok || content == "" {
 			return common.NewMessage("Announcement #{{index}} is missing the content field", map[string]any{"index": i + 1})

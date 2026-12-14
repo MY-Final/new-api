@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/console_setting"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -709,6 +710,63 @@ func TestValidateAuthSessionWithTxChecksAccessTokenIdentity(t *testing.T) {
 			}
 			assert.ErrorIs(t, txErr, ErrUserSessionInactive)
 			assert.ErrorIs(t, plainErr, ErrUserSessionInactive)
+		})
+	}
+}
+
+func TestGroupAndTokenLimitsAndAnnouncementReads(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupLogAnalysisTestDB(t, dialect)
+			require.NoError(t, db.AutoMigrate(&User{}, &Token{}, &RequestBilling{}, &UserSubscription{}))
+			t.Cleanup(func() { db.Migrator().DropTable(&RequestBilling{}, &Token{}, &UserSubscription{}, &User{}) })
+			user := createUserBindTestUser(t)
+			limit := dto.GroupLimit{RPM: 10, DailyQuota: 350}
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				return UpdateUserGroupPolicyWithTx(tx, user.Id, nil, map[string]dto.GroupLimit{"default": limit})
+			}))
+			token := Token{UserId: user.Id, Key: "window-test", Name: "window", UnlimitedQuota: true}
+			budget := dto.SpendWindows{FiveHours: 300, Day: 500, Week: 800}
+			require.NoError(t, token.SaveWithBudget(true, &budget))
+			now := time.Date(2026, 1, 8, 12, 0, 0, 0, time.Local)
+			for i, hours := range []int{0, 5, 24, 168} {
+				record := RequestBilling{Id: strconv.Itoa(i + 1), UserId: user.Id, TokenId: token.Id, Group: "default", CreatedAt: now.Add(-time.Duration(hours) * time.Hour).Unix(), Settled: true, Quota: 100, RefundedQuota: 10}
+				require.NoError(t, db.Create(&record).Error)
+			}
+			usage, err := TokenWindowUsage(user.Id, []int{token.Id}, now)
+			require.NoError(t, err)
+			assert.Equal(t, dto.SpendWindows{FiveHours: 90, Day: 180, Week: 270}, usage[token.Id])
+			daily, err := GroupDailySpend(user.Id, "default", now)
+			require.NoError(t, err)
+			assert.Equal(t, 180, daily)
+			config := console_setting.GetConsoleSetting()
+			prev := *config
+			t.Cleanup(func() { *config = prev })
+			config.AnnouncementsEnabled = true
+			config.Announcements = `[{"id":1,"publishDate":"2020-01-01T00:00:00Z","content":"A","audience":"group","target":"default"},{"id":2,"publishDate":"2020-01-01T00:00:00Z","content":"B","audience":"group","target":"other"}]`
+			assert.Empty(t, console_setting.PublishedAnnouncements(true))
+			feed, err := UserAnnouncements(user.Id)
+			require.NoError(t, err)
+			require.Len(t, feed, 1)
+			assert.NotContains(t, feed[0], "target")
+			key := feed[0]["read_key"].(string)
+			require.Error(t, MarkAnnouncementsRead(user.Id, []string{"unknown"}))
+			require.NoError(t, MarkAnnouncementsRead(user.Id, []string{key, key}))
+			require.NoError(t, UpdateUserSetting(user.Id, dto.UserSetting{Language: "zh"}))
+			settings, err := GetUserSetting(user.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, limit, settings.GroupLimits["default"])
+			assert.Equal(t, budget, settings.TokenBudgets[token.Id])
+			readers, read, total, err := AnnouncementReaders(console_setting.GetAnnouncements()[0], 0, 10, "read")
+			require.NoError(t, err)
+			require.Len(t, readers, 1)
+			assert.Equal(t, 1, read)
+			assert.Equal(t, 1, total)
+			_, err = BatchDeleteTokens([]int{token.Id}, user.Id)
+			require.NoError(t, err)
+			settings, err = GetUserSetting(user.Id, true)
+			require.NoError(t, err)
+			assert.Empty(t, settings.TokenBudgets)
 		})
 	}
 }

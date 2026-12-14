@@ -9645,6 +9645,12 @@
     "5 hours": "5 часов",
     "24 hours": "24 часа",
     "7 days": "7 дней",
+    "Audience": "Получатели",
+    "Balance below": "Баланс ниже",
+    "Read status": "Статистика прочтения",
+    "Read": "Прочитано",
+    "Subscription Plan": "Тариф подписки",
+    "User IDs": "ID пользователей",
     "Search by username or ID": "Поиск по имени или ID",
     "Saved": "Сохранено",
     "No results": "Нет результатов"

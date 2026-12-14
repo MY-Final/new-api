@@ -31,6 +31,7 @@ function hashString(input: string): string {
 }
 
 export function getAnnouncementKey(item: AnnouncementItem): string {
+  if (item.read_key) return item.read_key
   if (item.id !== undefined && item.id !== null) {
     return `id:${item.id}`
   }

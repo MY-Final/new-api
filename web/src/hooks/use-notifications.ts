@@ -19,12 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { useState, useMemo } from 'react'
 
-import {
-  getAnnouncementKey,
-  sortAnnouncements,
-} from '@/features/dashboard/lib/announcements'
+import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
+import { getAnnouncementKey } from '@/features/dashboard/lib/announcements'
 import type { AnnouncementItem } from '@/features/dashboard/types'
-import { useStatus } from '@/hooks/use-status'
 import { getNotice } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useNotificationStore } from '@/stores/notification-store'
@@ -50,24 +47,14 @@ export function useNotifications() {
     staleTime: 1000 * 60 * 5, // 5 minutes
   })
 
-  // Fetch Announcements from status
-  const { status, loading: statusLoading } = useStatus()
-  const announcementsEnabled = status?.announcements_enabled ?? false
-  const announcements = useMemo<AnnouncementItem[]>(() => {
-    if (!announcementsEnabled) return []
-
-    const items = (status?.announcements || []) as AnnouncementItem[]
-    return sortAnnouncements(items).slice(0, 20)
-  }, [announcementsEnabled, status?.announcements])
-
-  // Notification store
   const {
-    lastReadNotice,
-    markNoticeRead,
-    markAnnouncementRead,
-    markAnnouncementsRead,
-    isAnnouncementRead: isAnnouncementKeyRead,
-  } = useNotificationStore()
+    items,
+    loading: statusLoading,
+    readKeys,
+    markRead,
+  } = useAnnouncements()
+  const announcements = items.slice(0, 20)
+  const { lastReadNotice, markNoticeRead } = useNotificationStore()
 
   // Extract notice content
   const noticeContent = noticeResponse?.success
@@ -82,7 +69,7 @@ export function useNotifications() {
     const announcementsUnread = announcements.filter(
       (item: AnnouncementItem) => {
         const key = getAnnouncementKey(item)
-        return !isAnnouncementKeyRead(key)
+        return !readKeys.includes(key)
       }
     ).length
 
@@ -91,16 +78,16 @@ export function useNotifications() {
       announcements: announcementsUnread,
       total: noticeUnread + announcementsUnread,
     }
-  }, [noticeContent, lastReadNotice, announcements, isAnnouncementKeyRead])
+  }, [noticeContent, lastReadNotice, announcements, readKeys])
 
   const markAnnouncementAsRead = (item: AnnouncementItem) => {
-    markAnnouncementRead(getAnnouncementKey(item))
+    markRead([getAnnouncementKey(item)])
   }
 
   const markAllAnnouncementsAsRead = () => {
     if (announcements.length > 0) {
-      const allKeys = announcements.map((item) => getAnnouncementKey(item))
-      markAnnouncementsRead(allKeys)
+      const allKeys = items.map((item) => getAnnouncementKey(item))
+      markRead(allKeys)
     }
   }
 
@@ -142,7 +129,7 @@ export function useNotifications() {
     unreadNoticeCount: unreadCounts.notice,
     unreadAnnouncementsCount: unreadCounts.announcements,
     isAnnouncementRead: (item: AnnouncementItem) =>
-      isAnnouncementKeyRead(getAnnouncementKey(item)),
+      readKeys.includes(getAnnouncementKey(item)),
     markAnnouncementRead: markAnnouncementAsRead,
     markAllAnnouncementsAsRead,
 

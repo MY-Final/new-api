@@ -309,6 +309,8 @@ export interface ProcessedUserChartData {
 // ============================================================================
 
 export interface AnnouncementItem {
+  read_key?: string
+  read_at?: number
   id?: number
   content: string
   publishDate?: string

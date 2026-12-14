@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+
 import { useStatus } from '@/hooks/use-status'
+import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
+import { useNotificationStore } from '@/stores/notification-store'
 
 import { sortAnnouncements } from '../lib/announcements'
 import type { AnnouncementItem, ApiInfoItem, FAQItem } from '../types'
@@ -48,11 +54,49 @@ export function useApiInfo() {
 export function useAnnouncements() {
   const { status, loading } = useStatus()
   const enabled = Boolean(status) && status?.announcements_enabled !== false
-  const announcements = enabled
-    ? ((status?.announcements || []) as AnnouncementItem[])
-    : []
-
-  return { items: sortAnnouncements(announcements), loading }
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const local = useNotificationStore()
+  const client = useQueryClient()
+  const queryKey = ['announcements', userId]
+  const query = useQuery({
+    queryKey,
+    enabled: enabled && !!userId,
+    staleTime: 30000,
+    refetchInterval: 60000,
+    queryFn: async () => {
+      const res = await api.get<{ success: boolean; data: AnnouncementItem[] }>(
+        '/api/user/self/announcements'
+      )
+      return requireServerSuccess(res.data).data
+    },
+  })
+  const publicItems = (status?.announcements ?? []) as AnnouncementItem[]
+  const visible = userId && Array.isArray(query.data) ? query.data : publicItems
+  const items = sortAnnouncements(enabled ? visible : [])
+  const readKeys =
+    userId && Array.isArray(query.data)
+      ? items.filter((item) => item.read_at).map((item) => item.read_key ?? '')
+      : local.readAnnouncementKeys
+  const markRead = (keys: string[]) => {
+    if (!userId || !Array.isArray(query.data)) {
+      local.markAnnouncementsRead(keys)
+      return
+    }
+    const pending = keys.filter((key) => !readKeys.includes(key))
+    if (!pending.length) return
+    client.setQueryData<AnnouncementItem[]>(queryKey, (old) =>
+      old?.map((item) =>
+        pending.includes(item.read_key ?? '')
+          ? { ...item, read_at: Date.now() / 1000 }
+          : item
+      )
+    )
+    void api
+      .post('/api/user/self/announcements/read', { keys: pending })
+      .then((res) => requireServerSuccess(res.data))
+      .catch(() => client.invalidateQueries({ queryKey }))
+  }
+  return { items, loading: loading || query.isLoading, readKeys, markRead }
 }
 
 /**

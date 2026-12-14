@@ -29,7 +29,6 @@ import type { AnnouncementItem } from '@/features/dashboard/types'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import { useNotificationStore } from '@/stores/notification-store'
 
 import { PanelWrapper } from '../ui/panel-wrapper'
 import { AnnouncementDetailModal } from './announcement-detail-dialog'
@@ -51,19 +50,18 @@ const AnnouncementStatusDot = memo(function AnnouncementStatusDot(props: {
 
 export function AnnouncementsPanel() {
   const { t } = useTranslation()
-  const { items: list, loading } = useAnnouncements()
-  const markAnnouncementRead = useNotificationStore(
-    (state) => state.markAnnouncementRead
-  )
-  const readAnnouncementKeys = useNotificationStore(
-    (state) => state.readAnnouncementKeys
-  )
+  const {
+    items: list,
+    loading,
+    readKeys: readAnnouncementKeys,
+    markRead,
+  } = useAnnouncements()
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
 
   const handleAnnouncementClick = (item: AnnouncementItem) => {
-    markAnnouncementRead(getAnnouncementKey(item))
+    markRead([getAnnouncementKey(item)])
     setSelectedAnnouncement(item)
     setIsDialogOpen(true)
   }

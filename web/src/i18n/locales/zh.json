@@ -9645,6 +9645,12 @@
     "5 hours": "5 小时",
     "24 hours": "24 小时",
     "7 days": "7 天",
+    "Audience": "接收对象",
+    "Balance below": "余额低于",
+    "Read status": "阅读统计",
+    "Read": "已读",
+    "Subscription Plan": "订阅套餐",
+    "User IDs": "用户 ID",
     "Search by username or ID": "按用户名或 ID 搜索",
     "Saved": "已保存",
     "No results": "暂无结果"

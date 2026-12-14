@@ -9645,6 +9645,12 @@
     "5 hours": "5 小時",
     "24 hours": "24 小時",
     "7 days": "7 天",
+    "Audience": "接收對象",
+    "Balance below": "餘額低於",
+    "Read status": "閱讀統計",
+    "Read": "已讀",
+    "Subscription Plan": "訂閱方案",
+    "User IDs": "使用者 ID",
     "Search by username or ID": "依使用者名稱或 ID 搜尋",
     "Saved": "已儲存",
     "No results": "無結果"

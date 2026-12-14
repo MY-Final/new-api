@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pin, Plus, Trash2, Save } from 'lucide-react'
 import {
   useEffect,
@@ -67,11 +68,21 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { sortAnnouncements } from '@/features/dashboard/lib/announcements'
+import { getAdminPlans } from '@/features/subscriptions/api'
+import { getGroups } from '@/features/users/api'
 import { useStatus } from '@/hooks/use-status'
 import { toIntlLocale } from '@/i18n/languages'
+import { api } from '@/lib/api'
+import { getCurrencyLabel } from '@/lib/currency'
 import dayjs from '@/lib/dayjs'
-import { formatTimestampRelative } from '@/lib/format'
+import {
+  formatNumber,
+  parseQuotaFromDollars,
+  quotaUnitsToDollars,
+  formatTimestampRelative,
+} from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { SettingsSwitchField } from '../components/settings-form-layout'
 import { SettingsSection } from '../components/settings-section'
@@ -84,6 +95,8 @@ import { AnnouncementImagesField } from './announcement-images-field'
 
 type Announcement = {
   id: number
+  audience?: string
+  target?: string
   content: string
   publishDate: string
   type: 'default' | 'ongoing' | 'success' | 'warning' | 'error'
@@ -98,6 +111,8 @@ type AnnouncementsSectionProps = {
 }
 
 const announcementSchema = z.object({
+  audience: z.string(),
+  target: z.string(),
   content: z
     .string()
     .min(1, 'Content is required')
@@ -155,6 +170,8 @@ export function AnnouncementsSection({
 }: AnnouncementsSectionProps) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const client = useQueryClient()
+  const [stats, setStats] = useState<number>()
   const updateOption = useUpdateOption()
   const { status } = useStatus()
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
@@ -177,10 +194,34 @@ export function AnnouncementsSection({
       type: 'default',
       extra: '',
       pinned: false,
+      audience: 'all',
+      target: '',
       images: [],
     },
   })
 
+  const audience = form.watch('audience')
+  const labels: Record<string, string> = {
+    all: t('All users'),
+    users: t('User IDs'),
+    group: t('User Group'),
+    plan: t('Subscription Plan'),
+    balance: t('Balance below'),
+  }
+  const choices = useQuery({
+    queryKey: ['announcement-targets', audience],
+    enabled: showDialog && (audience === 'group' || audience === 'plan'),
+    queryFn: async () => {
+      if (audience === 'group') {
+        return (requireServerSuccess(await getGroups()).data ?? []).map(
+          (group) => ({ value: group, label: group })
+        )
+      }
+      return (requireServerSuccess(await getAdminPlans()).data ?? []).map(
+        ({ plan }) => ({ value: String(plan.id), label: plan.title })
+      )
+    },
+  })
   useEffect(() => {
     try {
       const parsed = JSON.parse(data || '[]')
@@ -229,6 +270,8 @@ export function AnnouncementsSection({
       type: 'default',
       extra: '',
       pinned: false,
+      audience: 'all',
+      target: '',
       images: [],
     })
     setShowDialog(true)
@@ -242,6 +285,11 @@ export function AnnouncementsSection({
       type: announcement.type,
       extra: announcement.extra || '',
       pinned: announcement.pinned,
+      audience: announcement.audience ?? 'all',
+      target:
+        announcement.audience === 'balance'
+          ? String(quotaUnitsToDollars(Number(announcement.target)))
+          : (announcement.target ?? ''),
       images: announcement.images ?? [],
     })
     setShowDialog(true)
@@ -285,7 +333,21 @@ export function AnnouncementsSection({
     setEditingAnnouncement(null)
   }
 
-  const handleSubmitForm = (values: AnnouncementFormValues) => {
+  const handleSubmitForm = (input: AnnouncementFormValues) => {
+    const values = { ...input, target: input.target.trim() }
+    if (input.audience === 'balance') {
+      values.target = String(parseQuotaFromDollars(Number(input.target)))
+    }
+    if (
+      (values.audience !== 'all' && !values.target) ||
+      (values.audience === 'balance' && Number(values.target) <= 0) ||
+      (values.audience === 'users' &&
+        !/^\d+(?:\s*,\s*\d+)*$/.test(values.target))
+    ) {
+      form.setError('target', { message: t('Invalid parameters') })
+      return
+    }
+    if (values.audience === 'all') values.target = ''
     if (imageUploadPending.current) return
     if (editingAnnouncement) {
       setAnnouncements((prev) =>
@@ -337,6 +399,7 @@ export function AnnouncementsSection({
         key: 'console_setting.announcements',
         value: JSON.stringify(announcements),
       })
+      void client.invalidateQueries({ queryKey: ['announcements'] })
       setHasChanges(false)
       toast.success(t('Announcements saved successfully'))
     } catch (error) {
@@ -467,6 +530,25 @@ export function AnnouncementsSection({
               ),
             },
             {
+              id: 'audience',
+              header: t('Audience'),
+              cell: (item) => labels[item.audience ?? 'all'],
+            },
+            {
+              id: 'readers',
+              header: t('Read status'),
+              cell: (item) => (
+                <Button
+                  size='sm'
+                  variant='outline'
+                  disabled={hasChanges}
+                  onClick={() => setStats(item.id)}
+                >
+                  {t('Read status')}
+                </Button>
+              ),
+            },
+            {
               id: 'extra',
               header: t('Extra'),
               cellClassName: 'text-muted-foreground max-w-xs truncate',
@@ -504,6 +586,9 @@ export function AnnouncementsSection({
         />
       </div>
 
+      {stats != null && (
+        <Readers id={stats} onClose={() => setStats(undefined)} />
+      )}
       <Dialog
         open={showDialog}
         onOpenChange={(open) => {
@@ -592,6 +677,81 @@ export function AnnouncementsSection({
                 </FormItem>
               )}
             />
+            <div className='grid gap-3 sm:grid-cols-2'>
+              <FormField
+                control={form.control}
+                name='audience'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Audience')}</FormLabel>
+                    <Select
+                      items={Object.entries(labels).map(([value, label]) => ({
+                        value,
+                        label,
+                      }))}
+                      value={field.value}
+                      onValueChange={(value) => {
+                        field.onChange(value)
+                        form.setValue('target', '')
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(labels).map(([value, label]) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </FormItem>
+                )}
+              />
+              {audience !== 'all' && (
+                <FormField
+                  control={form.control}
+                  name='target'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {labels[audience]}{' '}
+                        {audience === 'balance' && getCurrencyLabel()}
+                      </FormLabel>
+                      {audience === 'group' || audience === 'plan' ? (
+                        <Select
+                          items={choices.data ?? []}
+                          value={field.value || null}
+                          onValueChange={field.onChange}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder={t('Select')} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {choices.data?.map((item) => (
+                              <SelectItem key={item.value} value={item.value}>
+                                {item.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input
+                          {...field}
+                          placeholder={
+                            audience === 'users' ? '12, 34, 56' : '0'
+                          }
+                          type={audience === 'users' ? 'text' : 'number'}
+                          step='any'
+                        />
+                      )}
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
+            </div>
             <FormField
               control={form.control}
               name='type'
@@ -723,5 +883,93 @@ export function AnnouncementsSection({
         </AlertDialogContent>
       </AlertDialog>
     </SettingsSection>
+  )
+}
+
+type ReaderStats = {
+  total: number
+  read: number
+  items: { id: number; username: string; read_at: number }[]
+}
+function Readers({ id, onClose }: { id: number; onClose: () => void }) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const [filter, setFilter] = useState('read')
+  const [page, setPage] = useState(1)
+  const { data, isError } = useQuery({
+    queryKey: ['readers', id, filter, page],
+    queryFn: async () =>
+      requireServerSuccess(
+        (
+          await api.get<{ success: boolean; data: ReaderStats }>(
+            '/api/option/announcement_readers',
+            { params: { id, filter, p: page, size: 20 } }
+          )
+        ).data
+      ).data,
+  })
+  const read = data?.read ?? 0
+  const unread = (data?.total ?? 0) - read
+  const count = filter === 'read' ? read : unread
+  return (
+    <Dialog
+      open
+      title={t('Read status')}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+      contentHeight='auto'
+      footer={
+        <>
+          <Button
+            variant='outline'
+            disabled={page === 1}
+            onClick={() => setPage(page - 1)}
+          >
+            {t('Previous')}
+          </Button>
+          <Button
+            disabled={page * 20 >= count}
+            onClick={() => setPage(page + 1)}
+          >
+            {t('Next')}
+          </Button>
+        </>
+      }
+    >
+      <div className='mb-3 flex gap-2'>
+        {['read', 'unread'].map((key) => (
+          <Button
+            key={key}
+            variant={filter === key ? 'default' : 'outline'}
+            size='sm'
+            onClick={() => {
+              setPage(1)
+              setFilter(key)
+            }}
+          >
+            {key === 'read' ? t('Read') : t('Unread')}{' '}
+            {formatNumber(key === 'read' ? read : unread, locale)}
+          </Button>
+        ))}
+      </div>
+      {isError && t('Failed to load')}
+      {data && !data.items.length && t('No results')}
+      {data?.items.map((user) => (
+        <div
+          key={user.id}
+          className='flex items-center justify-between gap-3 border-b py-2 text-sm'
+        >
+          <span>
+            {user.username} · #{user.id}
+          </span>
+          <span className='text-muted-foreground'>
+            {user.read_at
+              ? dayjs.unix(user.read_at).format('YYYY-MM-DD HH:mm:ss')
+              : t('Unread')}
+          </span>
+        </div>
+      ))}
+    </Dialog>
   )
 }
