@@ -9630,6 +9630,10 @@
     "SLA excluding local 4xx": "SLA（排除本地 4xx）",
     "Standby": "待机",
     "Timing and switches use the latest {{count}} successful logs.": "耗时、输出速度和渠道切换按最近 {{count}} 条成功日志统计。",
-    "Upstream errors": "上游错误"
+    "Upstream errors": "上游错误",
+    "Last 60 seconds": "最近 60 秒",
+    "Latest {{count}} requests": "最近 {{count}} 次请求",
+    "Model distribution": "模型分布",
+    "User usage trend": "用户用量趋势"
   }
 }

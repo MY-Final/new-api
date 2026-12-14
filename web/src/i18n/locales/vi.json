@@ -9630,6 +9630,10 @@
     "SLA excluding local 4xx": "SLA trừ 4xx nội bộ",
     "Standby": "Chờ",
     "Timing and switches use the latest {{count}} successful logs.": "Thời gian và chuyển kênh tính theo {{count}} nhật ký thành công gần nhất.",
-    "Upstream errors": "Lỗi thượng nguồn"
+    "Upstream errors": "Lỗi thượng nguồn",
+    "Last 60 seconds": "60 giây qua",
+    "Latest {{count}} requests": "{{count}} yêu cầu gần nhất",
+    "Model distribution": "Phân bố mô hình",
+    "User usage trend": "Xu hướng sử dụng theo người dùng"
   }
 }

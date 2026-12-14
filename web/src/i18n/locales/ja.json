@@ -9630,6 +9630,10 @@
     "SLA excluding local 4xx": "SLA（ローカル 4xx を除く）",
     "Standby": "待機中",
     "Timing and switches use the latest {{count}} successful logs.": "時間と切替は直近の成功ログ {{count}} 件で集計します。",
-    "Upstream errors": "上流エラー"
+    "Upstream errors": "上流エラー",
+    "Last 60 seconds": "直近60秒",
+    "Latest {{count}} requests": "直近の {{count}} 件のリクエスト",
+    "Model distribution": "モデル別の内訳",
+    "User usage trend": "ユーザー別の利用推移"
   }
 }

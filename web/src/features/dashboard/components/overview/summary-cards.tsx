@@ -18,13 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ArrowUpRight, ChevronDown } from 'lucide-react'
+import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ErrorState } from '@/components/error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import {
@@ -35,22 +36,29 @@ import {
 import { useAuthStore } from '@/stores/auth-store'
 
 import { getUserQuotaDates } from '../../api'
+import { detectQuickRangeDays } from '../../lib/filters'
 import { buildDashboardAnalytics } from '../../lib/operations'
 import { DateRangePresets } from '../date-range-presets'
 import { ConsumptionDistributionChart } from '../models/consumption-distribution-chart'
-import { UsageSummaryGrid } from '../models/log-stat-cards'
-import { ModelCharts } from '../models/model-charts'
+import { RecentUsage } from '../models/recent-usage'
+import { ModelDistribution } from './model-distribution'
 import { OperationsStrip } from './operations-strip'
+import { OverviewMetrics } from './overview-metrics'
 import { TopSpendersPanel } from './top-spenders-panel'
+import { TokenSeries, UserUsageTrend } from './usage-series'
 
-export function SummaryCards() {
+export function SummaryCards({ detailed = false }: { detailed?: boolean }) {
   const { t } = useTranslation()
   const user = useAuthStore((state) => state.auth.user)
   const isAdmin = Number(user?.role) >= ROLE.ADMIN
+  const scope = isAdmin ? t('All users') : t('My usage')
   const [range, setRange] = useState(() => getRollingDateRange(0))
-  const [chartsExpanded, setChartsExpanded] = useState(isAdmin)
+  const [interval, setIntervalChoice] = useState<'day' | 'hour'>()
   const granularity =
-    range.end.getTime() - range.start.getTime() > 2 * 86400000 ? 'day' : 'hour'
+    interval ??
+    (range.end.getTime() - range.start.getTime() > 2 * 86400000
+      ? 'day'
+      : 'hour')
   const start = dateToUnixTimestamp(range.start)
   const end = dateToUnixTimestamp(range.end)
   const query = useQuery({
@@ -61,17 +69,17 @@ export function SummaryCards() {
           {
             start_timestamp: start,
             end_timestamp: end,
-            default_time: granularity,
+            overview: true,
           },
           isAdmin
         )
-      ).data ?? [],
+      ),
     enabled: Boolean(user),
     staleTime: 30_000,
     retry: false,
   })
   const analytics = useMemo(
-    () => buildDashboardAnalytics(query.data ?? [], granularity, range),
+    () => buildDashboardAnalytics(query.data?.data ?? [], granularity, range),
     [query.data, granularity, range]
   )
 
@@ -84,96 +92,124 @@ export function SummaryCards() {
         <div className='flex min-w-0 flex-col gap-1.5'>
           <div className='flex flex-wrap items-center gap-2'>
             <h2 className='text-lg font-semibold'>{t('Usage at a glance')}</h2>
-            <Badge variant='outline'>
-              {isAdmin ? t('All users') : t('My usage')}
-            </Badge>
+            <Badge variant='outline'>{detailed ? scope : t('Today')}</Badge>
           </div>
-          <p className='text-muted-foreground text-xs leading-relaxed tabular-nums'>
-            {formatDateTimeObject(range.start)} —{' '}
-            {formatDateTimeObject(range.end)}
-            <span className='mx-2' aria-hidden='true'>
-              ·
-            </span>
-            {t('Usage totals are aggregated by hour')}
-          </p>
+          {detailed && (
+            <p className='text-muted-foreground text-xs leading-relaxed tabular-nums'>
+              {formatDateTimeObject(range.start)} —{' '}
+              {formatDateTimeObject(range.end)}
+              <span className='mx-2' aria-hidden='true'>
+                ·
+              </span>
+              {t('Usage totals are aggregated by hour')}
+            </p>
+          )}
         </div>
         <div className='flex max-w-full flex-wrap items-center gap-2'>
-          <DateRangePresets
-            range={range}
-            onChange={setRange}
-            variant='segmented'
-          />
+          {detailed && (
+            <>
+              {' '}
+              <DateRangePresets
+                range={range}
+                onChange={setRange}
+                variant='segmented'
+              />
+              <Tabs
+                value={granularity}
+                onValueChange={(value) =>
+                  setIntervalChoice(value === 'day' ? 'day' : 'hour')
+                }
+              >
+                <TabsList aria-label={t('Time Granularity')}>
+                  <TabsTrigger value='hour'>{t('Hour')}</TabsTrigger>
+                  <TabsTrigger value='day'>{t('Day')}</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </>
+          )}
           <Button
-            type='button'
             variant='outline'
-            size='sm'
-            aria-expanded={chartsExpanded}
-            onClick={() => setChartsExpanded((prev) => !prev)}
+            size='icon-sm'
+            title={t('Refresh')}
+            aria-label={t('Refresh')}
+            disabled={query.isFetching}
+            onClick={() => {
+              const next = getRollingDateRange(
+                detectQuickRangeDays(range.start, range.end) ?? 0
+              )
+              if (dateToUnixTimestamp(next.end) === end) void query.refetch()
+              else setRange(next)
+            }}
           >
-            {chartsExpanded ? t('Hide charts') : t('Show charts')}
-            <ChevronDown
-              className={
-                chartsExpanded
-                  ? 'rotate-180 transition-transform'
-                  : 'transition-transform'
-              }
-              aria-hidden='true'
+            <RefreshCw
+              className={query.isFetching ? 'animate-spin' : undefined}
             />
           </Button>
-          <Button
-            variant='outline'
-            size='sm'
-            render={
-              <Link to='/dashboard/$section' params={{ section: 'models' }} />
-            }
-          >
-            {t('Usage Statistics')}
-            <ArrowUpRight data-icon='inline-end' />
-          </Button>
+          {!detailed && (
+            <Button
+              variant='outline'
+              size='sm'
+              render={
+                <Link to='/dashboard/$section' params={{ section: 'usage' }} />
+              }
+            >
+              {t('Dashboard')}
+              <ArrowUpRight data-icon='inline-end' />
+            </Button>
+          )}
         </div>
       </div>
-      <div className='overflow-hidden rounded-xl border'>
-        <UsageSummaryGrid
-          data={analytics}
-          loading={query.isLoading}
-          error={query.isError}
-          personal={!isAdmin}
+      <OverviewMetrics
+        stats={query.data?.overview}
+        summary={analytics.summary}
+        loading={query.isLoading}
+        error={query.isError}
+        admin={isAdmin}
+        detailed={detailed}
+      />
+      {detailed && isAdmin && <OperationsStrip range={range} />}
+      {query.isError && (
+        <ErrorState
+          title={t('Failed to load statistics')}
+          onRetry={() => void query.refetch()}
+          className='min-h-72 rounded-xl border'
         />
-      </div>
-      {isAdmin && <OperationsStrip range={range} />}
-      {chartsExpanded && (
-        <div className='grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'>
-          {query.isError ? (
-            <ErrorState
-              title={t('Failed to load statistics')}
-              onRetry={() => void query.refetch()}
-              className='min-h-72 rounded-xl border'
+      )}
+      {detailed && !query.isError && (
+        <>
+          <div className='grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2'>
+            <ModelDistribution
+              models={analytics.models}
+              admin={isAdmin}
+              loading={query.isLoading}
+              range={range}
             />
-          ) : (
             <ConsumptionDistributionChart
               data={analytics}
               loading={query.isLoading}
               defaultChartType='area'
               timeGranularity={granularity}
+              tokenSeries={
+                <TokenSeries
+                  timeline={analytics.timeline}
+                  granularity={granularity}
+                />
+              }
             />
-          )}
+          </div>
           {isAdmin ? (
-            <TopSpendersPanel range={range} />
-          ) : (
-            !query.isError && (
-              <ModelCharts
-                data={analytics.models}
-                loading={query.isLoading}
-                defaultMetric='quota'
-                filters={{
-                  start_timestamp: range.start,
-                  end_timestamp: range.end,
-                }}
-                title={t('My model usage')}
+            <div className='grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]'>
+              <UserUsageTrend
+                range={range}
+                timeline={analytics.timeline}
+                granularity={granularity}
               />
-            )
+              <TopSpendersPanel range={range} />
+            </div>
+          ) : (
+            <RecentUsage range={range} refetchInterval={false} />
           )}
-        </div>
+        </>
       )}
     </section>
   )

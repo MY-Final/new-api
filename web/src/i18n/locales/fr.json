@@ -9630,6 +9630,10 @@
     "SLA excluding local 4xx": "SLA hors 4xx locaux",
     "Standby": "En veille",
     "Timing and switches use the latest {{count}} successful logs.": "Durées et changements sur les {{count}} derniers succès.",
-    "Upstream errors": "Erreurs en amont"
+    "Upstream errors": "Erreurs en amont",
+    "Last 60 seconds": "60 dernières secondes",
+    "Latest {{count}} requests": "Dernières requêtes · {{count}}",
+    "Model distribution": "Répartition par modèle",
+    "User usage trend": "Utilisation par utilisateur"
   }
 }

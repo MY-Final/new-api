@@ -41,7 +41,7 @@ export interface StatCardDetail {
 interface StatCardProps {
   title: string
   value: string | number
-  description: string
+  description: ReactNode
   descriptionClassName?: string
   icon: LucideIcon
   sparkline?: number[]
@@ -282,7 +282,11 @@ export function StatCard(props: StatCardProps) {
           --
         </div>
         <p
-          title={props.description}
+          title={
+            typeof props.description === 'string'
+              ? props.description
+              : undefined
+          }
           className={cn(
             'text-muted-foreground/60 line-clamp-1 text-[11px] sm:text-xs',
             props.compactMobile && 'hidden sm:block',
@@ -307,7 +311,11 @@ export function StatCard(props: StatCardProps) {
           {props.value}
         </div>
         <p
-          title={props.description}
+          title={
+            typeof props.description === 'string'
+              ? props.description
+              : undefined
+          }
           className={cn(
             'text-muted-foreground/60 line-clamp-1 text-[11px] leading-relaxed sm:text-xs',
             props.compactMobile && 'hidden sm:block',

@@ -23,6 +23,20 @@ export const DASHBOARD_CHART_PREFERENCES_STORAGE_KEY =
   'dashboard_models_chart_preferences'
 export const DEFAULT_TIME_GRANULARITY = 'hour' as const
 export const MAX_CHART_TREND_POINTS = 7
+export const OVERVIEW_SERIES_COLORS = [
+  'var(--color-blue-500)',
+  'var(--color-emerald-500)',
+  'var(--color-cyan-500)',
+  'var(--color-amber-500)',
+  'var(--color-violet-500)',
+  'var(--color-rose-500)',
+  'var(--color-indigo-400)',
+  'var(--color-lime-500)',
+  'var(--color-orange-600)',
+  'var(--color-fuchsia-400)',
+  'var(--color-teal-600)',
+  'var(--color-slate-500)',
+]
 
 export const DEFAULT_DASHBOARD_CHART_PREFERENCES: DashboardChartPreferences = {
   consumptionDistributionChart: 'area',

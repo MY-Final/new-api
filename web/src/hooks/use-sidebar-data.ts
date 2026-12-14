@@ -127,7 +127,14 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
         },
         {
           title: t('Dashboard'),
-          url: '/dashboard/models',
+          url: '/dashboard/usage',
+          activeUrls: [
+            '/dashboard/models',
+            '/dashboard/flow',
+            '/dashboard/users',
+            '/dashboard/free-group',
+            '/dashboard/daily-egg',
+          ],
           icon: LayoutDashboard,
         },
         {

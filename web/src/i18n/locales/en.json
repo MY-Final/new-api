@@ -9630,6 +9630,10 @@
     "SLA excluding local 4xx": "SLA excluding local 4xx",
     "Standby": "Standby",
     "Timing and switches use the latest {{count}} successful logs.": "Timing and switches use the latest {{count}} successful logs.",
-    "Upstream errors": "Upstream errors"
+    "Upstream errors": "Upstream errors",
+    "Last 60 seconds": "Last 60 seconds",
+    "Latest {{count}} requests": "Latest {{count}} requests",
+    "Model distribution": "Model distribution",
+    "User usage trend": "User usage trend"
   }
 }

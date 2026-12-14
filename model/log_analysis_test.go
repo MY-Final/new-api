@@ -221,6 +221,64 @@ func TestLogAnalysisAggregationAcrossDialects(t *testing.T) {
 	}
 }
 
+func TestDashboardOverview(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupLogAnalysisTestDB(t, dialect)
+			require.NoError(t, db.AutoMigrate(&Token{}, &User{}))
+			t.Cleanup(func() { db.Migrator().DropTable(&Token{}, &User{}) })
+			now := time.Now().Unix()
+			require.NoError(t, db.Create(&[]User{{Id: 1, Username: "alice", AffCode: "first", RequestCount: 3}, {Id: 2, Username: "bob", AffCode: "second", RequestCount: 5}}).Error)
+			require.NoError(t, db.Create(&[]Token{{UserId: 1, Key: "a"}, {UserId: 2, Key: "b", ExpiredTime: now - 10}}).Error)
+			require.NoError(t, db.Create(&Channel{Name: "one", Status: common.ChannelStatusEnabled}).Error)
+			require.NoError(t, LOG_DB.Create(&[]Log{
+				{CreatedAt: now, UserId: 1, Type: LogTypeConsume, ModelName: "one", PromptTokens: 100, CompletionTokens: 8, Quota: 20, Other: `{"usage_semantic":"anthropic","cache_tokens":20,"billing_source":"wallet","admin_info":{"timing":{"response_completed_ms":350.5},"billing_detail":{"upstream_cost_quota":0,"original_quota":40}}}`},
+				{CreatedAt: now, UserId: 2, Type: LogTypeConsume, ModelName: "two", UseTime: 1, Quota: 5},
+				{CreatedAt: now, UserId: 1, Type: LogTypeError, UseTime: 3},
+			}).Error)
+			stats, personal, err := GetDashboardOverview(t.Context(), 1, false, now-100, now, nil)
+			require.NoError(t, err)
+			assert.Nil(t, stats.Admin)
+			assert.EqualValues(t, 1, stats.Keys)
+			assert.EqualValues(t, 3, stats.TotalRequests)
+			assert.EqualValues(t, 1, stats.RPM)
+			assert.EqualValues(t, 108, stats.TPM)
+			require.NotNil(t, stats.AverageMS)
+			assert.Equal(t, 350.5, *stats.AverageMS)
+			require.Len(t, personal, 1)
+			assert.EqualValues(t, 120, personal[0].Input)
+			assert.EqualValues(t, 128, personal[0].TokenUsed)
+			assert.Equal(t, "wallet", personal[0].BillingSource)
+			encoded, err := common.Marshal(personal)
+			require.NoError(t, err)
+			assert.NotContains(t, string(encoded), "upstream_cost_quota")
+			assert.NotContains(t, string(encoded), "original_quota")
+			stats, all, err := GetDashboardOverview(t.Context(), 1, true, now-100, now, nil)
+			require.NoError(t, err)
+			require.NotNil(t, stats.Admin)
+			assert.EqualValues(t, 2, stats.Admin.Users)
+			assert.EqualValues(t, 1, stats.Admin.EnabledChannels)
+			assert.EqualValues(t, 2, stats.Keys)
+			assert.EqualValues(t, 1, stats.EnabledKeys)
+			assert.EqualValues(t, 8, stats.TotalRequests)
+			require.Len(t, all, 2)
+			for _, row := range all {
+				if row.ModelName == "one" {
+					require.NotNil(t, row.Upstream)
+					assert.Zero(t, *row.Upstream)
+					require.NotNil(t, row.Original)
+					assert.EqualValues(t, 40, *row.Original)
+				} else {
+					assert.Nil(t, row.Upstream)
+				}
+			}
+			_, incomplete, err := GetDashboardOverview(t.Context(), 1, true, now-100, now, []*QuotaData{{ModelName: "archived", Count: 2}})
+			require.NoError(t, err)
+			assert.Nil(t, incomplete)
+		})
+	}
+}
+
 func TestLogAnalysisOperations(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {

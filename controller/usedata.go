@@ -37,12 +37,7 @@ func GetAllQuotaDates(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    dates,
-	})
-	return
+	respondQuotaDates(c, dates, startTimestamp, endTimestamp, true)
 }
 
 func GetQuotaDatesByUser(c *gin.Context) {
@@ -74,12 +69,23 @@ func GetUserQuotaDates(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    dates,
-	})
-	return
+	respondQuotaDates(c, dates, startTimestamp, endTimestamp, false)
+}
+
+func respondQuotaDates(c *gin.Context, dates []*model.QuotaData, start, end int64, admin bool) {
+	result := gin.H{"success": true, "message": "", "data": dates}
+	if c.Query("overview") == "true" && (!admin || c.Query("username") == "") {
+		stats, details, err := model.GetDashboardOverview(c.Request.Context(), c.GetInt("id"), admin, start, end, dates)
+		if err != nil {
+			common.SysError("failed to load dashboard overview: " + err.Error())
+		} else {
+			result["overview"] = stats
+			if details != nil {
+				result["data"] = details
+			}
+		}
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 func GetAllFlowQuotaDates(c *gin.Context) {

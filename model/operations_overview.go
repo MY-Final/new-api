@@ -70,13 +70,25 @@ func operationDistribution(values []float64) *OperationDistribution {
 type operationTiming struct {
 	FirstResponse float64 `json:"frt"`
 	Admin         struct {
-		Channels []string `json:"use_channel"`
-		Timing   struct {
-			Elapsed     float64 `json:"elapsed_at_log_ms"`
-			Completed   float64 `json:"response_completed_ms"`
-			FirstOutput float64 `json:"first_output_received_ms"`
-		} `json:"timing"`
+		Channels []string                `json:"use_channel"`
+		Timing   operationResponseTiming `json:"timing"`
 	} `json:"admin_info"`
+}
+
+type operationResponseTiming struct {
+	Elapsed     float64 `json:"elapsed_at_log_ms"`
+	Completed   float64 `json:"response_completed_ms"`
+	FirstOutput float64 `json:"first_output_received_ms"`
+}
+
+func (timing operationResponseTiming) durationMS(seconds int) float64 {
+	if timing.Completed > 0 {
+		return timing.Completed
+	}
+	if timing.Elapsed > 0 {
+		return timing.Elapsed
+	}
+	return float64(seconds) * 1000
 }
 
 func getOperationsOverview(filter LogAnalysisFilter, trend []LogAnalysisTrendPoint, now int64) (*OperationsOverview, error) {
@@ -128,13 +140,7 @@ func getOperationsOverview(filter LogAnalysisFilter, trend []LogAnalysisTrendPoi
 				}
 			}
 		}
-		ms := meta.Admin.Timing.Completed
-		if ms <= 0 {
-			ms = meta.Admin.Timing.Elapsed
-		}
-		if ms <= 0 {
-			ms = float64(seconds) * 1000
-		}
+		ms := meta.Admin.Timing.durationMS(seconds)
 		if ms > 0 {
 			durations = append(durations, ms)
 		}

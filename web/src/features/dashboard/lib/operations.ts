@@ -27,6 +27,11 @@ import type {
   QuotaDataItem,
 } from '../types'
 
+export function cacheHitRate({ input, read }: DashboardMetricStats) {
+  if (!input || read == null || read < 0 || read > input) return null
+  return (100 * read) / input
+}
+
 export function buildDashboardAnalytics(
   data: QuotaDataItem[],
   granularity: TimeGranularity,
@@ -90,10 +95,34 @@ export function buildDashboardAnalytics(
       count: 0,
       tokens: 0,
     }
-    for (const metric of ['quota', 'count', 'tokens'] as const) {
-      summary[metric] += metrics[metric]
-      modelStats[metric] += metrics[metric]
-      bucket[metric] += metrics[metric]
+    for (const target of [summary, modelStats, bucket]) {
+      if (item.input_tokens != null && item.output_tokens != null) {
+        target.input = (target.input ?? 0) + item.input_tokens
+        target.output = (target.output ?? 0) + item.output_tokens
+      }
+      if (
+        item.cache_read_tokens != null ||
+        item.cache_creation_tokens != null
+      ) {
+        target.read = (target.read ?? 0) + (item.cache_read_tokens ?? 0)
+        target.write = (target.write ?? 0) + (item.cache_creation_tokens ?? 0)
+      }
+      if (target.count === 0) {
+        target.upstream = item.upstream_cost_quota
+        target.original = item.original_quota
+      } else {
+        target.upstream =
+          target.upstream != null && item.upstream_cost_quota != null
+            ? target.upstream + item.upstream_cost_quota
+            : undefined
+        target.original =
+          target.original != null && item.original_quota != null
+            ? target.original + item.original_quota
+            : undefined
+      }
+      target.quota += metrics.quota
+      target.count += metrics.count
+      target.tokens += metrics.tokens
     }
     if (isSubscription) {
       summary.subscriptionQuota += metrics.quota

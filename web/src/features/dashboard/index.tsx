@@ -43,6 +43,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { ModelsChartPreferences } from './components/models/models-chart-preferences'
 import { ModelsFilter } from './components/models/models-filter-dialog'
 import { OverviewDashboard } from './components/overview/overview-dashboard'
+import { SummaryCards } from './components/overview/summary-cards'
 import {
   buildDefaultDashboardFilters,
   buildDefaultUserChartsFilters,
@@ -109,6 +110,9 @@ function ModelChartsFallback() {
 const SECTION_META: Record<DashboardSectionId, { titleKey: string }> = {
   overview: {
     titleKey: 'Overview',
+  },
+  usage: {
+    titleKey: 'Usage Statistics',
   },
   models: {
     titleKey: 'Operations Overview',
@@ -212,7 +216,9 @@ export function Dashboard() {
   // The tab strip already names the active section, so the page heading
   // stays at the dashboard level instead of repeating the tab label.
   let pageTitle = t(meta.titleKey)
-  if (activeSection === 'models' && !isAdmin) pageTitle = t('Usage Analytics')
+  if (activeSection === 'models' && !isAdmin) {
+    pageTitle = t('Model Call Analytics')
+  }
   if (showSectionTabs) pageTitle = t('Dashboard')
   const modelActions =
     activeSection === 'models' ? (
@@ -310,7 +316,7 @@ export function Dashboard() {
                       className='flex-none px-0.5 text-[0.95rem]'
                     >
                       {section === 'models' && !isAdmin
-                        ? t('Usage Analytics')
+                        ? t('Model Call Analytics')
                         : t(SECTION_META[section].titleKey)}
                     </TabsTrigger>
                   ))}
@@ -325,6 +331,7 @@ export function Dashboard() {
               </div>
             )}
           </div>
+          {activeSection === 'usage' && <SummaryCards detailed />}
           {activeSection === 'models' && (
             <FadeIn>
               <Suspense fallback={<ModelChartsFallback />}>

@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { api } from '@/lib/api'
 
 import type {
+  DashboardOverview,
   FlowQuotaDataItem,
   QuotaDataItem,
   UptimeGroupResult,
@@ -40,14 +41,16 @@ export async function getUserQuotaDates(
     end_timestamp: number
     default_time?: string
     username?: string
+    overview?: boolean
   },
   isAdmin = false
 ) {
   const endpoint = isAdmin ? '/api/data' : '/api/data/self'
-  const res = await api.get<{ success: boolean; data: QuotaDataItem[] }>(
-    endpoint,
-    { params }
-  )
+  const res = await api.get<{
+    success: boolean
+    data: QuotaDataItem[]
+    overview?: DashboardOverview
+  }>(endpoint, { params })
   return res.data
 }
 

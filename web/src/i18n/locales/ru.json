@@ -9630,6 +9630,10 @@
     "SLA excluding local 4xx": "SLA без локальных 4xx",
     "Standby": "Ожидание",
     "Timing and switches use the latest {{count}} successful logs.": "Время и смены каналов по последним {{count}} успешным записям.",
-    "Upstream errors": "Ошибки провайдера"
+    "Upstream errors": "Ошибки провайдера",
+    "Last 60 seconds": "Последние 60 секунд",
+    "Latest {{count}} requests": "Последние запросы · {{count}}",
+    "Model distribution": "Распределение по моделям",
+    "User usage trend": "Динамика по пользователям"
   }
 }

@@ -22,7 +22,7 @@ import type { QuotaDataItem } from '@/features/dashboard/types'
 import type { TimeGranularity } from '@/lib/time'
 
 import { processChartData, processUserChartData } from '../charts'
-import { buildDashboardAnalytics } from '../operations'
+import { buildDashboardAnalytics, cacheHitRate } from '../operations'
 
 const cases: Array<{
   granularity: TimeGranularity
@@ -157,6 +157,54 @@ describe.each(cases)('dashboard $granularity chart chronology', (scenario) => {
 })
 
 describe('operations analytics', () => {
+  test('keeps zero upstream charges and suppresses incomplete costs across models', () => {
+    const start = new Date('2026-12-14T09:00:00')
+    const hour = start.getTime() / 1000
+    const rows = [
+      {
+        created_at: hour,
+        model_name: 'one',
+        count: 1,
+        token_used: 100,
+        input_tokens: 80,
+        output_tokens: 20,
+        cache_read_tokens: 40,
+        cache_creation_tokens: 10,
+        upstream_cost_quota: 0,
+        original_quota: 80,
+      },
+      {
+        created_at: hour + 3600,
+        model_name: 'two',
+        count: 1,
+        token_used: 20,
+        input_tokens: 15,
+        output_tokens: 5,
+        cache_read_tokens: 5,
+        original_quota: 30,
+      },
+    ]
+    const result = buildDashboardAnalytics(rows, 'day', {
+      start,
+      end: new Date((hour + 3600) * 1000),
+    })
+    expect(result.summary.upstream).toBeUndefined()
+    expect(result.summary.original).toBe(110)
+    expect(result.models.find((row) => row.model === 'one')?.upstream).toBe(0)
+    expect(result.timeline).toHaveLength(1)
+    expect(cacheHitRate(result.summary)).toBeCloseTo((100 * 45) / 95)
+    expect(cacheHitRate(result.timeline[0])).toBeCloseTo((100 * 45) / 95)
+    expect(cacheHitRate({ ...result.summary, read: 0 })).toBe(0)
+    expect(cacheHitRate({ ...result.summary, input: undefined })).toBeNull()
+    expect(cacheHitRate({ ...result.summary, input: 0 })).toBeNull()
+    expect(result.timeline[0]).toMatchObject({
+      tokens: 120,
+      input: 95,
+      output: 25,
+      read: 45,
+    })
+  })
+
   test('aggregates all models while preserving the selected range and idle hours across New Year', () => {
     const range = {
       start: new Date('2025-12-31T23:30:00'),

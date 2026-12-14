@@ -26,10 +26,7 @@ import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
 import { getPreviewText } from '@/features/dashboard/lib'
 import { getAnnouncementKey } from '@/features/dashboard/lib/announcements'
 import type { AnnouncementItem } from '@/features/dashboard/types'
-import {
-  getAnnouncementColorClass,
-  type AnnouncementType,
-} from '@/lib/colors'
+import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import { useNotificationStore } from '@/stores/notification-store'
@@ -65,14 +62,6 @@ export function AnnouncementsPanel() {
     useState<AnnouncementItem | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
 
-  const statusLegend: { type: AnnouncementType; label: string }[] = [
-    { type: 'default', label: t('Default') },
-    { type: 'ongoing', label: t('In Progress') },
-    { type: 'success', label: t('Success') },
-    { type: 'warning', label: t('Warning') },
-    { type: 'error', label: t('Error') },
-  ]
-
   const handleAnnouncementClick = (item: AnnouncementItem) => {
     markAnnouncementRead(getAnnouncementKey(item))
     setSelectedAnnouncement(item)
@@ -89,32 +78,14 @@ export function AnnouncementsPanel() {
           {t('Announcements')}
         </span>
       }
-      description={t('Latest platform updates and notices')}
       loading={loading}
       empty={!list.length}
       emptyMessage={t('No announcements at this time')}
-      height='h-72'
-      contentClassName='p-0'
-      headerActions={
-        <div className='flex max-w-[55%] flex-wrap items-center justify-end gap-x-3 gap-y-1'>
-          {statusLegend.map((status) => (
-            <span
-              key={status.type}
-              className='text-muted-foreground flex items-center gap-1.5 text-xs'
-            >
-              <span
-                className={cn(
-                  'size-2 rounded-full',
-                  getAnnouncementColorClass(status.type)
-                )}
-              />
-              {status.label}
-            </span>
-          ))}
-        </div>
-      }
+      height='h-12'
+      className='rounded-xl shadow-none'
+      contentClassName='p-0 sm:p-0'
     >
-      <ScrollArea className='h-72'>
+      <ScrollArea className='[&_[data-slot=scroll-area-viewport]]:max-h-44'>
         <div>
           {list.map((item: AnnouncementItem, idx: number) => {
             const key = item.id ?? `announcement-${idx}`
@@ -149,10 +120,7 @@ export function AnnouncementsPanel() {
                 <div className='flex min-w-0 flex-1 flex-col gap-1'>
                   <div className='flex min-w-0 items-start gap-1.5'>
                     {item.pinned ? (
-                      <span
-                        title={t('Pinned')}
-                        className='mt-0.5 shrink-0'
-                      >
+                      <span title={t('Pinned')} className='mt-0.5 shrink-0'>
                         <Pin
                           className='text-warning size-3.5'
                           aria-hidden='true'

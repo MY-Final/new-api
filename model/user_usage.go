@@ -213,7 +213,10 @@ func usageLogMetrics(log *Log) usageMetrics {
 	if log.Type == LogTypeRefund {
 		return usageMetrics{BillingSource: other.BillingSource, RefundedQuota: int64(max(0, log.Quota))}
 	}
+	return consumeLogMetrics(log, other)
+}
 
+func consumeLogMetrics(log *Log, other usageLogOther) usageMetrics {
 	promptTokens := int64(log.PromptTokens)
 	if promptTokens < 0 {
 		promptTokens = 0

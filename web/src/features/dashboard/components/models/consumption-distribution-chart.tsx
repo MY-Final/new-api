@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Area,
@@ -35,11 +35,17 @@ import {
 } from '@/components/ui/chart'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
+import {
+  formatCompactNumber,
+  formatNumber,
+  formatPercent,
+  formatQuota,
+} from '@/lib/format'
 import { formatChartTime, type TimeGranularity } from '@/lib/time'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { MODEL_RANKING_OPTIONS } from '../../constants'
+import { cacheHitRate } from '../../lib/operations'
 import type {
   ConsumptionDistributionChartType,
   DashboardAnalytics,
@@ -52,6 +58,7 @@ interface ConsumptionDistributionChartProps {
   loading: boolean
   defaultChartType: ConsumptionDistributionChartType
   timeGranularity: TimeGranularity
+  tokenSeries?: ReactNode
 }
 
 export function ConsumptionDistributionChart(
@@ -60,7 +67,10 @@ export function ConsumptionDistributionChart(
   useSystemConfigStore((state) => state.config.currency)
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const [metric, setMetric] = useState<DashboardMetric>('quota')
+  const [selection, setMetric] = useState<DashboardMetric>()
+  const metric = selection ?? (props.tokenSeries ? 'tokens' : 'quota')
+  const showTokens = metric === 'tokens' && Boolean(props.tokenSeries)
+  const rate = cacheHitRate(props.data.summary)
   const label = t(
     MODEL_RANKING_OPTIONS.find((option) => option.value === metric)?.labelKey ??
       'Cost'
@@ -75,8 +85,20 @@ export function ConsumptionDistributionChart(
   )
   return (
     <PanelWrapper
-      title={t('Consumption Trend')}
-      description={`${t('Total')}: ${total} · ${bucketLabel}`}
+      title={showTokens ? t('Token Trend') : t('Consumption Trend')}
+      description={
+        showTokens ? (
+          <span className='flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums'>
+            {t('Total Tokens')} {total}
+            <span className='font-medium text-violet-600 dark:text-violet-400'>
+              {t('Cache Hit Rate')}{' '}
+              {rate == null ? '—' : formatPercent(rate, locale)}
+            </span>
+          </span>
+        ) : (
+          `${t('Total')}: ${total} · ${bucketLabel}`
+        )
+      }
       loading={props.loading}
       empty={props.data.models.length === 0}
       emptyMessage={t('No usage data')}
@@ -101,73 +123,81 @@ export function ConsumptionDistributionChart(
         </Tabs>
       }
     >
-      <ChartContainer
-        className='h-64 w-full sm:h-72'
-        aria-label={t('Consumption Trend')}
-        config={{ [metric]: { label, color: 'var(--chart-1)' } }}
-      >
-        <TrendChart
-          accessibilityLayer
-          data={props.data.timeline}
-          margin={{ top: 10, right: 12, bottom: 0, left: 0 }}
+      {showTokens ? (
+        props.tokenSeries
+      ) : (
+        <ChartContainer
+          className='h-64 w-full sm:h-72'
+          aria-label={t('Consumption Trend')}
+          config={{ [metric]: { label, color: 'var(--chart-1)' } }}
         >
-          <CartesianGrid vertical={false} />
-          <XAxis
-            dataKey='timestamp'
-            tickFormatter={(value: number) =>
-              formatChartTime(value, props.timeGranularity)
-            }
-            tickLine={false}
-            axisLine={false}
-            minTickGap={24}
-            tickMargin={10}
-          />
-          <YAxis
-            tickLine={false}
-            axisLine={false}
-            width={70}
-            tickFormatter={(value: number) =>
-              metric === 'quota'
-                ? formatQuota(value)
-                : formatCompactNumber(value, locale)
-            }
-          />
-          <ChartTooltip
-            content={
-              <ChartTooltipContent
-                labelFormatter={(_value, payload) => {
-                  const timestamp = payload?.[0]?.payload?.timestamp
-                  return typeof timestamp === 'number'
-                    ? formatChartTime(timestamp, props.timeGranularity)
-                    : ''
-                }}
-                formatter={(value) => (
-                  <span className='flex flex-1 justify-between gap-4'>
-                    <span className='text-muted-foreground'>{label}</span>
-                    <span className='font-mono font-medium'>
-                      {metric === 'quota'
-                        ? formatQuota(Number(value))
-                        : formatNumber(Number(value), locale)}
-                    </span>
-                  </span>
-                )}
-              />
-            }
-          />
-          {props.defaultChartType === 'bar' ? (
-            <Bar dataKey={metric} fill={`var(--color-${metric})`} radius={3} />
-          ) : (
-            <Area
-              dataKey={metric}
-              type='linear'
-              fill={`var(--color-${metric})`}
-              fillOpacity={0.12}
-              stroke={`var(--color-${metric})`}
-              strokeWidth={2}
+          <TrendChart
+            accessibilityLayer
+            data={props.data.timeline}
+            margin={{ top: 10, right: 12, bottom: 0, left: 0 }}
+          >
+            <CartesianGrid vertical={false} />
+            <XAxis
+              dataKey='timestamp'
+              tickFormatter={(value: number) =>
+                formatChartTime(value, props.timeGranularity)
+              }
+              tickLine={false}
+              axisLine={false}
+              minTickGap={24}
+              tickMargin={10}
             />
-          )}
-        </TrendChart>
-      </ChartContainer>
+            <YAxis
+              tickLine={false}
+              axisLine={false}
+              width={70}
+              tickFormatter={(value: number) =>
+                metric === 'quota'
+                  ? formatQuota(value)
+                  : formatCompactNumber(value, locale)
+              }
+            />
+            <ChartTooltip
+              content={
+                <ChartTooltipContent
+                  labelFormatter={(_value, payload) => {
+                    const timestamp = payload?.[0]?.payload?.timestamp
+                    return typeof timestamp === 'number'
+                      ? formatChartTime(timestamp, props.timeGranularity)
+                      : ''
+                  }}
+                  formatter={(value) => (
+                    <span className='flex flex-1 justify-between gap-4'>
+                      <span className='text-muted-foreground'>{label}</span>
+                      <span className='font-mono font-medium'>
+                        {metric === 'quota'
+                          ? formatQuota(Number(value))
+                          : formatNumber(Number(value), locale)}
+                      </span>
+                    </span>
+                  )}
+                />
+              }
+            />
+            {props.defaultChartType === 'bar' ? (
+              <Bar
+                dataKey={metric}
+                fill={`var(--color-${metric})`}
+                radius={3}
+              />
+            ) : (
+              <Area
+                dataKey={metric}
+                type='linear'
+                fill={`var(--color-${metric})`}
+                fillOpacity={0.12}
+                stroke={`var(--color-${metric})`}
+                strokeWidth={2}
+              />
+            )}
+          </TrendChart>
+        </ChartContainer>
+      )}
     </PanelWrapper>
   )
 }

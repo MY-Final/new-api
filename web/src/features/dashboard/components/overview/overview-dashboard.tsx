@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
+  Activity,
   ArrowRight,
   BookOpen,
   Check,
@@ -88,6 +89,7 @@ type DashboardActionPath =
   | '/wallet'
   | '/playground'
   | '/channels'
+  | '/monitoring'
   | '/usage-logs'
   | '/pricing'
 
@@ -481,7 +483,7 @@ export function OverviewDashboard() {
   const isAdmin = Boolean(user?.role && user.role >= ROLE.ADMIN)
 
   const apiKeysQuery = useQuery({
-    queryKey: ['dashboard', 'overview', 'api-keys'],
+    queryKey: ['dashboard', 'overview', 'api-keys', user?.id],
     queryFn: async () => {
       const result = requireServerSuccess(await getApiKeys({ p: 1, size: 10 }))
       return result.success ? (result.data?.items ?? []) : []
@@ -490,7 +492,7 @@ export function OverviewDashboard() {
   })
 
   const modelsQuery = useQuery({
-    queryKey: ['dashboard', 'overview', 'user-models'],
+    queryKey: ['dashboard', 'overview', 'user-models', user?.id],
     queryFn: async () => {
       const result = requireServerSuccess(await getUserModels())
       return result.success ? (result.data ?? []) : []
@@ -543,6 +545,13 @@ export function OverviewDashboard() {
         description: t('Configure upstream providers and routing.'),
         to: '/channels',
         icon: RadioTower,
+        adminOnly: true,
+      },
+      {
+        title: t('Operations Monitoring'),
+        description: t('Monitoring & Alerts'),
+        to: '/monitoring',
+        icon: Activity,
         adminOnly: true,
       },
       {
@@ -613,7 +622,6 @@ export function OverviewDashboard() {
   const setupStatusReady = apiKeysQuery.isFetched && Boolean(user)
   const setupGuideExpanded = manualSetupGuideExpanded ?? false
   const informationPanelCount = [
-    showAnnouncementsPanel,
     showFAQPanel,
     showApiInfoPanel,
     showUptimePanel,
@@ -647,7 +655,9 @@ export function OverviewDashboard() {
         )}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='flex min-w-0 flex-col gap-6'>
+        <div className='flex min-w-0 flex-col gap-4'>
+          {showAnnouncementsPanel && <AnnouncementsPanel />}
+          <SummaryCards />
           <nav aria-label={t('Quick actions')} className='flex flex-wrap gap-2'>
             {visibleQuickActions.map((action) => (
               <CompactQuickAction key={action.title} action={action} />
@@ -787,8 +797,6 @@ export function OverviewDashboard() {
             </CardStaggerContainer>
           )}
 
-          <SummaryCards />
-
           {informationPanelCount > 0 && (
             <div
               className={cn(
@@ -796,11 +804,6 @@ export function OverviewDashboard() {
                 informationPanelCount > 1 && 'lg:grid-cols-2'
               )}
             >
-              {showAnnouncementsPanel && (
-                <div className='min-w-0'>
-                  <AnnouncementsPanel />
-                </div>
-              )}
               {showFAQPanel && (
                 <div className='min-w-0'>
                   <FAQPanel />

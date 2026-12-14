@@ -40,6 +40,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { OverviewDashboard } from '../overview-dashboard'
+import { SummaryCards } from '../summary-cards'
 
 const storageKey = 'dashboard_overview_setup_guide_expanded'
 let client: QueryClient
@@ -197,7 +198,7 @@ beforeEach(() => {
 })
 
 describe('overview usage and content', () => {
-  it('shows the selected period usage before support content and keeps personal balance separate', async () => {
+  it('puts announcements before the personal summary and keeps charts on the dashboard', async () => {
     usageData = [
       {
         created_at: Math.floor(Date.now() / 1000),
@@ -208,7 +209,6 @@ describe('overview usage and content', () => {
       },
     ]
     contentEnabled = true
-    const user = userEvent.setup()
     await renderOverview()
     const requests = await screen.findByRole('region', { name: 'Requests' })
     expect(await within(requests).findByText('42')).toBeVisible()
@@ -219,15 +219,27 @@ describe('overview usage and content', () => {
       screen.getByText('Current balance, independent of the selected period')
     ).toBeVisible()
     expect(
+      screen.queryByRole('region', { name: 'Model distribution' })
+    ).not.toBeInTheDocument()
+    expect(
       screen.queryByRole('region', { name: 'Consumption Trend' })
     ).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Show charts' }))
-    const trend = screen.getByRole('region', { name: 'Consumption Trend' })
+    expect(
+      screen.queryByRole('region', { name: 'Token Trend' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('group', { name: 'Quick Range' })
+    ).not.toBeInTheDocument()
     const announcement = await screen.findByText('Latest platform update')
     expect(
-      trend.compareDocumentPosition(announcement) &
+      announcement.compareDocumentPosition(requests) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
+    const summary = screen.getByRole('region', { name: 'Usage at a glance' })
+    expect(within(summary).getAllByRole('region')).toHaveLength(4)
+    expect(
+      within(summary).getByRole('button', { name: 'Dashboard' })
+    ).toHaveAttribute('href', '/dashboard/usage')
     expect(
       vi.mocked(api.get).mock.calls.some(([url]) => url === '/api/data')
     ).toBe(false)
@@ -240,6 +252,68 @@ describe('overview usage and content', () => {
       screen.queryByRole('region', { name: 'Operations Overview' })
     ).not.toBeInTheDocument()
   })
+
+  it('keeps rankings and ledger queries off the administrator landing page', async () => {
+    useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 10 })
+    await renderOverview()
+    const summary = await screen.findByRole('region', {
+      name: 'Usage at a glance',
+    })
+    expect(within(summary).getAllByRole('region')).toHaveLength(4)
+    expect(
+      within(summary).getByRole('region', { name: 'Channels' })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('region', { name: 'Top spenders' })
+    ).not.toBeInTheDocument()
+    expect(
+      vi
+        .mocked(api.get)
+        .mock.calls.some(
+          ([url]) => url === '/api/ledger/summary' || url === '/api/data/users'
+        )
+    ).toBe(false)
+  })
+
+  it.each([1, 10])(
+    'shows the weighted cache hit rate on the default Token trend for role %s',
+    async (role) => {
+      useAuthStore
+        .getState()
+        .auth.setUser({ id: 1, username: 'dashboard-user', role })
+      const now = Math.floor(Date.now() / 1000)
+      usageData = [
+        {
+          created_at: now,
+          model_name: 'first',
+          count: 1,
+          input_tokens: 80,
+          output_tokens: 20,
+          cache_read_tokens: 50,
+          cache_creation_tokens: 10,
+          token_used: 100,
+        },
+        {
+          created_at: now,
+          model_name: 'second',
+          count: 1,
+          input_tokens: 20,
+          output_tokens: 5,
+          cache_read_tokens: 0,
+          token_used: 25,
+        },
+      ]
+      await renderOverview(UsageDashboard)
+      const trend = within(
+        await screen.findByRole('region', { name: 'Token Trend' })
+      )
+      expect(await trend.findByText('Cache Hit Rate 50%')).toBeVisible()
+      expect(trend.getByRole('tab', { name: 'Tokens' })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      )
+    }
+  )
 
   it('loads site-wide usage and top spenders for an administrator instead of their personal totals', async () => {
     usageData = [
@@ -257,7 +331,7 @@ describe('overview usage and content', () => {
       quota: 1000000,
       request_count: 1,
     })
-    await renderOverview()
+    await renderOverview(UsageDashboard)
     const requests = await screen.findByRole('region', { name: 'Requests' })
     expect(await within(requests).findByText('123')).toBeVisible()
     expect(screen.getByText('All users')).toBeVisible()
@@ -293,7 +367,7 @@ describe('overview usage and content', () => {
   it('resets pagination and uses each funding source’s own shares when switching rankings', async () => {
     const user = userEvent.setup()
     useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 10 })
-    await renderOverview()
+    await renderOverview(UsageDashboard)
     const panel = within(
       await screen.findByRole('region', { name: 'Top spenders' })
     )
@@ -313,7 +387,7 @@ describe('overview usage and content', () => {
   it('never labels a legacy combined ranking as wallet spending', async () => {
     legacyRanking = true
     useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 10 })
-    await renderOverview()
+    await renderOverview(UsageDashboard)
     const panel = within(
       await screen.findByRole('region', { name: 'Top spenders' })
     )
@@ -321,8 +395,8 @@ describe('overview usage and content', () => {
     expect(panel.queryByText('big-spender')).not.toBeInTheDocument()
   })
 
-  it('defaults the overview usage range to today', async () => {
-    await renderOverview()
+  it('defaults the dashboard usage range to today', async () => {
+    await renderOverview(UsageDashboard)
     const quick = await screen.findByRole('group', { name: 'Quick Range' })
     expect(
       within(quick).getByRole('button', { name: 'Today' })
@@ -331,7 +405,7 @@ describe('overview usage and content', () => {
 
   it('changes all usage modules to a quick range without changing the balance', async () => {
     const user = userEvent.setup()
-    await renderOverview()
+    await renderOverview(UsageDashboard)
     const quick = await screen.findByRole('group', { name: 'Quick Range' })
     await user.click(
       within(quick).getByRole('button', { name: 'Last 24 hours' })
@@ -359,7 +433,6 @@ describe('overview usage and content', () => {
   })
 
   it('shows the new account usage after the signed-in user changes', async () => {
-    const user = userEvent.setup()
     usageData = [
       {
         created_at: Math.floor(Date.now() / 1000),
@@ -367,8 +440,7 @@ describe('overview usage and content', () => {
         count: 42,
       },
     ]
-    await renderOverview()
-    await user.click(screen.getByRole('button', { name: 'Show charts' }))
+    await renderOverview(UsageDashboard)
     const requests = await screen.findByRole('region', { name: 'Requests' })
     expect(await within(requests).findByText('42')).toBeVisible()
     usageData = [
@@ -451,7 +523,6 @@ describe('overview usage and content', () => {
     usageFails = true
     const user = userEvent.setup()
     await renderOverview()
-    await user.click(screen.getByRole('button', { name: 'Show charts' }))
     await screen.findByText('Failed to load statistics')
     expect(
       within(screen.getByRole('region', { name: 'Requests' })).getByText('--')
@@ -481,9 +552,13 @@ afterEach(() => {
   window.localStorage.clear()
 })
 
-async function renderOverview() {
+function UsageDashboard() {
+  return <SummaryCards detailed />
+}
+
+async function renderOverview(component = OverviewDashboard) {
   const router = createRouter({
-    routeTree: createRootRoute({ component: OverviewDashboard }),
+    routeTree: createRootRoute({ component }),
     history: createMemoryHistory({ initialEntries: ['/'] }),
   })
   await router.load()

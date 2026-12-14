@@ -22,6 +22,23 @@ import type { TimeGranularity } from '@/lib/time'
 // Quota & Usage Data Types
 // ============================================================================
 
+export interface DashboardOverview {
+  keys: number
+  enabled_keys: number
+  total_requests: number
+  rpm: number
+  tpm: number
+  average_ms?: number
+  samples: number
+  truncated: boolean
+  admin?: {
+    channels: number
+    enabled_channels: number
+    users: number
+    new_users: number
+  }
+}
+
 export interface QuotaDataItem {
   id?: number
   user_id?: number
@@ -31,6 +48,10 @@ export interface QuotaDataItem {
   created_at: number
   cache_read_tokens?: number
   cache_creation_tokens?: number
+  input_tokens?: number
+  output_tokens?: number
+  original_quota?: number
+  upstream_cost_quota?: number
   token_used?: number
   count?: number
   quota?: number
@@ -199,6 +220,12 @@ export type ConsumptionDistributionChartType = 'bar' | 'area'
 export type DashboardMetric = 'quota' | 'count' | 'tokens'
 
 export interface DashboardMetricStats {
+  input?: number
+  output?: number
+  read?: number
+  write?: number
+  upstream?: number
+  original?: number
   quota: number
   walletQuota: number
   subscriptionQuota: number
