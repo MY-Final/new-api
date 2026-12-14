@@ -62,6 +62,8 @@ type textQuotaSummary struct {
 	CacheCreationRatio1h   float64
 	CacheCreationRatio12h  float64
 	Quota                  int
+	OriginalQuota          decimal.Decimal
+	OriginalToolSurcharge  decimal.Decimal
 	IsClaudeUsageSemantic  bool
 	UsageSemantic          string
 	AudioInputPrice        float64
@@ -152,7 +154,6 @@ func mergeToolSurchargeItems(items []ToolSurchargeItem) []ToolSurchargeItem {
 }
 
 func calculateTextToolCallSurcharge(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, summary *textQuotaSummary) decimal.Decimal {
-	dGroupRatio := decimal.NewFromFloat(summary.GroupRatio)
 	dQuotaPerUnit := decimal.NewFromFloat(common.QuotaPerUnit)
 
 	var items []ToolSurchargeItem
@@ -181,11 +182,11 @@ func calculateTextToolCallSurcharge(ctx *gin.Context, relayInfo *relaycommon.Rel
 		surcharge = surcharge.Add(decimal.NewFromFloat(item.Price).
 			Mul(decimal.NewFromInt(int64(item.Count))).
 			Div(decimal.NewFromInt(1000)).
-			Mul(dGroupRatio).
 			Mul(dQuotaPerUnit))
 	}
 
-	return surcharge
+	summary.OriginalToolSurcharge = surcharge
+	return surcharge.Mul(decimal.NewFromFloat(summary.GroupRatio))
 }
 
 // noteQuotaClamp records the first quota saturation event onto relayInfo so it
@@ -319,8 +320,9 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 	ratio := dModelRatio.Mul(dGroupRatio)
 	summary.ToolCallSurchargeQuota = calculateTextToolCallSurcharge(ctx, relayInfo, &summary)
 
-	var audioInputQuota decimal.Decimal
+	baseQuota := dModelPrice.Mul(dQuotaPerUnit)
 	if !relayInfo.PriceData.UsePrice {
+		var audioInputQuota decimal.Decimal
 		baseTokens := dPromptTokens
 
 		var cachedTokensWithRatio decimal.Decimal
@@ -359,7 +361,7 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 			if summary.AudioInputPrice > 0 {
 				baseTokens = baseTokens.Sub(dAudioTokens)
 				audioInputQuota = decimal.NewFromFloat(summary.AudioInputPrice).
-					Div(decimal.NewFromInt(1000000)).Mul(dAudioTokens).Mul(dGroupRatio).Mul(dQuotaPerUnit)
+					Div(decimal.NewFromInt(1000000)).Mul(dAudioTokens).Mul(dQuotaPerUnit)
 			}
 		}
 
@@ -373,26 +375,16 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 
 		promptQuota := baseTokens.Add(cachedTokensWithRatio).Add(imageTokensWithRatio).Add(cachedCreationTokensWithRatio)
 		completionQuota := dCompletionTokens.Mul(dCompletionRatio)
-		quotaCalculateDecimal := promptQuota.Add(completionQuota).Mul(ratio)
-		quotaCalculateDecimal = quotaCalculateDecimal.Add(audioInputQuota)
-		quotaCalculateDecimal = relayInfo.PriceData.ApplyOtherRatiosToDecimal(quotaCalculateDecimal)
-		quotaCalculateDecimal = quotaCalculateDecimal.Add(summary.ToolCallSurchargeQuota)
-
-		if !ratio.IsZero() && quotaCalculateDecimal.LessThanOrEqual(decimal.Zero) {
-			quotaCalculateDecimal = decimal.NewFromInt(1)
-		}
-		quota, clamp := common.QuotaFromDecimalChecked(quotaCalculateDecimal)
-		summary.Quota = quota
-		noteQuotaClamp(relayInfo, clamp)
-	} else {
-		quotaCalculateDecimal := dModelPrice.Mul(dQuotaPerUnit).Mul(dGroupRatio)
-		quotaCalculateDecimal = quotaCalculateDecimal.Add(audioInputQuota)
-		quotaCalculateDecimal = relayInfo.PriceData.ApplyOtherRatiosToDecimal(quotaCalculateDecimal)
-		quotaCalculateDecimal = quotaCalculateDecimal.Add(summary.ToolCallSurchargeQuota)
-		quota, clamp := common.QuotaFromDecimalChecked(quotaCalculateDecimal)
-		summary.Quota = quota
-		noteQuotaClamp(relayInfo, clamp)
+		baseQuota = promptQuota.Add(completionQuota).Mul(dModelRatio).Add(audioInputQuota)
 	}
+	summary.OriginalQuota = relayInfo.PriceData.ApplyOtherRatiosToDecimal(baseQuota).Add(summary.OriginalToolSurcharge)
+	charge := summary.OriginalQuota.Mul(dGroupRatio)
+	if !relayInfo.PriceData.UsePrice && !ratio.IsZero() && charge.LessThanOrEqual(decimal.Zero) {
+		charge = decimal.NewFromInt(1)
+	}
+	quota, clamp := common.QuotaFromDecimalChecked(charge)
+	summary.Quota = quota
+	noteQuotaClamp(relayInfo, clamp)
 
 	if !summary.hasBillableUsage() {
 		summary.Quota = 0
@@ -554,7 +546,14 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 	if tieredBillingApplied {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
-
+	}
+	if (summary.hasBillableUsage() || !summary.OriginalToolSurcharge.IsZero()) && (snap == nil || tieredResult != nil) {
+		original := summary.OriginalQuota.InexactFloat64()
+		if tieredResult != nil {
+			original = tieredResult.ActualQuotaBeforeGroup + summary.OriginalToolSurcharge.InexactFloat64()
+		}
+		tokenBilling := !summary.FixedPriceBilling && !relayInfo.PriceData.UsePrice && summary.OriginalToolSurcharge.IsZero()
+		appendCostDetail(other, relayInfo, original, summary.Quota, tokenBilling)
 	}
 
 	attachQuotaSaturation(ctx, relayInfo, other)

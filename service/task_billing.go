@@ -79,6 +79,22 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		setTaskImageCount(other, info.PriceData.OtherRatios()["image_count"])
 	}
 	appendBillingInfo(info, other)
+	if task.Status != model.TaskStatusFailure {
+		original := info.PriceData.ModelPrice * common.QuotaPerUnit
+		if info.ActualQuotaBeforeGroup != nil {
+			original = *info.ActualQuotaBeforeGroup
+		} else if snap := info.TieredBillingSnapshot; snap != nil {
+			original = snap.EstimatedQuotaBeforeGroup
+		} else {
+			if !info.PriceData.UsePrice {
+				original = info.PriceData.ModelRatio / 2 * common.QuotaPerUnit
+			}
+			if !common.StringsContains(constant.TaskPricePatches, info.OriginModelName) {
+				original = info.PriceData.ApplyOtherRatiosToFloat(original)
+			}
+		}
+		appendCostDetail(other, info, original, info.PriceData.Quota, false)
+	}
 	appendTaskLogInfo(task, other)
 	attachQuotaSaturation(c, info, other)
 	model.UpdateUserUsedQuotaAndRequestCount(info.UserId, info.PriceData.Quota)
@@ -322,6 +338,9 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 	other := taskBillingOther(task)
 	other.SetPublic("task_id", task.TaskID)
 	other.SetPublic("reason", reason)
+	if bc := task.PrivateData.BillingContext; bc != nil && bc.TieredSnapshot != nil {
+		setCostDetail(other, bc.TieredSnapshot.EstimatedQuotaBeforeGroup, quota, bc.CostRatio, bc.CostSource, nil)
+	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
 		UserId:    task.UserId,
 		LogType:   model.LogTypeRefund,
@@ -349,6 +368,10 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 // reason 写入日志内容（例如按 token 重算或 adaptor 调整）。
 // clamps 可选：若计算 actualQuota 时发生额度饱和，将其记入日志 admin_info（仅管理员可见）。
 func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int, reason *common.Message, clamps ...*common.QuotaClamp) {
+	recalculateTaskQuota(ctx, task, actualQuota, nil, reason, clamps...)
+}
+
+func recalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int, originalDelta *float64, reason *common.Message, clamps ...*common.QuotaClamp) {
 	if actualQuota < 0 {
 		return
 	}
@@ -403,6 +426,9 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 	other.SetPublic("task_id", task.TaskID)
 	other.SetPublic("pre_consumed_quota", preConsumedQuota)
 	other.SetPublic("actual_quota", actualQuota)
+	if bc := task.PrivateData.BillingContext; bc != nil && originalDelta != nil {
+		setCostDetail(other, math.Abs(*originalDelta), logQuota, bc.CostRatio, bc.CostSource, nil)
+	}
 	for _, clamp := range clamps {
 		attachQuotaSaturationToOther(other, clamp)
 	}

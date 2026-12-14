@@ -9602,6 +9602,13 @@
     "Subscription queued: {{plan}}, estimated start: {{start}}": "利用予約済み：{{plan}}、開始予定：{{start}}",
     "Subscription renewed: {{plan}}, expires: {{end}}": "更新済み：{{plan}}、有効期限：{{end}}",
     "The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.": "現在のプランが終了するか、リセットされない利用枠を使い切ると次の期間が始まります。一時的な上限に達しただけでは始まりません。",
-    "Your current subscription has changed. Refresh and confirm the renewal again.": "現在の契約内容が変更されました。ページを再読み込みし、更新内容をもう一度確認してください。"
+    "Your current subscription has changed. Refresh and confirm the renewal again.": "現在の契約内容が変更されました。ページを再読み込みし、更新内容をもう一度確認してください。",
+    "Base multiplier": "基本倍率",
+    "Leave blank to use the effective token multiplier declared by Sub2API.": "空欄の場合は Sub2API が示す現在のトークン倍率を使用します。",
+    "Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.": "元の料金にこの倍率を掛けて上流コストを見積もります。不明な場合は空欄にしてください。",
+    "Original cost": "元の料金",
+    "Upstream multiplier": "上流の適用倍率",
+    "Upstream rate unavailable": "上流の倍率を取得できません",
+    "User charge": "ユーザー請求額"
   }
 }

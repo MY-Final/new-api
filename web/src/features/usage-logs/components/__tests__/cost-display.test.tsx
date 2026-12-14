@@ -68,6 +68,102 @@ describe('log cost display', () => {
     localStorage.clear()
   })
 
+  test('shows original and declared Sub2API costs only to administrators', async () => {
+    const user = userEvent.setup()
+    const props = {
+      quota: 0,
+      other: {
+        group_ratio: 0,
+        admin_info: {
+          billing_detail: {
+            original_quota: 17664,
+            cost_source: 'sub2api' as const,
+            resolved_rate_multiplier: 0.08,
+            upstream_cost_ratio: 0.12,
+            upstream_cost_quota: 2119.68,
+          },
+        },
+      },
+    }
+    const view = renderCost(props)
+    expect(screen.queryByText(/0.035328/)).not.toBeInTheDocument()
+    view.rerender(<LogCostDisplay {...props} isAdmin />)
+    expect(screen.getByText('$0')).toBeVisible()
+    const estimated = screen.getByText('$0.004239')
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(estimated.closest('[data-slot="status-badge"]')).toBe(
+      screen.getByText('$0').closest('[data-slot="status-badge"]')
+    )
+    await user.hover(estimated)
+    expect(await screen.findByText('Sub2API')).toBeVisible()
+    expect(screen.getByText('0.08×')).toBeVisible()
+    expect(screen.getByText('0.12×')).toBeVisible()
+    expect(screen.getByText('$0.035328')).toBeVisible()
+    await user.click(estimated)
+    expect(screen.getByText('$0.004239')).toBeVisible()
+  })
+
+  test('shows the upstream estimate beside a full-price charge and hides duplicate original amounts', () => {
+    const detail = { original_quota: 28088, upstream_cost_quota: 3791.88 }
+    const props = {
+      quota: 28088,
+      isAdmin: true,
+      other: { group_ratio: 1, admin_info: { billing_detail: detail } },
+    }
+    const view = renderCost(props)
+    expect(screen.getByText('$0.056176')).toBeVisible()
+    expect(screen.getByText('$0.007584')).toBeVisible()
+    expect(screen.getAllByText(/0.056176/)).toHaveLength(1)
+
+    const other = { admin_info: { billing_detail: { original_quota: 28088 } } }
+    view.rerender(<LogCostDisplay {...props} other={other} />)
+    expect(screen.getAllByText(/0.056176/)).toHaveLength(1)
+    view.rerender(<LogCostDisplay {...props} other={other} quota={14044} />)
+    expect(screen.queryByText('$0.056176')).not.toBeInTheDocument()
+    expect(screen.getByText('$0.028088')).toBeVisible()
+  })
+
+  test('shows only the custom currency symbol and amount with an accessible cost label', () => {
+    useSystemConfigStore.getState().setConfig({
+      currency: {
+        ...testCurrency,
+        quotaDisplayType: 'CUSTOM',
+        customCurrencySymbol: '🥚',
+        customCurrencyExchangeRate: 1,
+      },
+    })
+    renderCost({
+      quota: 28088,
+      isAdmin: true,
+      other: {
+        admin_info: {
+          billing_detail: {
+            original_quota: 28088,
+            upstream_cost_quota: 3791.88,
+          },
+        },
+      },
+    })
+    const cost = screen.getByText(/0.007584/)
+    expect(cost).toHaveTextContent(/^🥚\s*0\.007584$/)
+    expect(
+      screen.getByRole('group', { name: /Estimated upstream cost.*0\.007584/ })
+    ).toBeVisible()
+  })
+
+  test('keeps an explicit zero upstream cost visible', () => {
+    renderCost({
+      quota: 28088,
+      isAdmin: true,
+      other: {
+        admin_info: {
+          billing_detail: { original_quota: 28088, upstream_cost_quota: 0 },
+        },
+      },
+    })
+    expect(screen.getByText('$0')).toBeVisible()
+  })
+
   test.each([
     { consumed: 12500, expected: '$0.025' },
     { consumed: 0, expected: '$0' },

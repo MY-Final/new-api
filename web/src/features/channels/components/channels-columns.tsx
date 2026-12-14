@@ -17,13 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 /* eslint-disable react-refresh/only-export-components */
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
   ListOrdered,
+  RefreshCw,
   Shuffle,
   SlidersHorizontal,
 } from 'lucide-react'
@@ -46,7 +47,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { formatMultiplier } from '@/features/subscriptions/lib/format'
 import { toIntlLocale } from '@/i18n/languages'
+import {
+  ADMIN_PERMISSION_ACTIONS,
+  ADMIN_PERMISSION_RESOURCES,
+  hasPermission,
+} from '@/lib/admin-permissions'
 import {
   formatCurrencyFromUSD,
   formatQuotaWithCurrency,
@@ -59,8 +66,9 @@ import {
   translateServerText,
 } from '@/lib/server-error-message'
 import { truncateText } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
-import { getCodexUsage, updateChannelBalance } from '../api'
+import { getCodexUsage, getSub2APIRate, updateChannelBalance } from '../api'
 import {
   CHANNEL_STATUS_CONFIG,
   CHANNEL_TYPE_TASK_PLUGIN,
@@ -344,6 +352,60 @@ function TagWeightCell({ channel }: { channel: TagRow }) {
 const MAX_INLINE_BALANCE_CHARS = 8
 const SENSITIVE_MASK = '••••'
 
+function Sub2APIRate(props: { channel: Channel }) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const user = useAuthStore((state) => state.auth.user)
+  const canOperate = hasPermission(
+    user,
+    ADMIN_PERMISSION_RESOURCES.CHANNEL,
+    ADMIN_PERMISSION_ACTIONS.OPERATE
+  )
+  const client = useQueryClient()
+  const id = props.channel.id
+  const queryKey = ['channels', 'sub2api-rate', id, props.channel.base_url]
+  const rate = useQuery({
+    queryKey,
+    queryFn: () => getSub2APIRate(id, false),
+    enabled: canOperate,
+    staleTime: 60_000,
+    retry: false,
+  })
+  const refresh = useMutation({
+    mutationFn: () => getSub2APIRate(id, true),
+    onSuccess: (data) => client.setQueryData(queryKey, data),
+  })
+  if (!canOperate) return null
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type='button'
+            variant='ghost'
+            size='sm'
+            className='h-auto p-0 text-xs tabular-nums'
+            disabled={rate.isFetching || refresh.isPending}
+            onClick={() => refresh.mutate()}
+            aria-label={`${t('Refresh')} · ${t('Upstream multiplier')}`}
+          >
+            {t('Upstream multiplier')}{' '}
+            {rate.data
+              ? formatMultiplier(rate.data.effective_rate_multiplier, locale)
+              : '—'}
+            <RefreshCw className='size-3' aria-hidden='true' />
+          </Button>
+        }
+      />
+      <TooltipContent>
+        {rate.data
+          ? `${t('Base multiplier')} ${formatMultiplier(rate.data.resolved_rate_multiplier, locale)}`
+          : t('Upstream rate unavailable')}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 /**
  * Balance cell component with click to update
  */
@@ -623,6 +685,11 @@ export function BalanceCell({ channel }: { channel: Channel }) {
           </TooltipContent>
         </Tooltip>
       </div>
+
+      {sensitiveVisible &&
+        !isTagRow &&
+        channel.type === 59 &&
+        !isMultiKeyChannel(channel) && <Sub2APIRate channel={channel} />}
 
       <CodexUsageDialog
         open={codexUsageOpen}

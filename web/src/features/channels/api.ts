@@ -352,6 +352,18 @@ export async function testChannel(
   return res.data
 }
 
+export async function getSub2APIRate(id: number, refresh: boolean) {
+  const response = await api.get<{
+    success: boolean
+    message: string
+    data: {
+      resolved_rate_multiplier: number
+      effective_rate_multiplier: number
+    } | null
+  }>(`/api/channel/sub2api_billing/${id}`, { params: { refresh } })
+  return requireServerSuccess(response.data).data
+}
+
 /**
  * Update channel balance
  */

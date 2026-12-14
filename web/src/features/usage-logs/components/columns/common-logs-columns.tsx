@@ -920,6 +920,7 @@ export function useCommonLogsColumns(
             <LogCostDisplay
               quota={quota}
               other={other}
+              isAdmin={isAdmin}
               showBillingSource={showBillingSource}
             />
           )

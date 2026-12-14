@@ -109,6 +109,30 @@ describe('usage log CSV export', () => {
     expect(row[header.indexOf('渠道')]).toBe('#162 azure')
   })
 
+  test('exports the original fee and explicit zero upstream cost only for admins', async () => {
+    const t = await chineseTranslator()
+    const log = {
+      ...consumeLog,
+      other: JSON.stringify({
+        admin_info: {
+          billing_detail: {
+            original_quota: 17664,
+            upstream_cost_quota: 0,
+            upstream_cost_ratio: 0,
+            cost_source: 'sub2api',
+          },
+        },
+      }),
+    }
+    const header = getLogCsvHeader(true, t)
+    const row = getLogCsvRow(log, true, t)
+    expect(row[header.indexOf('Original cost')]).toBe('$0.035328')
+    expect(row[header.indexOf('Estimated upstream cost')]).toBe('$0')
+    expect(row[header.indexOf('Upstream cost ratio')]).toBe('0')
+    expect(getLogCsvRow(log, false, t)).not.toContain('sub2api')
+    expect(getLogCsvHeader(false, t)).not.toContain('Original cost')
+  })
+
   test('consume log row matches the log table values', async () => {
     const t = await chineseTranslator()
 

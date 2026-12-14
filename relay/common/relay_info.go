@@ -67,6 +67,7 @@ type UsageSources struct {
 }
 
 type ChannelMeta struct {
+	Sub2APIRate          <-chan *Sub2APIBillingRate `json:"-"`
 	ChannelType          int
 	ChannelId            int
 	ChannelIsMultiKey    bool
@@ -1086,8 +1087,9 @@ type OriginTaskRef struct {
 }
 
 type TaskRelayInfo struct {
-	Action       string
-	OriginTaskID string
+	ActualQuotaBeforeGroup *float64
+	Action                 string
+	OriginTaskID           string
 	// PublicTaskID 是提交时预生成的 task_xxxx 格式公开 ID，
 	// 供 DoResponse 在返回给客户端时使用（避免暴露上游真实 ID）。
 	PublicTaskID string

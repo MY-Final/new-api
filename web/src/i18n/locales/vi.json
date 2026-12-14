@@ -9602,6 +9602,13 @@
     "Subscription queued: {{plan}}, estimated start: {{start}}": "Gói đang chờ: {{plan}}, dự kiến bắt đầu: {{start}}",
     "Subscription renewed: {{plan}}, expires: {{end}}": "Đã gia hạn gói: {{plan}}, hết hạn: {{end}}",
     "The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.": "Kỳ tiếp theo bắt đầu khi gói hết hạn hoặc dùng hết hạn mức không đặt lại. Chạm giới hạn tạm thời không làm bắt đầu kỳ mới.",
-    "Your current subscription has changed. Refresh and confirm the renewal again.": "Gói đăng ký hiện tại đã thay đổi. Hãy tải lại trang và xác nhận gia hạn lần nữa."
+    "Your current subscription has changed. Refresh and confirm the renewal again.": "Gói đăng ký hiện tại đã thay đổi. Hãy tải lại trang và xác nhận gia hạn lần nữa.",
+    "Base multiplier": "Hệ số cơ sở",
+    "Leave blank to use the effective token multiplier declared by Sub2API.": "Để trống để dùng hệ số token hiện hành do Sub2API công bố.",
+    "Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.": "Nhân chi phí gốc với hệ số này để ước tính chi phí nhà cung cấp. Để trống nếu chưa biết.",
+    "Original cost": "Chi phí gốc",
+    "Upstream multiplier": "Hệ số nhà cung cấp",
+    "Upstream rate unavailable": "Không lấy được hệ số nhà cung cấp",
+    "User charge": "Phí người dùng"
   }
 }

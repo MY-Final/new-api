@@ -9602,6 +9602,13 @@
     "Subscription queued: {{plan}}, estimated start: {{start}}": "Abonnement en attente : {{plan}}, début estimé : {{start}}",
     "Subscription renewed: {{plan}}, expires: {{end}}": "Abonnement renouvelé : {{plan}}, expiration : {{end}}",
     "The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.": "La période suivante commence à l’expiration du forfait ou à l’épuisement de son quota non renouvelable. Les limites temporaires ne la déclenchent pas.",
-    "Your current subscription has changed. Refresh and confirm the renewal again.": "Votre abonnement a changé. Actualisez la page et confirmez à nouveau le renouvellement."
+    "Your current subscription has changed. Refresh and confirm the renewal again.": "Votre abonnement a changé. Actualisez la page et confirmez à nouveau le renouvellement.",
+    "Base multiplier": "Multiplicateur de base",
+    "Leave blank to use the effective token multiplier declared by Sub2API.": "Laisser vide pour utiliser le multiplicateur de jetons en vigueur déclaré par Sub2API.",
+    "Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.": "Le coût initial multiplié par ce coefficient donne le coût amont estimé. Laisser vide si inconnu.",
+    "Original cost": "Coût initial",
+    "Upstream multiplier": "Multiplicateur amont",
+    "Upstream rate unavailable": "Multiplicateur amont indisponible",
+    "User charge": "Montant facturé"
   }
 }

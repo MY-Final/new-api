@@ -9602,6 +9602,13 @@
     "Subscription queued: {{plan}}, estimated start: {{start}}": "Subscription queued: {{plan}}, estimated start: {{start}}",
     "Subscription renewed: {{plan}}, expires: {{end}}": "Subscription renewed: {{plan}}, expires: {{end}}",
     "The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.": "The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.",
-    "Your current subscription has changed. Refresh and confirm the renewal again.": "Your current subscription has changed. Refresh and confirm the renewal again."
+    "Your current subscription has changed. Refresh and confirm the renewal again.": "Your current subscription has changed. Refresh and confirm the renewal again.",
+    "Base multiplier": "Base multiplier",
+    "Leave blank to use the effective token multiplier declared by Sub2API.": "Leave blank to use the effective token multiplier declared by Sub2API.",
+    "Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.": "Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.",
+    "Original cost": "Original cost",
+    "Upstream multiplier": "Upstream multiplier",
+    "Upstream rate unavailable": "Upstream rate unavailable",
+    "User charge": "User charge"
   }
 }

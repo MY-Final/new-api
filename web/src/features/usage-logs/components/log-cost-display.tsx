@@ -32,7 +32,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { formatLogQuota } from '@/lib/format'
+import { formatMultiplier } from '@/features/subscriptions/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatLogQuota, formatQuotaPrecise } from '@/lib/format'
 
 import { hasToolSurcharge } from '../lib/format'
 import type { LogOtherData } from '../types'
@@ -40,6 +42,7 @@ import type { LogOtherData } from '../types'
 interface LogCostDisplayProps {
   quota: number
   other: LogOtherData | null
+  isAdmin?: boolean
   showBillingSource?: boolean
 }
 
@@ -79,12 +82,24 @@ function ToolSurchargeMarker() {
 }
 
 export function LogCostDisplay(props: LogCostDisplayProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const isSubscription = props.other?.billing_source === 'subscription'
   const showToolSurcharge = hasToolSurcharge(props.other)
+  const detail = props.isAdmin ? props.other?.admin_info?.billing_detail : null
+  const sourceLabels = {
+    sub2api: 'Sub2API',
+    channel: t('Channel'),
+    subscription: t('Subscription'),
+  }
   const quota = isSubscription
     ? (props.other?.subscription_consumed ?? props.quota)
     : props.quota
+  const charge = formatLogQuota(quota)
+  const estimated =
+    detail?.upstream_cost_quota != null
+      ? formatLogQuota(detail.upstream_cost_quota)
+      : undefined
   let source: string | undefined
 
   // A log billed to a subscription always names its funding source: that
@@ -108,7 +123,7 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
           variant='neutral'
           size='lg'
           copyable={false}
-          className='border-border/80 bg-muted/60 text-foreground rounded-md border font-semibold tabular-nums'
+          className='border-border/80 bg-muted/60 text-foreground h-auto min-h-6 rounded-md border py-1 font-semibold tabular-nums'
         >
           {source ? (
             <Tooltip>
@@ -132,7 +147,80 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
               <TooltipContent>{source}</TooltipContent>
             </Tooltip>
           ) : null}
-          <span className='whitespace-nowrap'>{formatLogQuota(quota)}</span>
+          {detail ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span
+                    role='group'
+                    tabIndex={0}
+                    className='grid cursor-help justify-items-end gap-0.5'
+                    aria-label={
+                      estimated
+                        ? `${t('User charge')} ${charge}, ${t('Estimated upstream cost')} ${estimated}`
+                        : `${t('User charge')} ${charge}`
+                    }
+                  >
+                    <span className='whitespace-nowrap text-emerald-700 dark:text-emerald-400'>
+                      {charge}
+                    </span>
+                    {estimated && (
+                      <span className='text-xs leading-none font-medium whitespace-nowrap text-amber-700 dark:text-amber-400'>
+                        {estimated}
+                      </span>
+                    )}
+                  </span>
+                }
+              />
+              <TooltipContent className='grid grid-cols-[auto_auto] gap-x-4 gap-y-1 tabular-nums'>
+                <span>{t('Original cost')}</span>
+                <span>{formatQuotaPrecise(detail.original_quota)}</span>
+                {props.other?.group_ratio != null && (
+                  <>
+                    <span>{t('Group Ratio')}</span>
+                    <span>
+                      {formatMultiplier(props.other.group_ratio, locale)}
+                    </span>
+                  </>
+                )}
+                <span>{t('User charge')}</span>
+                <span>{formatQuotaPrecise(quota)}</span>
+                {detail.upstream_cost_quota != null && (
+                  <>
+                    <span>{t('Cost source')}</span>
+                    <span>
+                      {detail.cost_source && sourceLabels[detail.cost_source]}
+                    </span>
+                    {detail.resolved_rate_multiplier != null && (
+                      <>
+                        <span>{t('Base multiplier')}</span>
+                        <span>
+                          {formatMultiplier(
+                            detail.resolved_rate_multiplier,
+                            locale
+                          )}
+                        </span>
+                      </>
+                    )}
+                    {detail.upstream_cost_ratio != null && (
+                      <>
+                        <span>{t('Upstream cost ratio')}</span>
+                        <span>
+                          {formatMultiplier(detail.upstream_cost_ratio, locale)}
+                        </span>
+                      </>
+                    )}
+                    <span>{t('Estimated upstream cost')}</span>
+                    <span>
+                      {formatQuotaPrecise(detail.upstream_cost_quota)}
+                    </span>
+                  </>
+                )}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <span className='whitespace-nowrap'>{charge}</span>
+          )}
         </StatusBadge>
         {showToolSurcharge ? <ToolSurchargeMarker /> : null}
       </div>

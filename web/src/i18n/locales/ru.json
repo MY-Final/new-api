@@ -9602,6 +9602,13 @@
     "Subscription queued: {{plan}}, estimated start: {{start}}": "Подписка в очереди: {{plan}}, ожидаемое начало: {{start}}",
     "Subscription renewed: {{plan}}, expires: {{end}}": "Подписка продлена: {{plan}}, окончание: {{end}}",
     "The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.": "Следующий период начнётся по истечении текущего или при исчерпании невозобновляемой квоты. Временные лимиты не запускают новый период.",
-    "Your current subscription has changed. Refresh and confirm the renewal again.": "Ваша подписка изменилась. Обновите страницу и ещё раз подтвердите продление."
+    "Your current subscription has changed. Refresh and confirm the renewal again.": "Ваша подписка изменилась. Обновите страницу и ещё раз подтвердите продление.",
+    "Base multiplier": "Базовый множитель",
+    "Leave blank to use the effective token multiplier declared by Sub2API.": "Оставьте пустым, чтобы использовать текущий множитель токенов, заявленный Sub2API.",
+    "Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.": "Для оценки затрат на поставщика исходная стоимость умножается на этот коэффициент. Если он неизвестен, оставьте поле пустым.",
+    "Original cost": "Исходная стоимость",
+    "Upstream multiplier": "Множитель поставщика",
+    "Upstream rate unavailable": "Множитель поставщика недоступен",
+    "User charge": "Списано с пользователя"
   }
 }

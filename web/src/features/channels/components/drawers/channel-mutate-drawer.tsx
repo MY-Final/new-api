@@ -336,6 +336,7 @@ const SENSITIVE_FORM_FIELDS = [
   'aws_api_type',
   'azure_responses_version',
   'force_format',
+  'upstream_cost_ratio',
   'thinking_to_content',
   'proxy',
   'http_protocol',
@@ -2400,6 +2401,43 @@ export function ChannelMutateDrawer({
           )}
         />
       </div>
+
+      <FormField
+        control={form.control}
+        name='upstream_cost_ratio'
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t('Upstream cost ratio')}</FormLabel>
+            <FormControl>
+              <Input
+                {...field}
+                type='number'
+                min={0}
+                step='any'
+                disabled={sensitiveLocked}
+                value={field.value ?? ''}
+                onChange={(event) =>
+                  field.onChange(
+                    event.target.value === ''
+                      ? undefined
+                      : event.target.valueAsNumber
+                  )
+                }
+              />
+            </FormControl>
+            <FormDescription>
+              {currentType === 59
+                ? t(
+                    'Leave blank to use the effective token multiplier declared by Sub2API.'
+                  )
+                : t(
+                    'Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.'
+                  )}
+            </FormDescription>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
 
       <FormField
         control={form.control}

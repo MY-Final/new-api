@@ -47,6 +47,14 @@ export function getLogCsvHeader(isAdmin: boolean, t: Translate): string[] {
     t('Cache Read'),
     t('Cache Write'),
     t('Cost'),
+    ...(isAdmin
+      ? [
+          t('Original cost'),
+          t('Estimated upstream cost'),
+          t('Upstream cost ratio'),
+          t('Cost source'),
+        ]
+      : []),
     t('Duration'),
     t('IP'),
     t('Request ID'),
@@ -62,6 +70,11 @@ export function getLogCsvRow(
 ): string[] {
   const other = parseLogOther(log.other ?? '')
   const usage = isDisplayableLogType(log.type)
+  const detail = usage && isAdmin ? other?.admin_info?.billing_detail : null
+  const charge =
+    other?.billing_source === 'subscription'
+      ? (other.subscription_consumed ?? log.quota)
+      : log.quota
   const cacheWrite =
     (other?.cache_creation_tokens_5m ?? 0) +
       (other?.cache_creation_tokens_1h ?? 0) ||
@@ -86,7 +99,17 @@ export function getLogCsvRow(
     usage ? String(log.completion_tokens ?? 0) : '',
     usage ? String(other?.cache_tokens ?? 0) : '',
     usage ? String(cacheWrite) : '',
-    usage ? formatLogQuota(log.quota ?? 0) : '',
+    usage ? formatLogQuota(charge ?? 0) : '',
+    ...(isAdmin
+      ? [
+          detail ? formatLogQuota(detail.original_quota) : '',
+          detail?.upstream_cost_quota != null
+            ? formatLogQuota(detail.upstream_cost_quota)
+            : '',
+          String(detail?.upstream_cost_ratio ?? ''),
+          detail?.cost_source ?? '',
+        ]
+      : []),
     isTimingLogType(log.type) ? `${log.use_time ?? 0}s` : '',
     log.ip ?? '',
     log.request_id ?? '',

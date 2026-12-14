@@ -431,6 +431,21 @@ func updateChannelMoonshotBalance(channel *model.Channel) (float64, error) {
 	return availableBalanceUsd, nil
 }
 
+func GetSub2APIBillingRate(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "Invalid channel ID")
+		return
+	}
+	channel, err := model.CacheGetChannel(id)
+	if err != nil || channel.Type != constant.ChannelTypeSub2API || channel.ChannelInfo.IsMultiKey {
+		common.ApiErrorT(c, "Upstream rate unavailable")
+		return
+	}
+	rate := service.Sub2APIBillingRate(channel.GetBaseURL(), channel.Key, channel.GetSetting(), c.Query("refresh") == "true")
+	common.ApiSuccess(c, rate)
+}
+
 func updateChannelSub2APIBalance(channel *model.Channel) (float64, error) {
 	baseURL := channel.GetBaseURL()
 	if baseURL == "" {

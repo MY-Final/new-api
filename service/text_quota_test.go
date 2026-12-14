@@ -187,6 +187,7 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 			snapshot.EstimatedImageCount = trace.ImageCount
 			info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channel.Id}, OriginModelName: "fixed-test", UsingGroup: "default", UserGroup: "default", UserSetting: dto.UserSetting{BillingPreference: "wallet_only"}, ForcePreConsume: true, StartTime: time.Now(), IsStream: tc.stream, RelayFormat: types.RelayFormatOpenAI, PriceData: hosttypes.PriceData{GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: group}}, TieredBillingSnapshot: snapshot, BillingRequestInput: request}
 			info.SetEstimatePromptTokens(tc.estimate)
+			info.ChannelSetting.UpstreamCostRatio = common.GetPointer(0.08)
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
 			if tc.expression == imageExpression {
@@ -266,6 +267,27 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 					var other map[string]any
 					require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
 					assert.Equal(t, string(tc.unit), other["billing_unit"])
+					admin, ok := other["admin_info"].(map[string]any)
+					require.True(t, ok)
+					if tc.name == "evaluation error retains fixed reservation metadata" {
+						assert.NotContains(t, admin, "billing_detail")
+					} else {
+						detail, ok := admin["billing_detail"].(map[string]any)
+						require.True(t, ok)
+						original := float64(tc.want)
+						if tc.tool {
+							original = 12000
+						} else if tc.expression == imageExpression && !tc.realtime {
+							original = 4112.5
+						}
+						assert.InDelta(t, original, detail["original_quota"], 1e-8)
+						assert.InDelta(t, original*0.08, detail["upstream_cost_quota"], 1e-8)
+						assert.Equal(t, "channel", detail["cost_source"])
+					}
+					userLogs, _, err := model.GetUserLogs(user.Id, model.LogFilter{}, 0, 10)
+					require.NoError(t, err)
+					require.Len(t, userLogs, 1)
+					assert.NotContains(t, userLogs[0].Other, "billing_detail")
 					if tc.requestedImages > 0 {
 						count := tc.actualImages
 						if count == 0 {
@@ -314,6 +336,54 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 			if !tc.refund && !tc.insufficient {
 				assert.Equal(t, 1, user.RequestCount)
 			}
+		})
+	}
+}
+
+func TestConsumeLogCostSources(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 73, 73
+	seedUser(t, userID, 1_000_000)
+	seedChannel(t, channelID)
+	for _, tc := range []struct {
+		name              string
+		channelRatio      *float64
+		subscriptionRatio float64
+		source            string
+		cost              float64
+	}{
+		{name: "effective rate includes peak pricing", source: "sub2api", cost: 120},
+		{name: "explicit zero overrides upstream", channelRatio: common.GetPointer(0.0), source: "channel", cost: 0},
+		{name: "subscription uses charged units", channelRatio: common.GetPointer(0.2), subscriptionRatio: 0.3, source: "subscription", cost: 150},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+			rates := make(chan *relaycommon.Sub2APIBillingRate, 1)
+			rates <- &relaycommon.Sub2APIBillingRate{Base: 0.08, Effective: 0.12}
+			info := &relaycommon.RelayInfo{
+				UserId: userID, StartTime: time.Now(), OriginModelName: "cost-test", UsingGroup: "default",
+				ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeSub2API, ChannelId: channelID, Sub2APIRate: rates, ChannelSetting: dto.ChannelSettings{UpstreamCostRatio: tc.channelRatio}},
+				PriceData:   hosttypes.PriceData{ModelRatio: 1, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 0.5}},
+			}
+			if tc.subscriptionRatio > 0 {
+				info.BillingSource = BillingSourceSubscription
+				info.SubscriptionCostRatio = tc.subscriptionRatio
+			}
+			PostTextConsumeQuota(ctx, info, &dto.Usage{PromptTokens: 1000, TotalTokens: 1000}, nil)
+			log := getLastLog(t)
+			require.NotNil(t, log)
+			model.FormatAdminLogs([]*model.Log{log})
+			var other struct {
+				Admin struct {
+					Detail map[string]any `json:"billing_detail"`
+				} `json:"admin_info"`
+			}
+			require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+			assert.Equal(t, 500, log.Quota)
+			assert.Equal(t, 1000.0, other.Admin.Detail["original_quota"])
+			assert.Equal(t, tc.source, other.Admin.Detail["cost_source"])
+			assert.Equal(t, tc.cost, other.Admin.Detail["upstream_cost_quota"])
 		})
 	}
 }
@@ -369,6 +439,10 @@ func TestCalculateTextQuotaSummaryUnifiedForClaudeSemantic(t *testing.T) {
 	require.Equal(t, messageSummary.CacheCreationTokens1h, chatSummary.CacheCreationTokens1h)
 	require.True(t, chatSummary.IsClaudeUsageSemantic)
 	require.Equal(t, 1488, chatSummary.Quota)
+	chatRelayInfo.PriceData.GroupRatioInfo.GroupRatio = 0
+	freeSummary := calculateTextQuotaSummary(ctx, chatRelayInfo, usage)
+	assert.Zero(t, freeSummary.Quota)
+	assert.Equal(t, 1487.5, freeSummary.OriginalQuota.InexactFloat64())
 }
 
 func TestCalculateTextQuotaSummaryUsesSplitClaudeCacheCreationRatios(t *testing.T) {

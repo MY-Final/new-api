@@ -655,6 +655,11 @@ export function buildQueryRequest(){throw new Error("completed submissions must 
 			require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &other))
 			if tc.status == "SUCCESS" {
 				assert.Equal(t, tc.count, other["usage_facts"].(map[string]any)["units"])
+				admin, ok := other["admin_info"].(map[string]any)
+				require.True(t, ok)
+				detail, ok := admin["billing_detail"].(map[string]any)
+				require.True(t, ok)
+				assert.Equal(t, float64(want), detail["original_quota"])
 			}
 			assert.False(t, c.Writer.Written(), "presentation must follow persistence and settlement")
 			require.NoError(t, info.Billing.Settle(want))

@@ -9602,6 +9602,13 @@
     "Subscription queued: {{plan}}, estimated start: {{start}}": "訂閱已排隊：{{plan}}，預計生效時間：{{start}}",
     "Subscription renewed: {{plan}}, expires: {{end}}": "訂閱已續費：{{plan}}，到期時間：{{end}}",
     "The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.": "目前方案到期或用完不會重設的總額度時，下一期開始計時。達到暫時性上限不會提前生效。",
-    "Your current subscription has changed. Refresh and confirm the renewal again.": "目前的訂閱已變更，請重新整理後再次確認續費。"
+    "Your current subscription has changed. Refresh and confirm the renewal again.": "目前的訂閱已變更，請重新整理後再次確認續費。",
+    "Base multiplier": "基準倍率",
+    "Leave blank to use the effective token multiplier declared by Sub2API.": "留空時，依 Sub2API 宣告的目前 Token 倍率估算上游成本。",
+    "Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.": "原始費用乘以此倍率得到預估上游成本。未知時請留空。",
+    "Original cost": "原始費用",
+    "Upstream multiplier": "上游宣告倍率",
+    "Upstream rate unavailable": "暫時無法取得上游宣告倍率",
+    "User charge": "使用者扣費"
   }
 }

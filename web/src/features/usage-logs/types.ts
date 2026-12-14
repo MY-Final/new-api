@@ -216,6 +216,13 @@ export interface LogOtherData {
   original_request_id?: string
   financial_operation_id?: number
   admin_info?: {
+    billing_detail?: {
+      original_quota: number
+      upstream_cost_quota?: number
+      upstream_cost_ratio?: number
+      resolved_rate_multiplier?: number
+      cost_source?: 'channel' | 'subscription' | 'sub2api'
+    }
     request_policy?: PolicyEvent[]
     request_plugins?: RequestPluginAdminStep[]
     is_multi_key?: boolean

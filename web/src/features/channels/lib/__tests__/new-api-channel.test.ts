@@ -29,6 +29,7 @@ import {
 import { channelSchema } from '../../types'
 import {
   CHANNEL_FORM_DEFAULT_VALUES,
+  buildSettingJSON,
   channelFormSchema,
   transformChannelToFormDefaults,
   transformFormDataToCreatePayload,
@@ -53,6 +54,29 @@ function newAPIForm(baseUrl: string) {
 }
 
 describe('New API channel', () => {
+  test('keeps a zero cost ratio distinct from an automatic rate', () => {
+    const values = newAPIForm('https://gateway.example')
+    expect(JSON.parse(buildSettingJSON(values))).not.toHaveProperty(
+      'upstream_cost_ratio'
+    )
+    const setting = buildSettingJSON({ ...values, upstream_cost_ratio: 0 })
+    const channel = channelSchema.parse({
+      ...values,
+      group: 'default',
+      id: 1,
+      setting,
+      created_time: 1,
+      test_time: 0,
+      response_time: 0,
+      balance_updated_time: 0,
+      status: 1,
+    })
+    expect(transformChannelToFormDefaults(channel).upstream_cost_ratio).toBe(0)
+    expect(
+      channelFormSchema.safeParse({ ...values, upstream_cost_ratio: -1 })
+        .success
+    ).toBe(false)
+  })
   test('registers selection, ordering, model discovery, and icon metadata', () => {
     const option = CHANNEL_TYPE_OPTIONS.find(
       (item) => item.value === CHANNEL_TYPE_NEW_API

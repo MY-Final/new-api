@@ -1172,6 +1172,9 @@ func (channel *Channel) ValidateSettings() error {
 			return err
 		}
 	}
+	if ratio := channelParams.UpstreamCostRatio; ratio != nil && *ratio < 0 {
+		return errors.New("Cost ratio cannot be negative")
+	}
 	if _, err := common.ParseProxyURLStrict(channelParams.Proxy); err != nil {
 		return fmt.Errorf("invalid channel proxy: %w", err)
 	}

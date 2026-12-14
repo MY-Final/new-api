@@ -9602,6 +9602,13 @@
     "Subscription queued: {{plan}}, estimated start: {{start}}": "订阅已排队：{{plan}}，预计生效时间：{{start}}",
     "Subscription renewed: {{plan}}, expires: {{end}}": "订阅已续费：{{plan}}，到期时间：{{end}}",
     "The next term starts when this plan expires or its non-resetting quota runs out. Temporary limits do not start a new term.": "当前套餐到期或用完不重置的总额度时，下一期开始计时。触及临时限额不会提前生效。",
-    "Your current subscription has changed. Refresh and confirm the renewal again.": "当前订阅已变更，请刷新后重新确认续费。"
+    "Your current subscription has changed. Refresh and confirm the renewal again.": "当前订阅已变更，请刷新后重新确认续费。",
+    "Base multiplier": "基准倍率",
+    "Leave blank to use the effective token multiplier declared by Sub2API.": "留空时，按 Sub2API 声明的当前 Token 倍率估算上游成本。",
+    "Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.": "原始费用乘以此倍率得到预估上游成本。未知时请留空。",
+    "Original cost": "原始费用",
+    "Upstream multiplier": "上游声明倍率",
+    "Upstream rate unavailable": "暂时无法获取上游声明倍率",
+    "User charge": "用户扣费"
   }
 }
