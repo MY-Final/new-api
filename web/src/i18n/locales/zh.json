@@ -9637,11 +9637,16 @@
     "User usage trend": "用户用量趋势",
     "Invalid group or multiplier": "分组无效或倍率低于 0.001",
     "Overrides the wallet multiplier for each group. Leave blank to use the default.": "按分组设置钱包扣费倍率，留空使用默认倍率。",
+    "Group management": "分组管理",
+    "Users & limits": "用户与限额",
+    "Overrides only": "仅看已配置",
     "Spending limits": "消费限额",
     "Rolling spending limits": "滚动消费限额",
     "5 hours": "5 小时",
     "24 hours": "24 小时",
     "7 days": "7 天",
-    "Saved": "已保存"
+    "Search by username or ID": "按用户名或 ID 搜索",
+    "Saved": "已保存",
+    "No results": "暂无结果"
   }
 }

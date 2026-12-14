@@ -36,6 +36,7 @@ import {
   Image as ImageIcon,
   Key,
   LayoutDashboard,
+  Layers,
   ListTodo,
   MessageSquare,
   PanelsTopLeft,
@@ -255,6 +256,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           title: t('Channels'),
           url: '/channels',
           icon: Radio,
+        },
+        {
+          title: t('Group management'),
+          url: '/groups',
+          icon: Layers,
+          requiredRole: ROLE.SUPER_ADMIN,
         },
         {
           title: t('Models'),

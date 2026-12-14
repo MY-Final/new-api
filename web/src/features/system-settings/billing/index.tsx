@@ -127,3 +127,15 @@ export function BillingSettings() {
     />
   )
 }
+
+export function GroupManagement() {
+  return (
+    <SettingsPage
+      routePath='/_authenticated/groups/'
+      defaultSettings={defaultBillingSettings}
+      defaultSection='group-pricing'
+      getSectionContent={getBillingSectionContent}
+      getSectionMeta={() => ({ titleKey: 'Group management' })}
+    />
+  )
+}

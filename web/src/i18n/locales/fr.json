@@ -9637,11 +9637,16 @@
     "User usage trend": "Utilisation par utilisateur",
     "Invalid group or multiplier": "Groupe non valide ou coefficient inférieur à 0,001",
     "Overrides the wallet multiplier for each group. Leave blank to use the default.": "Définit le coefficient du portefeuille par groupe. Laissez vide pour utiliser la valeur par défaut.",
+    "Group management": "Gestion des groupes",
+    "Users & limits": "Utilisateurs et limites",
+    "Overrides only": "Réglages personnalisés uniquement",
     "Spending limits": "Plafonds de dépenses",
     "Rolling spending limits": "Plafonds de dépenses glissants",
     "5 hours": "5 heures",
     "24 hours": "24 heures",
     "7 days": "7 jours",
-    "Saved": "Enregistré"
+    "Search by username or ID": "Rechercher par nom ou ID",
+    "Saved": "Enregistré",
+    "No results": "Aucun résultat"
   }
 }

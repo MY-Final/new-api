@@ -17,6 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router'
 import {
   fireEvent,
   render,
@@ -27,7 +34,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { describe, expect, it, vi } from 'vitest'
+import { assert, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { SettingsPageProvider } from '../../components/settings-page-context'
@@ -79,6 +86,47 @@ function Fixture(props: {
 }
 
 describe('group settings workspace', () => {
+  it('opens the selected pricing group and its user rates directly', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity } },
+    })
+    client.setQueryData(['group-users', 'vip', '', false, 1], {
+      items: [
+        {
+          id: 2,
+          username: 'alice',
+          rate: 0.4,
+          limits: { rpm: 30, daily_quota: 0 },
+        },
+      ],
+      total: 1,
+      channels: [],
+      models: [],
+    })
+    const router = createRouter({
+      routeTree: createRootRoute({ component: () => <Fixture /> }),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+    })
+    await router.load()
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    )
+    const row = (await screen.findByDisplayValue('vip')).closest('tr')
+    assert(row)
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'User Exclusive Ratio' })
+    )
+    expect(await screen.findByText('alice · #2')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(
+      await screen.findByRole('spinbutton', {
+        name: 'vip · User Exclusive Ratio',
+      })
+    ).toHaveValue(0.4)
+  })
+
   it('filters by description and clears search without discarding edits', async () => {
     const user = userEvent.setup()
     render(<Fixture />)
@@ -110,6 +158,12 @@ describe('group settings workspace', () => {
         .getAllByRole<HTMLInputElement>('textbox', { name: 'Group name' })
         .map((input) => input.value)
     ).toEqual(['group_1', 'default', 'vip'])
+    const shortcuts = screen.getAllByRole('button', {
+      name: 'User Exclusive Ratio',
+    })
+    expect(shortcuts[0]).toBeDisabled()
+    expect(shortcuts[1]).toBeEnabled()
+    expect(shortcuts[2]).toBeEnabled()
     expect(screen.getAllByRole('spinbutton', { name: 'Ratio' })[2]).toHaveValue(
       0.6
     )
@@ -128,7 +182,9 @@ describe('group settings workspace', () => {
         .map((input) => input.value)
     ).toEqual(['group_2', 'group_1', 'default', 'vip'])
 
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     const saved = onSave.mock.calls[0][0]
     expect(JSON.parse(saved.GroupRatio)).toEqual({
@@ -157,7 +213,9 @@ describe('group settings workspace', () => {
       />
     )
     const pricing = screen.getByRole('tab', { name: 'Pricing groups' })
-    pricing.focus()
+    const rates = screen.getByRole('tab', { name: /User Exclusive Ratio/ })
+    expect(screen.getAllByRole('tab')[1]).toBe(rates)
+    rates.focus()
     await user.keyboard('{ArrowRight}{Enter}')
     expect(
       screen.getByRole('tab', { name: 'Special ratio rules' })
@@ -201,7 +259,9 @@ describe('group settings workspace', () => {
     expect(screen.getByRole('button', { name: 'Move vip up' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Move vip down' })).toBeDisabled()
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(onSave.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
@@ -244,7 +304,9 @@ describe('group settings workspace', () => {
     )
     expect(screen.getByText('Not in pricing table')).toBeVisible()
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(JSON.parse(onSave.mock.calls[0][0].AutoGroups)).toEqual([
       'vip',
@@ -286,7 +348,9 @@ describe('group settings workspace', () => {
       { target: { value: '0' } }
     )
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() =>
       expect(
         screen.getByRole('tab', { name: 'Auto group order' })

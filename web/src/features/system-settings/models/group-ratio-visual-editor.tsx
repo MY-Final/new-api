@@ -84,18 +84,21 @@ import { formatNumber } from '@/lib/format'
 
 import { safeJsonParse } from '../utils/json-parser'
 import { GroupSpecialUsableRulesEditor } from './group-special-usable-editor'
+import { GroupUsers } from './group-users'
 
 export type GroupSettingsSection =
   | 'pricing'
   | 'overrides'
   | 'visibility'
   | 'auto'
+  | 'users'
 
 type GroupRatioVisualEditorProps = {
   section: GroupSettingsSection
   onSectionChange: (section: GroupSettingsSection) => void
   defaultUseAutoGroupField: ReactNode
   groupRatio: string
+  savedGroupRatio: string
   topupGroupRatio: string
   userUsableGroups: string
   groupGroupRatio: string
@@ -271,6 +274,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   onSectionChange,
   defaultUseAutoGroupField,
   groupRatio,
+  savedGroupRatio,
   topupGroupRatio,
   userUsableGroups,
   groupGroupRatio,
@@ -282,6 +286,14 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [detailGroup, setDetailGroup] = useState<string | null>(null)
+  const [selectedGroup, setSelectedGroup] = useState('')
+  const savedGroups = useMemo(
+    () =>
+      Object.keys(parseRatioMap(savedGroupRatio)).filter(
+        (name) => name && name !== 'auto'
+      ),
+    [savedGroupRatio]
+  )
 
   const registry = useMemo<RegistryEntry[]>(() => {
     const ratioMap = parseRatioMap(groupRatio)
@@ -354,6 +366,9 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           <TabsTrigger value='pricing' className='px-3'>
             {t('Pricing groups')}
           </TabsTrigger>
+          <TabsTrigger value='users' className='px-3'>
+            {t('User Exclusive Ratio')} · {t('Spending limits')}
+          </TabsTrigger>
           <TabsTrigger value='overrides' className='px-3'>
             {t('Special ratio rules')}
           </TabsTrigger>
@@ -365,6 +380,15 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           </TabsTrigger>
         </TabsList>
       </div>
+      <TabsContent value='users'>
+        {section === 'users' && (
+          <GroupUsers
+            groups={savedGroups}
+            selected={selectedGroup}
+            onSelect={setSelectedGroup}
+          />
+        )}
+      </TabsContent>
       <TabsContent value='pricing' keepMounted>
         <GroupPricingTable
           groupRatio={groupRatio}
@@ -372,6 +396,11 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           topupGroupRatio={topupGroupRatio}
           onChange={onChange}
           onShowDetail={setDetailGroup}
+          savedGroups={savedGroups}
+          onShowUsers={(name) => {
+            setSelectedGroup(name)
+            onSectionChange('users')
+          }}
         />
       </TabsContent>
       <TabsContent value='overrides' keepMounted>
@@ -477,6 +506,8 @@ type GroupPricingTableProps = {
   topupGroupRatio: string
   onChange: (field: string, value: string) => void
   onShowDetail: (name: string) => void
+  savedGroups: string[]
+  onShowUsers: (name: string) => void
 }
 
 function GroupPricingTable({
@@ -485,6 +516,8 @@ function GroupPricingTable({
   topupGroupRatio,
   onChange,
   onShowDetail,
+  savedGroups,
+  onShowUsers,
 }: GroupPricingTableProps) {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
@@ -746,6 +779,18 @@ function GroupPricingTable({
                 cellClassName: 'text-right',
                 cell: (row) => (
                   <div className='flex justify-end gap-1'>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      disabled={
+                        !savedGroups.includes(row.name.trim()) ||
+                        duplicateNames.includes(row.name.trim())
+                      }
+                      onClick={() => onShowUsers(row.name.trim())}
+                    >
+                      {t('User Exclusive Ratio')}
+                    </Button>
                     <Button
                       variant='ghost'
                       size='sm'

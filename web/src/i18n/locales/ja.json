@@ -9637,11 +9637,16 @@
     "User usage trend": "ユーザー別の利用推移",
     "Invalid group or multiplier": "グループが無効か、倍率が 0.001 未満です",
     "Overrides the wallet multiplier for each group. Leave blank to use the default.": "グループごとにウォレットの課金倍率を設定します。空欄で既定値を使用します。",
+    "Group management": "グループ管理",
+    "Users & limits": "ユーザーと上限",
+    "Overrides only": "設定済みのみ",
     "Spending limits": "利用上限",
     "Rolling spending limits": "直近の期間の利用上限",
     "5 hours": "5 時間",
     "24 hours": "24 時間",
     "7 days": "7 日間",
-    "Saved": "保存しました"
+    "Search by username or ID": "ユーザー名または ID で検索",
+    "Saved": "保存しました",
+    "No results": "結果なし"
   }
 }

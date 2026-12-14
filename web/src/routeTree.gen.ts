@@ -51,6 +51,7 @@ import { Route as AuthenticatedEntertainmentIndexRouteImport } from './routes/_a
 import { Route as AuthenticatedEntertainmentCheckinRouteImport } from './routes/_authenticated/entertainment/checkin'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
 import { Route as AuthenticatedFinanceSectionRouteImport } from './routes/_authenticated/finance/$section'
+import { Route as AuthenticatedGroupsIndexRouteImport } from './routes/_authenticated/groups/index'
 import { Route as AuthenticatedIntelligenceTestIndexRouteImport } from './routes/_authenticated/intelligence-test/index'
 import { Route as AuthenticatedInviteCodesIndexRouteImport } from './routes/_authenticated/invite-codes/index'
 import { Route as AuthenticatedKeysIndexRouteImport } from './routes/_authenticated/keys/index'
@@ -315,6 +316,12 @@ const AuthenticatedFinanceSectionRoute =
   AuthenticatedFinanceSectionRouteImport.update({
     id: '/finance/$section',
     path: '/finance/$section',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedGroupsIndexRoute =
+  AuthenticatedGroupsIndexRouteImport.update({
+    id: '/groups/',
+    path: '/groups/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedIntelligenceTestIndexRoute =
@@ -622,6 +629,7 @@ export interface FileRoutesByFullPath {
   '/channels/': typeof AuthenticatedChannelsIndexRoute
   '/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/entertainment/': typeof AuthenticatedEntertainmentIndexRoute
+  '/groups/': typeof AuthenticatedGroupsIndexRoute
   '/intelligence-test/': typeof AuthenticatedIntelligenceTestIndexRoute
   '/invite-codes/': typeof AuthenticatedInviteCodesIndexRoute
   '/keys/': typeof AuthenticatedKeysIndexRoute
@@ -707,6 +715,7 @@ export interface FileRoutesByTo {
   '/channels': typeof AuthenticatedChannelsIndexRoute
   '/dashboard': typeof AuthenticatedDashboardIndexRoute
   '/entertainment': typeof AuthenticatedEntertainmentIndexRoute
+  '/groups': typeof AuthenticatedGroupsIndexRoute
   '/intelligence-test': typeof AuthenticatedIntelligenceTestIndexRoute
   '/invite-codes': typeof AuthenticatedInviteCodesIndexRoute
   '/keys': typeof AuthenticatedKeysIndexRoute
@@ -796,6 +805,7 @@ export interface FileRoutesById {
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
   '/_authenticated/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/_authenticated/entertainment/': typeof AuthenticatedEntertainmentIndexRoute
+  '/_authenticated/groups/': typeof AuthenticatedGroupsIndexRoute
   '/_authenticated/intelligence-test/': typeof AuthenticatedIntelligenceTestIndexRoute
   '/_authenticated/invite-codes/': typeof AuthenticatedInviteCodesIndexRoute
   '/_authenticated/keys/': typeof AuthenticatedKeysIndexRoute
@@ -884,6 +894,7 @@ export interface FileRouteTypes {
     | '/channels/'
     | '/dashboard/'
     | '/entertainment/'
+    | '/groups/'
     | '/intelligence-test/'
     | '/invite-codes/'
     | '/keys/'
@@ -969,6 +980,7 @@ export interface FileRouteTypes {
     | '/channels'
     | '/dashboard'
     | '/entertainment'
+    | '/groups'
     | '/intelligence-test'
     | '/invite-codes'
     | '/keys'
@@ -1057,6 +1069,7 @@ export interface FileRouteTypes {
     | '/_authenticated/channels/'
     | '/_authenticated/dashboard/'
     | '/_authenticated/entertainment/'
+    | '/_authenticated/groups/'
     | '/_authenticated/intelligence-test/'
     | '/_authenticated/invite-codes/'
     | '/_authenticated/keys/'
@@ -1415,6 +1428,13 @@ declare module '@tanstack/react-router' {
       path: '/finance/$section'
       fullPath: '/finance/$section'
       preLoaderRoute: typeof AuthenticatedFinanceSectionRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/groups/': {
+      id: '/_authenticated/groups/'
+      path: '/groups'
+      fullPath: '/groups/'
+      preLoaderRoute: typeof AuthenticatedGroupsIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/intelligence-test/': {
@@ -1839,6 +1859,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedChannelsIndexRoute: typeof AuthenticatedChannelsIndexRoute
   AuthenticatedDashboardIndexRoute: typeof AuthenticatedDashboardIndexRoute
   AuthenticatedEntertainmentIndexRoute: typeof AuthenticatedEntertainmentIndexRoute
+  AuthenticatedGroupsIndexRoute: typeof AuthenticatedGroupsIndexRoute
   AuthenticatedIntelligenceTestIndexRoute: typeof AuthenticatedIntelligenceTestIndexRoute
   AuthenticatedInviteCodesIndexRoute: typeof AuthenticatedInviteCodesIndexRoute
   AuthenticatedKeysIndexRoute: typeof AuthenticatedKeysIndexRoute
@@ -1887,6 +1908,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedChannelsIndexRoute: AuthenticatedChannelsIndexRoute,
   AuthenticatedDashboardIndexRoute: AuthenticatedDashboardIndexRoute,
   AuthenticatedEntertainmentIndexRoute: AuthenticatedEntertainmentIndexRoute,
+  AuthenticatedGroupsIndexRoute: AuthenticatedGroupsIndexRoute,
   AuthenticatedIntelligenceTestIndexRoute:
     AuthenticatedIntelligenceTestIndexRoute,
   AuthenticatedInviteCodesIndexRoute: AuthenticatedInviteCodesIndexRoute,
