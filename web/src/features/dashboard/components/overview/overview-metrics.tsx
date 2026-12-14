@@ -26,6 +26,7 @@ import type { DashboardMetricStats, DashboardOverview } from '../../types'
 import { PerformanceSuccessCard } from '../models/performance-overview'
 import { PersonalBalanceCard } from '../models/personal-balance-card'
 import { StatCard } from '../ui/stat-card'
+import { UsageMetric } from './usage-metric'
 
 export function OverviewMetrics(props: {
   admin: boolean
@@ -102,6 +103,11 @@ export function OverviewMetrics(props: {
       icon: Layers,
       iconTone: 'warning',
       value: compact(summary.tokens),
+      action: admin && !props.loading && !props.error && (
+        <span className='text-xs font-medium text-violet-600 dark:text-violet-400'>
+          <UsageMetric stats={summary} metric='hit' />
+        </span>
+      ),
       description: admin ? (
         <span className='flex flex-wrap gap-x-1.5 tabular-nums'>
           <span className='text-success' title={t('User quota consumption')}>
@@ -109,17 +115,14 @@ export function OverviewMetrics(props: {
             {formatLogQuota(summary.quota)}
           </span>
           /{' '}
-          <span
-            className='text-orange-600 dark:text-orange-400'
-            title={t('Upstream cost')}
-          >
+          <span className='text-orange-600 dark:text-orange-400'>
             <span className='sr-only'>{t('Upstream cost')}</span>
-            {summary.upstream == null ? '—' : formatLogQuota(summary.upstream)}
+            <UsageMetric stats={summary} metric='upstream' />
           </span>
           /{' '}
-          <span title={t('Original cost')}>
+          <span>
             <span className='sr-only'>{t('Original cost')}</span>
-            {summary.original == null ? '—' : formatLogQuota(summary.original)}
+            <UsageMetric stats={summary} metric='original' />
           </span>
         </span>
       ) : (

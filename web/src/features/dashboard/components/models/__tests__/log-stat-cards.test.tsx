@@ -27,6 +27,7 @@ import {
 } from '@/stores/system-config-store'
 
 import { buildDashboardAnalytics } from '../../../lib/operations'
+import { OverviewMetrics } from '../../overview/overview-metrics'
 import { LogStatCards } from '../log-stat-cards'
 
 const data = buildDashboardAnalytics(
@@ -55,6 +56,30 @@ describe('operations summary cards', () => {
     i18next.removeResourceBundle('zhCN', 'translation')
     const store = useSystemConfigStore.getState()
     store.setConfig({ currency: DEFAULT_CURRENCY_CONFIG })
+  })
+
+  test('shows site cache hits and distinguishes partial costs from missing snapshots', () => {
+    render(
+      <OverviewMetrics
+        admin
+        detailed={false}
+        loading={false}
+        error={false}
+        summary={{
+          ...data.summary,
+          input: 800,
+          read: 480,
+          upstream: 500000,
+          upstreamCount: 8,
+        }}
+      />
+    )
+    const card = within(screen.getByRole('region', { name: 'Total Tokens' }))
+    expect(card.getByText('Cache Hit Rate 60%')).toBeVisible()
+    const cost = card.getByTitle('Upstream cost · Requests 8 / 10')
+    expect(cost).toHaveTextContent('$1')
+    expect(cost).toHaveTextContent('Partial')
+    expect(card.getByTitle('Original cost')).toHaveTextContent('Not recorded')
   })
 
   test('updates monetary values when the configured currency changes after load', () => {

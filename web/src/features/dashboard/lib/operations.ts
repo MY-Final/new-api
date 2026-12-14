@@ -27,7 +27,10 @@ import type {
   QuotaDataItem,
 } from '../types'
 
-export function cacheHitRate({ input, read }: DashboardMetricStats) {
+export function cacheHitRate(stats: DashboardMetricStats) {
+  const { input, inputCount, count } = stats
+  const read =
+    inputCount != null && inputCount < count ? stats.inputRead : stats.read
   if (!input || read == null || read < 0 || read > input) return null
   return (100 * read) / input
 }
@@ -96,9 +99,18 @@ export function buildDashboardAnalytics(
       tokens: 0,
     }
     for (const target of [summary, modelStats, bucket]) {
-      if (item.input_tokens != null && item.output_tokens != null) {
+      if (
+        item.input_count !== 0 &&
+        item.input_tokens != null &&
+        item.output_tokens != null
+      ) {
         target.input = (target.input ?? 0) + item.input_tokens
         target.output = (target.output ?? 0) + item.output_tokens
+        target.inputCount =
+          (target.inputCount ?? 0) + (item.input_count ?? metrics.count)
+        target.inputRead =
+          (target.inputRead ?? 0) +
+          (item.input_cache_read_tokens ?? item.cache_read_tokens ?? 0)
       }
       if (
         item.cache_read_tokens != null ||
@@ -107,18 +119,16 @@ export function buildDashboardAnalytics(
         target.read = (target.read ?? 0) + (item.cache_read_tokens ?? 0)
         target.write = (target.write ?? 0) + (item.cache_creation_tokens ?? 0)
       }
-      if (target.count === 0) {
-        target.upstream = item.upstream_cost_quota
-        target.original = item.original_quota
-      } else {
-        target.upstream =
-          target.upstream != null && item.upstream_cost_quota != null
-            ? target.upstream + item.upstream_cost_quota
-            : undefined
-        target.original =
-          target.original != null && item.original_quota != null
-            ? target.original + item.original_quota
-            : undefined
+      if (item.upstream_cost_quota != null) {
+        target.upstream = (target.upstream ?? 0) + item.upstream_cost_quota
+        target.upstreamCount =
+          (target.upstreamCount ?? 0) +
+          (item.upstream_cost_count ?? metrics.count)
+      }
+      if (item.original_quota != null) {
+        target.original = (target.original ?? 0) + item.original_quota
+        target.originalCount =
+          (target.originalCount ?? 0) + (item.original_count ?? metrics.count)
       }
       target.quota += metrics.quota
       target.count += metrics.count

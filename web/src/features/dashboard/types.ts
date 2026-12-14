@@ -50,8 +50,12 @@ export interface QuotaDataItem {
   cache_creation_tokens?: number
   input_tokens?: number
   output_tokens?: number
+  input_count?: number
+  input_cache_read_tokens?: number
   original_quota?: number
+  original_count?: number
   upstream_cost_quota?: number
+  upstream_cost_count?: number
   token_used?: number
   count?: number
   quota?: number
@@ -222,10 +226,14 @@ export type DashboardMetric = 'quota' | 'count' | 'tokens'
 export interface DashboardMetricStats {
   input?: number
   output?: number
+  inputCount?: number
+  inputRead?: number
   read?: number
   write?: number
   upstream?: number
   original?: number
+  upstreamCount?: number
+  originalCount?: number
   quota: number
   walletQuota: number
   subscriptionQuota: number

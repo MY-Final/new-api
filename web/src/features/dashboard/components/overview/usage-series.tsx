@@ -173,7 +173,12 @@ export function TokenSeries(props: {
   granularity: TimeGranularity
 }) {
   const { t } = useTranslation()
-  const detailed = props.timeline.some((point) => point.input != null)
+  const hasInput = props.timeline.some((point) => point.input != null)
+  const detailed =
+    hasInput &&
+    props.timeline.every(
+      (point) => !point.count || point.inputCount === point.count
+    )
   const data = props.timeline.map((point) => ({
     timestamp: point.timestamp,
     tokens: point.tokens,
@@ -203,6 +208,7 @@ export function TokenSeries(props: {
               tokens: t('Total Tokens'),
               read: t('Cache Read'),
               write: t('Cache Write'),
+              ...(hasInput ? { hit: t('Cache Hit Rate') } : {}),
             }
       }
     />

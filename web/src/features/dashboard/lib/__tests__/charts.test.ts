@@ -157,7 +157,7 @@ describe.each(cases)('dashboard $granularity chart chronology', (scenario) => {
 })
 
 describe('operations analytics', () => {
-  test('keeps zero upstream charges and suppresses incomplete costs across models', () => {
+  test('keeps zero upstream charges and tracks cost coverage across models', () => {
     const start = new Date('2026-12-14T09:00:00')
     const hour = start.getTime() / 1000
     const rows = [
@@ -188,7 +188,9 @@ describe('operations analytics', () => {
       start,
       end: new Date((hour + 3600) * 1000),
     })
-    expect(result.summary.upstream).toBeUndefined()
+    expect(result.summary.upstream).toBe(0)
+    expect(result.summary.upstreamCount).toBe(1)
+    expect(result.summary.originalCount).toBe(2)
     expect(result.summary.original).toBe(110)
     expect(result.models.find((row) => row.model === 'one')?.upstream).toBe(0)
     expect(result.timeline).toHaveLength(1)
@@ -203,6 +205,49 @@ describe('operations analytics', () => {
       output: 25,
       read: 45,
     })
+  })
+
+  test('counts archived totals once and uses matching input and read samples for cache hits', () => {
+    const start = new Date('2026-12-14T09:00:00')
+    const hour = start.getTime() / 1000
+    const result = buildDashboardAnalytics(
+      [
+        { created_at: hour, count: 3, token_used: 600, cache_read_tokens: 400 },
+        {
+          created_at: hour + 3600,
+          count: 4,
+          input_tokens: 100,
+          output_tokens: 20,
+          token_used: 120,
+          cache_read_tokens: 60,
+          upstream_cost_quota: 8,
+          upstream_cost_count: 2,
+        },
+        {
+          created_at: hour + 3600,
+          count: 1,
+          input_tokens: 200,
+          output_tokens: 10,
+          token_used: 210,
+          cache_read_tokens: 60,
+          upstream_cost_quota: 5,
+        },
+      ],
+      'hour',
+      { start, end: new Date((hour + 3600) * 1000) }
+    )
+    expect(result.summary).toMatchObject({
+      count: 8,
+      tokens: 930,
+      read: 520,
+      inputCount: 5,
+      upstream: 13,
+      upstreamCount: 3,
+    })
+    expect(result.models[0].upstream).toBe(13)
+    expect(cacheHitRate(result.summary)).toBe(40)
+    expect(cacheHitRate(result.timeline[0])).toBeNull()
+    expect(cacheHitRate(result.timeline[1])).toBe(40)
   })
 
   test('aggregates all models while preserving the selected range and idle hours across New Year', () => {

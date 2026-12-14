@@ -16,6 +16,7 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 import { OVERVIEW_SERIES_COLORS } from '../../constants'
 import type { DashboardModelStats } from '../../types'
 import { PanelWrapper } from '../ui/panel-wrapper'
+import { UsageMetric } from './usage-metric'
 
 export function ModelDistribution(props: {
   models: DashboardModelStats[]
@@ -147,16 +148,18 @@ export function ModelDistribution(props: {
                   className: 'text-right',
                   cellClassName:
                     'text-right text-orange-600 dark:text-orange-400',
-                  cell: (row: DashboardModelStats) =>
-                    row.upstream == null ? '—' : formatLogQuota(row.upstream),
+                  cell: (row: DashboardModelStats) => (
+                    <UsageMetric stats={row} metric='upstream' />
+                  ),
                 },
                 {
                   id: 'original',
                   header: t('Original cost'),
                   className: 'text-right',
                   cellClassName: 'text-right text-muted-foreground',
-                  cell: (row: DashboardModelStats) =>
-                    row.original == null ? '—' : formatLogQuota(row.original),
+                  cell: (row: DashboardModelStats) => (
+                    <UsageMetric stats={row} metric='original' />
+                  ),
                 },
               ]
             : []),

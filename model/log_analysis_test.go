@@ -253,6 +253,8 @@ func TestDashboardOverview(t *testing.T) {
 			require.NoError(t, err)
 			assert.NotContains(t, string(encoded), "upstream_cost_quota")
 			assert.NotContains(t, string(encoded), "original_quota")
+			assert.NotContains(t, string(encoded), "upstream_cost_count")
+			assert.NotContains(t, string(encoded), "original_count")
 			stats, all, err := GetDashboardOverview(t.Context(), 1, true, now-100, now, nil)
 			require.NoError(t, err)
 			require.NotNil(t, stats.Admin)
@@ -272,9 +274,80 @@ func TestDashboardOverview(t *testing.T) {
 					assert.Nil(t, row.Upstream)
 				}
 			}
-			_, incomplete, err := GetDashboardOverview(t.Context(), 1, true, now-100, now, []*QuotaData{{ModelName: "archived", Count: 2}})
+			hour := quotaDataBucketStart(now)
+			_, incomplete, err := GetDashboardOverview(t.Context(), 1, true, now-100, now, []*QuotaData{
+				{CreatedAt: hour, ModelName: "archived", Count: 2, TokenUsed: 42},
+				{CreatedAt: hour, ModelName: "one", BillingSource: "wallet", Count: 3, TokenUsed: 200, CacheReadTokens: 50},
+			})
 			require.NoError(t, err)
-			assert.Nil(t, incomplete)
+			require.Len(t, incomplete, 3)
+			for _, row := range incomplete {
+				switch row.ModelName {
+				case "archived":
+					assert.Equal(t, 42, row.TokenUsed)
+					assert.Zero(t, row.InputCount)
+					assert.Nil(t, row.Original)
+				case "one":
+					assert.Equal(t, 3, row.Count)
+					assert.Equal(t, 200, row.TokenUsed)
+					assert.EqualValues(t, 50, row.CacheReadTokens)
+					assert.Equal(t, 1, row.InputCount)
+					require.NotNil(t, row.InputCacheRead)
+					assert.EqualValues(t, 20, *row.InputCacheRead)
+					require.NotNil(t, row.Original)
+					assert.EqualValues(t, 40, *row.Original)
+				}
+			}
+			_, legacy, err := GetDashboardOverview(t.Context(), 1, true, now-100, now, []*QuotaData{
+				{CreatedAt: hour, ModelName: "one", Count: 1, TokenUsed: 108, Quota: 20, CacheReadTokens: 20},
+			})
+			require.NoError(t, err)
+			require.Len(t, legacy, 2)
+			for _, row := range legacy {
+				if row.ModelName == "one" {
+					assert.Equal(t, "wallet", row.BillingSource)
+					assert.Equal(t, 1, row.Count)
+					assert.EqualValues(t, 120, row.Input)
+				}
+			}
+
+			logs := make([]Log, operationSampleLimit)
+			for i := range logs {
+				logs[i] = Log{CreatedAt: hour - 1, Type: LogTypeConsume, ModelName: "many", UserId: 2, PromptTokens: 10, CompletionTokens: 2, UseTime: 1, Other: `{"cache_tokens":7,"billing_source":"subscription","admin_info":{"billing_detail":{"original_quota":10,"upstream_cost_quota":0.5}}}`}
+			}
+			logs[0].Other = `{"billing_source":"subscription","cache_tokens":7}`
+			require.NoError(t, db.CreateInBatches(logs, 100).Error)
+			older := Log{CreatedAt: hour - 3601, Type: LogTypeConsume, ModelName: "older", UserId: 2, PromptTokens: 80, UseTime: 50, Other: `{"cache_tokens":40,"admin_info":{"billing_detail":{"original_quota":80,"upstream_cost_quota":4}}}`}
+			require.NoError(t, db.Create(&older).Error)
+			for _, olderCount := range []int{1, 1, 2} {
+				if olderCount == 2 {
+					older.Id = 0
+					require.NoError(t, db.Create(&older).Error)
+				}
+				stats, rows, err := GetDashboardOverview(t.Context(), 1, true, hour-7200, hour-1, nil)
+				require.NoError(t, err)
+				assert.True(t, stats.Truncated)
+				assert.Equal(t, operationSampleLimit, stats.Samples)
+				require.NotNil(t, stats.AverageMS)
+				assert.Equal(t, 1000.0, *stats.AverageMS)
+				require.Len(t, rows, 2)
+				for _, row := range rows {
+					require.NotNil(t, row.Upstream)
+					if row.ModelName == "older" {
+						assert.EqualValues(t, 80*olderCount, row.Input)
+						assert.EqualValues(t, 4*olderCount, *row.Upstream)
+						continue
+					}
+					assert.Equal(t, operationSampleLimit, row.Count)
+					assert.Equal(t, operationSampleLimit-1, row.UpstreamCount)
+					assert.Equal(t, operationSampleLimit-1, row.OriginalCount)
+					assert.EqualValues(t, 7*operationSampleLimit, row.CacheReadTokens)
+					assert.EqualValues(t, 10*operationSampleLimit, row.Input)
+					assert.EqualValues(t, (operationSampleLimit-1)*0.5, *row.Upstream)
+					require.NotNil(t, row.Original)
+					assert.EqualValues(t, (operationSampleLimit-1)*10, *row.Original)
+				}
+			}
 		})
 	}
 }

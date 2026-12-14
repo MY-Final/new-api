@@ -35,22 +35,17 @@ import {
 } from '@/components/ui/chart'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toIntlLocale } from '@/i18n/languages'
-import {
-  formatCompactNumber,
-  formatNumber,
-  formatPercent,
-  formatQuota,
-} from '@/lib/format'
+import { formatCompactNumber, formatNumber, formatQuota } from '@/lib/format'
 import { formatChartTime, type TimeGranularity } from '@/lib/time'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { MODEL_RANKING_OPTIONS } from '../../constants'
-import { cacheHitRate } from '../../lib/operations'
 import type {
   ConsumptionDistributionChartType,
   DashboardAnalytics,
   DashboardMetric,
 } from '../../types'
+import { UsageMetric } from '../overview/usage-metric'
 import { PanelWrapper } from '../ui/panel-wrapper'
 
 interface ConsumptionDistributionChartProps {
@@ -70,7 +65,6 @@ export function ConsumptionDistributionChart(
   const [selection, setMetric] = useState<DashboardMetric>()
   const metric = selection ?? (props.tokenSeries ? 'tokens' : 'quota')
   const showTokens = metric === 'tokens' && Boolean(props.tokenSeries)
-  const rate = cacheHitRate(props.data.summary)
   const label = t(
     MODEL_RANKING_OPTIONS.find((option) => option.value === metric)?.labelKey ??
       'Cost'
@@ -91,8 +85,7 @@ export function ConsumptionDistributionChart(
           <span className='flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums'>
             {t('Total Tokens')} {total}
             <span className='font-medium text-violet-600 dark:text-violet-400'>
-              {t('Cache Hit Rate')}{' '}
-              {rate == null ? '—' : formatPercent(rate, locale)}
+              <UsageMetric stats={props.data.summary} metric='hit' />
             </span>
           </span>
         ) : (

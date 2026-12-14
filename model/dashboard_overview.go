@@ -3,8 +3,10 @@ package model
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/samber/hot"
 	"gorm.io/gorm"
 )
 
@@ -29,11 +31,28 @@ type DashboardSiteStats struct {
 
 type DashboardUsage struct {
 	QuotaData
-	Input    int64    `json:"input_tokens"`
-	Output   int64    `json:"output_tokens"`
-	Upstream *float64 `json:"upstream_cost_quota,omitempty"`
-	Original *float64 `json:"original_quota,omitempty"`
+	Input          int64    `json:"input_tokens"`
+	Output         int64    `json:"output_tokens"`
+	InputCount     int      `json:"input_count"`
+	InputCacheRead *int64   `json:"input_cache_read_tokens,omitempty"`
+	Upstream       *float64 `json:"upstream_cost_quota,omitempty"`
+	Original       *float64 `json:"original_quota,omitempty"`
+	UpstreamCount  int      `json:"upstream_cost_count,omitempty"`
+	OriginalCount  int      `json:"original_count,omitempty"`
 }
+
+type dashboardBucket struct {
+	hour          int64
+	model, source string
+}
+
+type dashboardHour struct {
+	db           *gorm.DB
+	Hour, LastID int64
+	Requests     int
+}
+
+var dashboardHistory = hot.NewHotCache[dashboardHour, []DashboardUsage](hot.LRU, 1024).WithTTL(15 * time.Minute).Build()
 
 func GetDashboardOverview(ctx context.Context, userID int, admin bool, start, end int64, dates []*QuotaData) (*DashboardOverview, []*DashboardUsage, error) {
 	if userID <= 0 || start <= 0 || end < start || end-start > 31*86400 {
@@ -71,30 +90,61 @@ func GetDashboardOverview(ctx context.Context, userID int, admin bool, start, en
 		return nil, nil, err
 	}
 	stats.RPM, stats.TPM = minute.Requests, minute.Tokens
-	rows, err := logs.Select("created_at, model_name, quota, prompt_tokens, completion_tokens, use_time, other").
-		Where("created_at BETWEEN ? AND ?", quotaDataBucketStart(start), end).
-		Order("created_at DESC, id DESC").Limit(operationSampleLimit + 1).Rows()
+	logs = logs.Where("created_at BETWEEN ? AND ?", quotaDataBucketStart(start), end)
+	groups, err := dashboardLogUsage(logs, admin, stats)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
-	type bucket struct {
-		hour          int64
-		model, source string
+	return stats, mergeDashboardHistory(groups, dates), nil
+}
+
+func dashboardLogUsage(logs *gorm.DB, admin bool, stats *DashboardOverview) (map[dashboardBucket]*DashboardUsage, error) {
+	groups := make(map[dashboardBucket]*DashboardUsage)
+	var pending []dashboardHour
+	if admin {
+		// Recheck append-only log counts and IDs before reusing older hours. Always read the latency sample live.
+		expr := logAnalysisBucketExpr(3600)
+		var hours []dashboardHour
+		if err := logs.Session(&gorm.Session{}).Select(expr + " AS hour, COUNT(*) AS requests, MAX(id) AS last_id").
+			Group(expr).Order(expr + " DESC").Scan(&hours).Error; err != nil {
+			return nil, err
+		}
+		var cached []int64
+		var recent int
+		for _, key := range hours {
+			if recent < operationSampleLimit {
+				recent += key.Requests
+				continue
+			}
+			key.db = LOG_DB
+			items, ok := dashboardHistory.MustGet(key)
+			if !ok {
+				pending = append(pending, key)
+				continue
+			}
+			cached = append(cached, key.Hour)
+			for _, item := range items {
+				groups[dashboardBucket{item.CreatedAt, item.ModelName, item.BillingSource}] = &item
+			}
+		}
+		if len(cached) > 0 {
+			logs = logs.Where(expr+" NOT IN ?", cached)
+			stats.Truncated = true
+		}
 	}
-	groups := make(map[bucket]*DashboardUsage)
+	rows, err := logs.Select("created_at, COALESCE(model_name, ''), COALESCE(quota, 0), COALESCE(prompt_tokens, 0), COALESCE(completion_tokens, 0), COALESCE(use_time, 0), COALESCE(other, '')").
+		Order("created_at DESC, id DESC").Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	var duration float64
 	var timed int
 	for rows.Next() {
-		if stats.Samples == operationSampleLimit {
-			stats.Truncated = true
-			break
-		}
 		var log Log
-		if err := LOG_DB.ScanRows(rows, &log); err != nil {
-			return nil, nil, err
+		if err := rows.Scan(&log.CreatedAt, &log.ModelName, &log.Quota, &log.PromptTokens, &log.CompletionTokens, &log.UseTime, &log.Other); err != nil {
+			return nil, err
 		}
-		stats.Samples++
 		var meta struct {
 			usageLogOther
 			Admin struct {
@@ -108,22 +158,28 @@ func GetDashboardOverview(ctx context.Context, userID int, admin bool, start, en
 		if log.Other != "" && common.UnmarshalJsonStr(log.Other, &meta) != nil {
 			meta.Admin.Billing.Upstream, meta.Admin.Billing.Original = nil, nil
 		}
-		if ms := meta.Admin.Timing.durationMS(log.UseTime); ms > 0 {
-			duration += ms
-			timed++
+		if stats.Samples < operationSampleLimit {
+			stats.Samples++
+			if ms := meta.Admin.Timing.durationMS(log.UseTime); ms > 0 {
+				duration += ms
+				timed++
+			}
+		} else {
+			stats.Truncated = true
 		}
 		metrics := consumeLogMetrics(&log, meta.usageLogOther)
-		key := bucket{quotaDataBucketStart(log.CreatedAt), log.ModelName, metrics.BillingSource}
+		key := dashboardBucket{quotaDataBucketStart(log.CreatedAt), log.ModelName, metrics.BillingSource}
 		item := groups[key]
 		if item == nil {
 			item = &DashboardUsage{QuotaData: QuotaData{ModelName: key.model, CreatedAt: key.hour, BillingSource: key.source}}
 			groups[key] = item
 		}
 		if admin {
-			item.Upstream = addSnapshotQuota(item.Upstream, meta.Admin.Billing.Upstream, item.Count)
-			item.Original = addSnapshotQuota(item.Original, meta.Admin.Billing.Original, item.Count)
+			item.Upstream = addSnapshotQuota(item.Upstream, meta.Admin.Billing.Upstream, &item.UpstreamCount)
+			item.Original = addSnapshotQuota(item.Original, meta.Admin.Billing.Original, &item.OriginalCount)
 		}
 		item.Count++
+		item.InputCount++
 		item.Quota += log.Quota
 		item.Input += metrics.InputTokens
 		item.Output += metrics.OutputTokens
@@ -132,35 +188,81 @@ func GetDashboardOverview(ctx context.Context, userID int, admin bool, start, en
 		item.CacheCreationTokens += metrics.CacheWriteTokens
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if timed > 0 {
 		average := duration / float64(timed)
 		stats.AverageMS = &average
 	}
-	if stats.Truncated {
-		return stats, nil, nil
+	if len(pending) > 0 {
+		byHour := make(map[int64][]DashboardUsage)
+		for key, item := range groups {
+			byHour[key.hour] = append(byHour[key.hour], *item)
+		}
+		for _, key := range pending {
+			items := byHour[key.Hour]
+			var count int
+			for i := range items {
+				count += items[i].Count
+			}
+			if count == key.Requests {
+				dashboardHistory.Set(key, items)
+			}
+		}
 	}
-	// Retained hourly totals may outlive their underlying logs.
+	return groups, nil
+}
+
+func mergeDashboardHistory(groups map[dashboardBucket]*DashboardUsage, dates []*QuotaData) []*DashboardUsage {
+	retained := make(map[dashboardBucket]QuotaData, len(dates))
 	for _, date := range dates {
-		group := groups[bucket{date.CreatedAt, date.ModelName, date.BillingSource}]
-		if group == nil || group.Count < date.Count {
-			return stats, nil, nil
+		key := dashboardBucket{date.CreatedAt, date.ModelName, date.BillingSource}
+		retained[key] = *date
+	}
+	// Older exports combined wallet and subscription requests under an empty source.
+	for key, item := range groups {
+		if key.source == "" {
+			continue
+		}
+		legacy := dashboardBucket{hour: key.hour, model: key.model}
+		date, ok := retained[legacy]
+		if !ok || item.Count <= retained[key].Count {
+			continue
+		}
+		matched := retained[key]
+		date.Count -= item.Count - matched.Count
+		date.Quota = max(0, date.Quota-(item.Quota-matched.Quota))
+		date.TokenUsed = max(0, date.TokenUsed-(item.TokenUsed-matched.TokenUsed))
+		date.CacheReadTokens = max(0, date.CacheReadTokens-(item.CacheReadTokens-matched.CacheReadTokens))
+		date.CacheCreationTokens = max(0, date.CacheCreationTokens-(item.CacheCreationTokens-matched.CacheCreationTokens))
+		retained[legacy] = date
+	}
+	for key, date := range retained {
+		if date.Count <= 0 {
+			continue
+		}
+		group := groups[key]
+		if group == nil {
+			groups[key] = &DashboardUsage{QuotaData: date}
+		} else if group.Count < date.Count {
+			group.InputCacheRead = common.GetPointer(group.CacheReadTokens)
+			group.QuotaData = date
 		}
 	}
 	details := make([]*DashboardUsage, 0, len(groups))
 	for _, group := range groups {
 		details = append(details, group)
 	}
-	return stats, details, nil
+	return details
 }
 
-func addSnapshotQuota(total, value *float64, count int) *float64 {
-	if count == 0 {
-		return value
+func addSnapshotQuota(total, value *float64, count *int) *float64 {
+	if value == nil {
+		return total
 	}
-	if total == nil || value == nil {
-		return nil
+	*count++
+	if total == nil {
+		return value
 	}
 	*total += *value
 	return total
