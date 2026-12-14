@@ -11,11 +11,13 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/config"
@@ -303,6 +305,101 @@ func TestPreConsumePolicyDatabaseMatrix(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+func TestPersonalGroupRateWalletSettlement(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Token{}, &model.Channel{}, &model.RequestBilling{}, &model.QuotaUsageDaily{}))
+	previousConfig := config.GlobalConfig.ExportAllConfigs()
+	previousUnit, previousBatch, previousLogs := common.QuotaPerUnit, common.BatchUpdateEnabled, common.LogConsumeEnabled
+	t.Cleanup(func() {
+		common.QuotaPerUnit, common.BatchUpdateEnabled, common.LogConsumeEnabled = previousUnit, previousBatch, previousLogs
+		require.NoError(t, config.GlobalConfig.LoadFromDB(previousConfig))
+	})
+	common.QuotaPerUnit, common.BatchUpdateEnabled, common.LogConsumeEnabled = 500000, false, true
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":          `{"rate-test":"tiered_expr"}`,
+		"billing_setting.billing_expr":          `{"rate-test":"tier(\"base\", p * 2 + c * 20)"}`,
+		"group_ratio_setting.group_ratio":       `{"default":1}`,
+		"group_ratio_setting.group_group_ratio": `{}`,
+		"quota_setting.pre_consume_multiplier":  "1",
+	}))
+	channel := model.Channel{Key: "local", Group: "default"}
+	require.NoError(t, db.Create(&channel).Error)
+	operator := model.User{Username: "rate-operator", Role: common.RoleRootUser, AffCode: "operator"}
+	require.NoError(t, db.Create(&operator).Error)
+	const balance = 10000
+	for _, tc := range []struct {
+		name              string
+		rate              string
+		reserved, charged int
+	}{
+		{"rate-a", "0.135", 135, 270},
+		{"rate-b", "0.75", 750, 1500},
+		{"rate-default", "", 1000, 2000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := model.User{Username: tc.name, AffCode: tc.name, Group: "default", Role: common.RoleCommonUser, Quota: balance, PaidQuota: balance}
+			require.NoError(t, db.Create(&user).Error)
+			token := model.Token{UserId: user.Id, Key: tc.name, RemainQuota: balance, Group: user.Group}
+			require.NoError(t, db.Create(&token).Error)
+			if tc.rate != "" {
+				id := strconv.Itoa(user.Id)
+				recorder := httptest.NewRecorder()
+				admin, _ := gin.CreateTestContext(recorder)
+				admin.Request = httptest.NewRequest(http.MethodPut, "/api/user/"+id+"/group_policy", strings.NewReader(`{"group_rates":{"default":`+tc.rate+`}}`))
+				admin.Params = gin.Params{{Key: "id", Value: id}}
+				admin.Set("role", operator.Role)
+				admin.Set("id", operator.Id)
+				UpdateUserGroupPolicy(admin)
+				require.Contains(t, recorder.Body.String(), `"success":true`)
+			}
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			cached, err := model.GetUserCache(user.Id)
+			require.NoError(t, err)
+			cached.WriteContext(ctx)
+			ctx.Set(common.RequestIdKey, tc.name)
+			common.SetContextKey(ctx, constant.ContextKeyUserId, user.Id)
+			common.SetContextKey(ctx, constant.ContextKeyTokenId, token.Id)
+			common.SetContextKey(ctx, constant.ContextKeyTokenKey, token.Key)
+			common.SetContextKey(ctx, constant.ContextKeyUsingGroup, token.Group)
+			common.SetContextKey(ctx, constant.ContextKeyOriginalModel, "rate-test")
+			info := relaycommon.GenRelayInfoOpenAI(ctx, nil)
+			info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: channel.Id}
+			info.UserSetting.BillingPreference = "wallet_only"
+			info.BillingRequestInput = &billingexpr.RequestInput{}
+			price, err := helper.ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
+			require.NoError(t, err)
+			require.Nil(t, service.PreConsumeBilling(ctx, price.QuotaToPreConsume, info))
+			remaining, err := model.GetUserQuota(user.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, balance-tc.reserved, remaining)
+			service.PostTextConsumeQuota(ctx, info, &dto.Usage{PromptTokens: 1000, CompletionTokens: 100, TotalTokens: 1100}, nil)
+			require.NoError(t, db.First(&user, user.Id).Error)
+			require.NoError(t, db.First(&token, token.Id).Error)
+			assert.Equal(t, balance-tc.charged, user.Quota)
+			assert.Equal(t, tc.charged, user.UsedQuota)
+			assert.Equal(t, balance-tc.charged, token.RemainQuota)
+			records, err := model.GetRequestBillings(info.RequestId)
+			require.NoError(t, err)
+			require.Len(t, records, 1)
+			assert.True(t, records[0].Settled)
+			assert.Equal(t, tc.charged, records[0].Quota)
+			var log model.Log
+			require.NoError(t, model.LOG_DB.Where("user_id = ? AND request_id = ? AND type = ?", user.Id, info.RequestId, model.LogTypeConsume).First(&log).Error)
+			assert.Equal(t, tc.charged, log.Quota)
+			var metadata struct {
+				Admin struct {
+					BillingDetail struct {
+						OriginalQuota float64 `json:"original_quota"`
+					} `json:"billing_detail"`
+				} `json:"admin_info"`
+			}
+			require.NoError(t, common.UnmarshalJsonStr(log.Other, &metadata))
+			assert.Equal(t, 2000.0, metadata.Admin.BillingDetail.OriginalQuota)
 		})
 	}
 }
