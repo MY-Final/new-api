@@ -9636,10 +9636,12 @@
     "Model distribution": "Model distribution",
     "User usage trend": "User usage trend",
     "Invalid group or multiplier": "Invalid group or multiplier",
+    "Overrides the wallet multiplier for each group. Leave blank to use the default.": "Overrides the wallet multiplier for each group. Leave blank to use the default.",
     "Spending limits": "Spending limits",
     "Rolling spending limits": "Rolling spending limits",
     "5 hours": "5 hours",
     "24 hours": "24 hours",
-    "7 days": "7 days"
+    "7 days": "7 days",
+    "Saved": "Saved"
   }
 }

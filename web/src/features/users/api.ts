@@ -153,6 +153,14 @@ export async function createUser(
   return res.data
 }
 
+export async function updateUserGroupPolicy(
+  id: number,
+  changes: Pick<UserFormData, 'group_rates' | 'group_limits'>
+): Promise<ApiResponse> {
+  const res = await api.put(`/api/user/${id}/group_policy`, changes)
+  return res.data
+}
+
 /**
  * Update an existing user. Changing the password or the admin permission
  * matrix requires an `admin.user.update` proof.
@@ -238,8 +246,14 @@ export async function resetUserTwoFA(
 /**
  * Get all available groups
  */
-export async function getGroups(): Promise<ApiResponse<string[]>> {
-  const res = await api.get('/api/group/')
+export async function getGroups(
+  userGroup?: string
+): Promise<
+  ApiResponse<string[]> & { default_group_rates?: Record<string, number> }
+> {
+  const res = await api.get('/api/group/', {
+    params: { user_group: userGroup },
+  })
   return res.data
 }
 

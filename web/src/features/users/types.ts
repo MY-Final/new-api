@@ -51,6 +51,10 @@ export const userSchema = z.object({
   paid_used_quota: z.number().optional(),
   request_count: z.number(),
   group: z.string(),
+  group_limits: z
+    .record(z.string(), z.object({ rpm: z.number(), daily_quota: z.number() }))
+    .optional(),
+  group_rates: z.record(z.string(), z.number()).optional(),
   max_concurrency: z.number().optional(),
   aff_code: z.string().optional(),
   aff_count: z.number().optional(),
@@ -206,6 +210,8 @@ export interface UserFormData {
   role?: number // Only used when creating user
   quota?: number // Only used when updating user
   group?: string // Only used when updating user
+  group_limits?: Record<string, { rpm: number; daily_quota: number }>
+  group_rates?: Record<string, number | null>
   max_concurrency?: number
   remark?: string // Only used when updating user
   admin_permissions?: AdminPermissionMatrix
@@ -232,4 +238,4 @@ export interface ManageUserQuotaPayload {
 // Dialog Types
 // ============================================================================
 
-export type UsersDialogType = 'create' | 'update' | 'delete'
+export type UsersDialogType = 'create' | 'update' | 'rates' | 'delete'

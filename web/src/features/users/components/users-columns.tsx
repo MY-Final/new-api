@@ -44,7 +44,7 @@ import {
   isUserDeleted,
 } from '../constants'
 import type { User } from '../types'
-import { DataTableRowActions } from './data-table-row-actions'
+import { DataTableRowActions, UserRatesAction } from './data-table-row-actions'
 import { UserQuotaCell } from './user-quota-cell'
 
 export function useUsersColumns(): ColumnDef<User>[] {
@@ -212,14 +212,14 @@ export function useUsersColumns(): ColumnDef<User>[] {
       {
         accessorKey: 'group',
         header: t('User Group'),
-        cell: ({ row }) => {
-          const group = row.getValue('group') as string
-          return (
-            <BadgeCell>
-              <GroupBadge group={group} className='font-normal' />
-            </BadgeCell>
-          )
-        },
+        cell: ({ row }) => (
+          <BadgeCell className='flex-col items-start gap-0.5'>
+            <GroupBadge group={row.original.group} className='font-normal' />
+            {!isUserDeleted(row.original) && (
+              <UserRatesAction user={row.original} />
+            )}
+          </BadgeCell>
+        ),
         filterFn: (row, id, value) => {
           const group = String(
             row.getValue(id) || t('User Group')

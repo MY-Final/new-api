@@ -26,6 +26,21 @@ import {
 } from '../user-form'
 
 describe('user concurrency form mapping', () => {
+  test('submits only changed rates and clears a saved override explicitly', () => {
+    const form = {
+      ...USER_FORM_DEFAULT_VALUES,
+      username: 'rates',
+      group_rates: { default: '0.135', vip: '', svip: '1.2' },
+    }
+    expect(transformFormDataToPayload(form).group_rates).toEqual({
+      default: 0.135,
+      svip: 1.2,
+    })
+    expect(
+      transformFormDataToPayload(form, 7, undefined, { vip: 0.8, svip: 1.2 })
+        .group_rates
+    ).toEqual({ default: 0.135, vip: null })
+  })
   test('defaults to no account-level limit', () => {
     expect(USER_FORM_DEFAULT_VALUES.max_concurrency).toBe(0)
     expect(

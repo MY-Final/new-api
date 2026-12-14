@@ -9636,10 +9636,12 @@
     "Model distribution": "Распределение по моделям",
     "User usage trend": "Динамика по пользователям",
     "Invalid group or multiplier": "Неверная группа или множитель меньше 0,001",
+    "Overrides the wallet multiplier for each group. Leave blank to use the default.": "Множитель списания с кошелька для каждой группы. Оставьте поле пустым для значения по умолчанию.",
     "Spending limits": "Лимиты расходов",
     "Rolling spending limits": "Лимиты расходов за скользящий период",
     "5 hours": "5 часов",
     "24 hours": "24 часа",
-    "7 days": "7 дней"
+    "7 days": "7 дней",
+    "Saved": "Сохранено"
   }
 }

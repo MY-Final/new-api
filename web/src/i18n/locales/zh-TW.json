@@ -9636,10 +9636,12 @@
     "Model distribution": "模型分佈",
     "User usage trend": "使用者用量趨勢",
     "Invalid group or multiplier": "群組無效或倍率低於 0.001",
+    "Overrides the wallet multiplier for each group. Leave blank to use the default.": "依群組設定錢包扣款倍率，留空使用預設倍率。",
     "Spending limits": "消費限額",
     "Rolling spending limits": "滾動消費限額",
     "5 hours": "5 小時",
     "24 hours": "24 小時",
-    "7 days": "7 天"
+    "7 days": "7 天",
+    "Saved": "已儲存"
   }
 }

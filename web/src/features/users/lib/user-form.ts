@@ -23,7 +23,7 @@ import {
   type AdminPermissionMatrix,
   normalizeAdminPermissions,
 } from '@/lib/admin-permissions'
-import { quotaUnitsToDollars } from '@/lib/format'
+import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 
 import { DEFAULT_GROUP } from '../constants'
@@ -40,6 +40,10 @@ export const userFormSchema = z.object({
   role: z.number().optional(),
   quota_dollars: z.number().min(0).optional(),
   group: z.string().optional(),
+  group_limits: z
+    .record(z.string(), z.object({ rpm: z.string(), daily: z.string() }))
+    .optional(),
+  group_rates: z.record(z.string(), z.string()).optional(),
   max_concurrency: z.number().int().min(0),
   remark: z.string().optional(),
   admin_permissions: z
@@ -60,6 +64,8 @@ export const USER_FORM_DEFAULT_VALUES: UserFormValues = {
   role: 1, // Default to common user
   quota_dollars: 0,
   group: DEFAULT_GROUP,
+  group_rates: {},
+  group_limits: {},
   max_concurrency: 0,
   remark: '',
   // Filled against the backend catalog at render time; see UsersMutateDrawer.
@@ -70,13 +76,82 @@ export const USER_FORM_DEFAULT_VALUES: UserFormValues = {
 // Form Data Transformation
 // ============================================================================
 
+export type GroupPolicyValues = Pick<
+  UserFormValues,
+  'group_rates' | 'group_limits'
+>
+export type GroupPolicyChanges = Pick<
+  UserFormData,
+  'group_rates' | 'group_limits'
+>
+
+export function groupPolicyDefaults(
+  user: Pick<User, 'group_rates' | 'group_limits'>
+) {
+  return {
+    group_limits: Object.fromEntries(
+      Object.entries(user.group_limits ?? {}).map(([name, limit]) => [
+        name,
+        {
+          rpm: limit.rpm ? String(limit.rpm) : '',
+          daily: limit.daily_quota
+            ? String(quotaUnitsToDollars(limit.daily_quota))
+            : '',
+        },
+      ])
+    ),
+    group_rates: Object.fromEntries(
+      Object.entries(user.group_rates ?? {}).map(([group, rate]) => [
+        group,
+        String(rate),
+      ])
+    ),
+  }
+}
+
+export function groupPolicyChanges(
+  data: GroupPolicyValues,
+  savedRates: Record<string, number>,
+  savedLimits: NonNullable<User['group_limits']>
+): GroupPolicyChanges {
+  const payload: GroupPolicyChanges = {}
+  const changes = Object.entries(data.group_rates ?? {})
+    .map(
+      ([group, value]) => [group, value === '' ? null : Number(value)] as const
+    )
+    .filter(([group, rate]) => rate !== (savedRates[group] ?? null))
+  if (changes.length) payload.group_rates = Object.fromEntries(changes)
+
+  const limits = Object.entries(data.group_limits ?? {})
+    .map(
+      ([group, limit]) =>
+        [
+          group,
+          {
+            rpm: Number(limit.rpm),
+            daily_quota: parseQuotaFromDollars(Number(limit.daily)),
+          },
+        ] as const
+    )
+    .filter(
+      ([group, limit]) =>
+        limit.rpm !== (savedLimits[group]?.rpm ?? 0) ||
+        limit.daily_quota !== (savedLimits[group]?.daily_quota ?? 0)
+    )
+  if (limits.length) payload.group_limits = Object.fromEntries(limits)
+
+  return payload
+}
+
 /**
  * Transform form data to API payload
  */
 export function transformFormDataToPayload(
   data: UserFormValues,
   userId?: number,
-  catalog?: PermissionCatalog
+  catalog?: PermissionCatalog,
+  savedRates: Record<string, number> = {},
+  savedLimits: User['group_limits'] = {}
 ): UserFormData & { id?: number } {
   const payload: UserFormData & { id?: number } = {
     username: data.username,
@@ -86,6 +161,8 @@ export function transformFormDataToPayload(
   }
 
   const role = userId === undefined ? data.role || 1 : (data.role ?? 0)
+
+  Object.assign(payload, groupPolicyChanges(data, savedRates, savedLimits))
 
   // Only send the permission matrix when the target is an admin and the catalog
   // is available; without the catalog we cannot build a full matrix, so we omit
@@ -123,6 +200,7 @@ export function transformUserToFormDefaults(user: User): UserFormValues {
     role: user.role,
     quota_dollars: quotaUnitsToDollars(user.quota),
     group: user.group || DEFAULT_GROUP,
+    ...groupPolicyDefaults(user),
     max_concurrency: Number(user.max_concurrency || 0),
     remark: user.remark || '',
     admin_permissions: user.admin_permissions ?? {},

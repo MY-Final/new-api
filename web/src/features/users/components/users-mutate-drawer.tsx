@@ -98,6 +98,7 @@ import {
   transformUserToFormDefaults,
 } from '../lib'
 import type { User } from '../types'
+import { UserGroupRatesDialog } from './dialogs/user-group-rates-dialog'
 import { UserQuotaDialog } from './user-quota-dialog'
 import { useUsers } from './users-provider'
 
@@ -118,15 +119,20 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  const [loadedUser, setLoadedUser] = useState<User>()
+  const [ratesOpen, setRatesOpen] = useState(false)
   // Matrix as loaded from the server; an unchanged matrix is not resubmitted so
   // routine edits of an administrator do not require step-up verification.
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
 
-  // Fetch groups
+  const form = useForm<UserFormValues>({
+    resolver: zodResolver(userFormSchema),
+    defaultValues: USER_FORM_DEFAULT_VALUES,
+  })
   const { data: groupsData } = useQuery({
     queryKey: ['groups'],
     queryFn: async () => requireServerSuccess(await getGroups()),
-    staleTime: 5 * 60 * 1000,
+    enabled: open && isUpdate,
   })
 
   const groups = groupsData?.data || []
@@ -138,28 +144,35 @@ export function UsersMutateDrawer({
     staleTime: 5 * 60 * 1000,
   })
 
-  const form = useForm<UserFormValues>({
-    resolver: zodResolver(userFormSchema),
-    defaultValues: USER_FORM_DEFAULT_VALUES,
-  })
-
   // Load existing data when updating
   useEffect(() => {
+    let active = true
     if (open && isUpdate && currentRow) {
       // For update, fetch fresh data
       getUser(currentRow.id)
         .then((result) => {
+          if (!active) return
           if (result.success && result.data) {
+            setLoadedUser(result.data)
             loadedPermissions.current = result.data.admin_permissions
-            form.reset(transformUserToFormDefaults(result.data))
+            form.reset({
+              ...transformUserToFormDefaults(result.data),
+              group_rates: {},
+              group_limits: {},
+            })
           } else {
             handleServerError(result, t('Failed to load'))
           }
         })
-        .catch((error) => handleServerError(error, t('Failed to load')))
+        .catch((error) => {
+          if (active) handleServerError(error, t('Failed to load'))
+        })
     } else if (open && !isUpdate) {
       // For create, reset to defaults
       form.reset(USER_FORM_DEFAULT_VALUES)
+    }
+    return () => {
+      active = false
     }
   }, [open, isUpdate, currentRow, form, t])
 
@@ -171,8 +184,11 @@ export function UsersMutateDrawer({
   const selectedRole = form.watch('role')
   const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
   const targetIsAdmin = (selectedRole ?? currentRow?.role ?? 0) >= ROLE.ADMIN
+  const editingUser =
+    currentRow && loadedUser?.id === currentRow.id ? loadedUser : undefined
 
   const onSubmit = async (data: UserFormValues) => {
+    if (isUpdate && !editingUser) return
     if (!isUpdate || data.password) {
       if (!accountPasswordSchema.safeParse(data.password ?? '').success) {
         form.setError('password', {
@@ -266,7 +282,10 @@ export function UsersMutateDrawer({
       const result = requireServerSuccess(await getUser(currentRow.id))
       if (result.success && result.data) {
         loadedPermissions.current = result.data.admin_permissions
-        form.reset(transformUserToFormDefaults(result.data))
+        form.setValue(
+          'quota_dollars',
+          transformUserToFormDefaults(result.data).quota_dollars
+        )
       }
       triggerRefresh()
     } catch (error) {
@@ -282,6 +301,8 @@ export function UsersMutateDrawer({
           onOpenChange(v)
           if (!v) {
             form.reset()
+            setLoadedUser(undefined)
+            setRatesOpen(false)
           }
         }}
       >
@@ -291,6 +312,7 @@ export function UsersMutateDrawer({
           <SheetHeader className={sideDrawerHeaderClassName()}>
             <SheetTitle>
               {isUpdate ? t('Update') : t('Create')} {t('User')}
+              {currentRow && ` · ${currentRow.username}`}
             </SheetTitle>
             <SheetDescription>
               {isUpdate
@@ -306,9 +328,20 @@ export function UsersMutateDrawer({
             >
               {/* Basic Information */}
               <SideDrawerSection>
-                <h3 className='text-sm font-medium'>
-                  {t('Basic Information')}
-                </h3>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
+                  <h3 className='text-sm font-medium'>
+                    {t('Basic Information')}
+                  </h3>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='xs'
+                    disabled={isUpdate && !editingUser}
+                    onClick={() => setRatesOpen(true)}
+                  >
+                    {t('User Exclusive Ratio')} · {t('Spending limits')}
+                  </Button>
+                </div>
 
                 <FormField
                   control={form.control}
@@ -627,12 +660,42 @@ export function UsersMutateDrawer({
             <SheetClose render={<Button variant='outline' />}>
               {t('Close')}
             </SheetClose>
-            <Button form='user-form' type='submit' disabled={isSubmitting}>
+            <Button
+              form='user-form'
+              type='submit'
+              disabled={isSubmitting || (isUpdate && !editingUser)}
+            >
               {isSubmitting ? t('Saving...') : t('Save changes')}
             </Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      {open &&
+        ratesOpen &&
+        (currentRow ? (
+          <UserGroupRatesDialog
+            user={currentRow}
+            onSaved={triggerRefresh}
+            onClose={() => setRatesOpen(false)}
+          />
+        ) : (
+          <UserGroupRatesDialog
+            draft={{
+              group_rates: form.getValues('group_rates'),
+              group_limits: form.getValues('group_limits'),
+            }}
+            onApply={(values) => {
+              form.setValue('group_rates', values.group_rates, {
+                shouldDirty: true,
+              })
+              form.setValue('group_limits', values.group_limits, {
+                shouldDirty: true,
+              })
+            }}
+            onClose={() => setRatesOpen(false)}
+          />
+        ))}
 
       {/* Adjust Quota Dialog */}
       {currentRow && (

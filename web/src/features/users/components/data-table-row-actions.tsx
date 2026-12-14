@@ -40,6 +40,8 @@ import { toast } from 'sonner'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { DataTableRowActionMenu } from '@/components/data-table/core/row-action-menu'
 import { Dialog } from '@/components/dialog'
+import { GroupBadge } from '@/components/group-badge'
+import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenuItem,
@@ -55,8 +57,10 @@ import type { AdminUserManageAction } from '@/features/auth/secure-verification'
 import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import { handleServerError } from '@/lib/handle-server-error'
+import { ROLE } from '@/lib/roles'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { dateToUnixTimestamp, getRollingDateRange } from '@/lib/time'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   manageUser,
@@ -81,6 +85,47 @@ const MANAGE_ACTION_TITLES: Record<AdminUserManageAction, string> = {
   enable: 'Verify to enable user',
   promote: 'Verify to promote user',
   demote: 'Verify to demote user',
+}
+
+export function UserRatesAction({ user }: { user: User }) {
+  const { t } = useTranslation()
+  const { setCurrentRow, setOpen } = useUsers()
+  const role = useAuthStore((state) => state.auth.user?.role ?? ROLE.GUEST)
+  const canEdit = role === ROLE.SUPER_ADMIN || role > user.role
+  const rates = Object.entries(user.group_rates ?? {})
+  if (!canEdit && !rates.length) return null
+
+  const trigger = canEdit ? (
+    <Button
+      type='button'
+      size='xs'
+      variant={rates.length ? 'secondary' : 'link'}
+      className='h-auto min-h-6 max-w-full px-1.5 whitespace-normal'
+      aria-label={`${t('User Exclusive Ratio')} · ${user.username}`}
+      onClick={() => {
+        setCurrentRow(user)
+        setOpen('rates')
+      }}
+    >
+      <Pencil />
+      {t('User Exclusive Ratio')}
+    </Button>
+  ) : (
+    <StatusBadge variant='success' copyable={false}>
+      {t('User Exclusive Ratio')}
+    </StatusBadge>
+  )
+  if (!rates.length) return trigger
+  return (
+    <Tooltip>
+      <TooltipTrigger render={trigger} />
+      <TooltipContent className='grid gap-1'>
+        {rates.map(([name, rate]) => (
+          <GroupBadge key={name} group={name} ratio={rate} wrap />
+        ))}
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 interface DataTableRowActionsProps {
