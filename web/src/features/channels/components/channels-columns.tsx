@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronRight,
   ListOrdered,
+  Pencil,
   RefreshCw,
   Shuffle,
   SlidersHorizontal,
@@ -41,6 +42,14 @@ import { TableId } from '@/components/table-id'
 import { TruncatedText } from '@/components/truncated-text'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import {
   Tooltip,
   TooltipContent,
@@ -68,9 +77,15 @@ import {
 import { truncateText } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { getCodexUsage, getSub2APIRate, updateChannelBalance } from '../api'
+import {
+  getCodexUsage,
+  getSub2APIRate,
+  updateChannelBalance,
+  updateChannelCostRatio,
+} from '../api'
 import {
   CHANNEL_STATUS_CONFIG,
+  CHANNEL_TYPE_SUB2API,
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
@@ -355,19 +370,12 @@ const SENSITIVE_MASK = '••••'
 function Sub2APIRate(props: { channel: Channel }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const user = useAuthStore((state) => state.auth.user)
-  const canOperate = hasPermission(
-    user,
-    ADMIN_PERMISSION_RESOURCES.CHANNEL,
-    ADMIN_PERMISSION_ACTIONS.OPERATE
-  )
   const client = useQueryClient()
   const id = props.channel.id
   const queryKey = ['channels', 'sub2api-rate', id, props.channel.base_url]
   const rate = useQuery({
     queryKey,
     queryFn: () => getSub2APIRate(id, false),
-    enabled: canOperate,
     staleTime: 60_000,
     retry: false,
   })
@@ -375,7 +383,6 @@ function Sub2APIRate(props: { channel: Channel }) {
     mutationFn: () => getSub2APIRate(id, true),
     onSuccess: (data) => client.setQueryData(queryKey, data),
   })
-  if (!canOperate) return null
   return (
     <Tooltip>
       <TooltipTrigger
@@ -403,6 +410,128 @@ function Sub2APIRate(props: { channel: Channel }) {
           : t('Upstream rate unavailable')}
       </TooltipContent>
     </Tooltip>
+  )
+}
+
+function ChannelCostRatio({ channel }: { channel: Channel }) {
+  const { t, i18n } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
+  const resource = ADMIN_PERMISSION_RESOURCES.CHANNEL
+  const canEdit =
+    hasPermission(user, resource, ADMIN_PERMISSION_ACTIONS.WRITE) &&
+    hasPermission(user, resource, ADMIN_PERMISSION_ACTIONS.SENSITIVE_WRITE)
+  const ratio = parseChannelSettings(channel.setting)?.upstream_cost_ratio
+  const showDeclaredRate =
+    ratio == null &&
+    channel.type === CHANNEL_TYPE_SUB2API &&
+    !isMultiKeyChannel(channel) &&
+    hasPermission(user, resource, ADMIN_PERMISSION_ACTIONS.OPERATE)
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const label = t('Upstream cost ratio')
+  const value = ratio == null ? t('Not set') : formatMultiplier(ratio, locale)
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const client = useQueryClient()
+  const save = useMutation({
+    mutationFn: (next: number | undefined) =>
+      updateChannelCostRatio(channel.id, next),
+    onSuccess: () => {
+      setOpen(false)
+      toast.success(t('Channel updated successfully'))
+      void client.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+      void client.invalidateQueries({
+        queryKey: channelsQueryKeys.detail(channel.id),
+      })
+    },
+    onError: (error) => handleServerError(error, t('Failed to update channel')),
+  })
+
+  if (!canEdit) {
+    if (showDeclaredRate) return <Sub2APIRate channel={channel} />
+    return ratio == null ? null : (
+      <div className='text-xs tabular-nums'>
+        {label} {value}
+      </div>
+    )
+  }
+
+  return (
+    <div className='flex items-center gap-1'>
+      {showDeclaredRate && <Sub2APIRate channel={channel} />}
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setDraft(String(ratio ?? ''))
+          setOpen(next)
+        }}
+      >
+        <PopoverTrigger
+          render={
+            <Button
+              type='button'
+              variant='ghost'
+              size='sm'
+              className='text-muted-foreground h-auto gap-1 p-0 text-xs tabular-nums'
+              aria-label={
+                showDeclaredRate ? `${t('Edit')} · ${label}` : undefined
+              }
+              disabled={save.isPending}
+            />
+          }
+        >
+          {!showDeclaredRate && `${label} ${value}`}
+          <Pencil className='size-3' aria-hidden='true' />
+        </PopoverTrigger>
+        <PopoverContent>
+          <PopoverTitle>{label}</PopoverTitle>
+          <form
+            className='flex items-center gap-1.5'
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!save.isPending) {
+                save.mutate(draft === '' ? undefined : Number(draft))
+              }
+            }}
+          >
+            <Input
+              aria-label={label}
+              type='number'
+              min={0}
+              step='any'
+              placeholder={t('Not set')}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              disabled={save.isPending}
+            />
+            <Button
+              type='button'
+              variant='ghost'
+              size='sm'
+              disabled={save.isPending || !draft}
+              onClick={() => setDraft('')}
+            >
+              {t('Clear')}
+            </Button>
+            <Button
+              type='submit'
+              size='sm'
+              disabled={save.isPending || draft === String(ratio ?? '')}
+            >
+              {t('Save')}
+            </Button>
+          </form>
+          <PopoverDescription className='text-xs'>
+            {channel.type === CHANNEL_TYPE_SUB2API
+              ? t(
+                  'Leave blank to use the effective token multiplier declared by Sub2API.'
+                )
+              : t(
+                  'Multiply the original cost by this ratio to estimate upstream cost. Leave blank if unknown.'
+                )}
+          </PopoverDescription>
+        </PopoverContent>
+      </Popover>
+    </div>
   )
 }
 
@@ -686,10 +815,9 @@ export function BalanceCell({ channel }: { channel: Channel }) {
         </Tooltip>
       </div>
 
-      {sensitiveVisible &&
-        !isTagRow &&
-        channel.type === 59 &&
-        !isMultiKeyChannel(channel) && <Sub2APIRate channel={channel} />}
+      {sensitiveVisible && (
+        <ChannelCostRatio key={channel.id} channel={channel} />
+      )}
 
       <CodexUsageDialog
         open={codexUsageOpen}

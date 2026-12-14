@@ -25,6 +25,7 @@ import { api, type ApiRequestConfig } from '@/lib/api'
 import type { LocalizedTextValue } from '@/lib/localized-text'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
+import { CHANNEL_TYPE_NEW_API } from './constants'
 import type { PriorityMove, PriorityOrder } from './lib/channel-priority-order'
 import type { InferenceStatus } from './lib/inference-status'
 import type {
@@ -39,6 +40,7 @@ import type {
   Channel,
   ChannelBalanceResponse,
   ChannelOpsResponse,
+  ChannelSettings,
   ChannelTestResponse,
   CopyChannelParams,
   CopyChannelResponse,
@@ -217,6 +219,29 @@ export async function searchChannels(
 export async function getChannel(id: number): Promise<GetChannelResponse> {
   const res = await api.get(`/api/channel/${id}`)
   return res.data
+}
+
+export async function updateChannelCostRatio(
+  id: number,
+  ratio: number | undefined
+) {
+  const { data: channel } = requireServerSuccess(await getChannel(id))
+  if (!channel) throw new Error('Failed to update channel')
+
+  const settings: ChannelSettings = JSON.parse(channel.setting || '{}')
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error('Invalid JSON format')
+  }
+  settings.upstream_cost_ratio = ratio
+  const patch: Partial<Channel> = { setting: JSON.stringify(settings) }
+  if (
+    channel.type === CHANNEL_TYPE_NEW_API &&
+    settings.task_extend_plugin_keys?.length
+  ) {
+    patch.type = channel.type
+    patch.base_url = channel.base_url
+  }
+  requireServerSuccess(await updateChannel(id, patch))
 }
 
 /**

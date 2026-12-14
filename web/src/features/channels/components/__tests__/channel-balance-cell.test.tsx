@@ -108,6 +108,63 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+test('an ordinary channel offers an optional decimal cost ratio next to its balance', async () => {
+  const user = userEvent.setup()
+  renderCell({ ...pluginChannel(''), type: 1, setting: null })
+
+  const edit = screen.getByRole('button', { name: /Upstream cost ratio/ })
+  expect(edit).toHaveTextContent('Not set')
+  await user.click(edit)
+  const input = screen.getByRole('spinbutton', { name: 'Upstream cost ratio' })
+  expect(input).toHaveValue(null)
+  await user.type(input, '-1')
+  expect(input).toBeInvalid()
+  await user.clear(input)
+  await user.type(input, '0.135')
+  expect(input).toBeValid()
+  expect(input).toHaveValue(0.135)
+  await user.keyboard('{Escape}')
+  await user.click(edit)
+  expect(screen.getByRole('spinbutton')).toHaveValue(null)
+})
+
+test('a manual zero overrides the Sub2API multiplier and can be cleared', async () => {
+  const user = userEvent.setup()
+  renderCell({
+    ...pluginChannel(''),
+    type: 59,
+    setting: JSON.stringify({ upstream_cost_ratio: 0 }),
+  })
+
+  const edit = screen.getByRole('button', { name: /Upstream cost ratio/ })
+  expect(edit).toHaveTextContent('0×')
+  expect(screen.queryByText('Upstream multiplier')).not.toBeInTheDocument()
+  await user.click(edit)
+  expect(screen.getByRole('spinbutton')).toHaveValue(0)
+  await user.click(screen.getByRole('button', { name: 'Clear' }))
+  expect(screen.getByRole('spinbutton')).toHaveValue(null)
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+})
+
+test('a read-only administrator sees the saved cost ratio without an edit action', () => {
+  useAuthStore.setState({
+    auth: {
+      ...originalAuth,
+      user: { id: 2, username: 'reader', role: ROLE.ADMIN },
+    },
+  })
+  renderCell({
+    ...pluginChannel(''),
+    type: 1,
+    setting: JSON.stringify({ upstream_cost_ratio: 0.135 }),
+  })
+
+  expect(screen.getByText('Upstream cost ratio 0.135×')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: /Upstream cost ratio/ })
+  ).toBeNull()
+})
+
 test('a balance in another currency is shown in that currency, and a query reports it the same way', async () => {
   const success = vi.spyOn(toast, 'success')
   const user = userEvent.setup()
