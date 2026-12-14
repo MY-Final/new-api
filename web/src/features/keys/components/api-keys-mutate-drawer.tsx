@@ -692,6 +692,44 @@ export function ApiKeysMutateDrawer({
                   </FormItem>
                 )}
               />
+              <div className='grid gap-2'>
+                <div className='text-sm font-medium'>
+                  {t('Rolling spending limits')} ({currencyLabel})
+                </div>
+                <div className='grid grid-cols-3 gap-2'>
+                  {(['five_hours', 'day', 'week'] as const).map(
+                    (window, index) => (
+                      <FormField
+                        key={window}
+                        control={form.control}
+                        name={window}
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>
+                              {
+                                [t('5 hours'), t('24 hours'), t('7 days')][
+                                  index
+                                ]
+                              }
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                type='number'
+                                step='any'
+                                min={0}
+                                placeholder={t('Unlimited')}
+                                value={field.value ?? ''}
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    )
+                  )}
+                </div>
+              </div>
             </SideDrawerSection>
 
             <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>

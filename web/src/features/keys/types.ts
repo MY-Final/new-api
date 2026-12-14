@@ -22,7 +22,14 @@ import { z } from 'zod'
 // API Key Schema & Types
 // ============================================================================
 
+const spendWindows = z.object({
+  five_hours: z.number(),
+  day: z.number(),
+  week: z.number(),
+})
 export const apiKeySchema = z.object({
+  spend_limits: spendWindows.optional(),
+  spend_usage: spendWindows.optional(),
   id: z.number(),
   name: z.string(),
   note: z.string().optional().default(''),
@@ -98,6 +105,7 @@ export interface ApiKeyFormData {
   color: string
   remain_quota: number
   expired_time: number
+  spend_limits?: z.infer<typeof spendWindows>
   unlimited_quota: boolean
   model_limits_enabled: boolean
   model_limits: string

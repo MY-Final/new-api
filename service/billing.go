@@ -39,6 +39,14 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 			types.ErrOptionWithSkipRetry(),
 		)
 	}
+	if relayInfo != nil {
+		if apiErr := CheckGroupRPM(c, relayInfo); apiErr != nil {
+			return apiErr
+		}
+		if apiErr := CheckSpendingLimits(relayInfo, preConsumedQuota); apiErr != nil {
+			return apiErr
+		}
+	}
 	if relayInfo != nil && relayInfo.Billing != nil {
 		if err := relayInfo.Billing.ReserveBeforeSubmit(preConsumedQuota); err != nil {
 			var apiErr *types.NewAPIError

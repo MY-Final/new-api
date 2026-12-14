@@ -314,12 +314,14 @@ func (token *Token) Insert() error {
 }
 
 // Update Make sure your token's fields is completed, because this will update non-zero values
-func (token *Token) Update() (err error) {
+func (token *Token) Update() error { return token.updateWithTx(DB) }
+
+func (token *Token) updateWithTx(tx *gorm.DB) error {
 	// 写库前失效缓存并设置 fence，防止并发读者把过期快照重新写回缓存。
 	if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
 		common.SysLog(common.LogText("failed to invalidate token cache before update: %s", cacheErr.Error()))
 	}
-	return DB.Model(token).Select("name", "note", "color", "status", "expired_time", "remain_quota", "unlimited_quota",
+	return tx.Model(token).Select("name", "note", "color", "status", "expired_time", "remain_quota", "unlimited_quota",
 		"model_limits_enabled", "model_limits", "allow_ips", "group", "max_concurrency", "cross_group_retry", "auto_groups",
 		"allow_user_quota_query").Updates(token).Error
 }
@@ -478,10 +480,28 @@ func BatchDeleteTokens(ids []int, userId int) (int, error) {
 		return 0, err
 	}
 
+	settings, err := userSettingForUpdate(tx, userId)
+	if err != nil {
+		tx.Rollback()
+		return 0, err
+	}
+	before := len(settings.TokenBudgets)
+	for _, token := range tokens {
+		delete(settings.TokenBudgets, token.Id)
+	}
+	changed := before != len(settings.TokenBudgets)
+	if changed {
+		if err := saveUserSetting(tx, userId, settings); err != nil {
+			tx.Rollback()
+			return 0, err
+		}
+	}
 	if err := tx.Commit().Error; err != nil {
 		return 0, err
 	}
-
+	if changed {
+		return len(tokens), PublishUserAuthCache(userId)
+	}
 	return len(tokens), nil
 }
 

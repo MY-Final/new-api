@@ -166,6 +166,9 @@ func reserveBillingCandidates(c *gin.Context, info *relaycommon.RelayInfo, price
 			)
 		}
 		if info.PriceData.FreeModel {
+			if apiErr := service.CheckGroupRPM(c, info); apiErr != nil {
+				return apiErr
+			}
 			route := candidate.route
 			if route == nil {
 				route, err = model.GetActiveSubscriptionRouteWithContext(c, info.UserId, info.UsingGroup)

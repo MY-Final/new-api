@@ -32,6 +32,14 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
   const autoGroupLimit =
     Number.isInteger(maxAutoGroups) && maxAutoGroups > 0 ? maxAutoGroups : 5
 
+  const budget = z
+    .string()
+    .refine((value) => {
+      const amount = Number(value)
+      const quota = parseQuotaFromDollars(amount)
+      return amount === 0 || (quota > 0 && Number.isSafeInteger(quota))
+    }, t('Invalid parameters'))
+    .optional()
   return z
     .object({
       name: z.string().min(1, t('Please enter a name')),
@@ -44,6 +52,9 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
         ],
         t('Invalid token color')
       ),
+      five_hours: budget,
+      day: budget,
+      week: budget,
       remain_quota_dollars: z.number().optional(),
       expired_time: z.date().nullable(),
       unlimited_quota: z.boolean(),
@@ -155,6 +166,15 @@ export function transformFormDataToPayload(
   data: ApiKeyFormValues
 ): ApiKeyFormData {
   return {
+    ...(data.five_hours != null || data.day != null || data.week != null
+      ? {
+          spend_limits: {
+            five_hours: parseQuotaFromDollars(Number(data.five_hours ?? 0)),
+            day: parseQuotaFromDollars(Number(data.day ?? 0)),
+            week: parseQuotaFromDollars(Number(data.week ?? 0)),
+          },
+        }
+      : {}),
     name: data.name,
     note: data.note,
     color: data.color,
@@ -195,6 +215,15 @@ export function transformApiKeyToFormDefaults(
   const autoGroupsMode = storedAutoGroups.length > 0 ? 'custom' : 'inherit'
 
   return {
+    ...(apiKey.spend_limits
+      ? {
+          five_hours: String(
+            quotaUnitsToDollars(apiKey.spend_limits.five_hours) || ''
+          ),
+          day: String(quotaUnitsToDollars(apiKey.spend_limits.day) || ''),
+          week: String(quotaUnitsToDollars(apiKey.spend_limits.week) || ''),
+        }
+      : {}),
     name: apiKey.name,
     note: apiKey.note || '',
     color: apiKey.color || '',

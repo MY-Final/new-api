@@ -463,3 +463,27 @@ func TestPostConsumeQuotaSubscriptionFallbackUpdatesRollingUsage(t *testing.T) {
 	require.NoError(t, model.DB.First(&updated, subscriptionID).Error)
 	assert.EqualValues(t, 75, updated.AmountUsed)
 }
+
+func TestPersonalLimitsBeforeWalletReservation(t *testing.T) {
+	truncate(t)
+	seedUser(t, 41, 1000)
+	info := &relaycommon.RelayInfo{UserId: 41, UsingGroup: "default", TokenId: 42, UserSetting: dto.UserSetting{GroupLimits: map[string]dto.GroupLimit{"default": {RPM: 1, DailyQuota: 200}}, TokenBudgets: map[int]dto.SpendWindows{42: {FiveHours: 150}}}}
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	require.Nil(t, CheckGroupRPM(ctx, info))
+	require.Nil(t, CheckGroupRPM(ctx, info))
+	other, _ := gin.CreateTestContext(httptest.NewRecorder())
+	denied := CheckGroupRPM(other, info)
+	require.NotNil(t, denied)
+	assert.Equal(t, http.StatusTooManyRequests, denied.StatusCode)
+	require.NoError(t, model.DB.Create(&model.RequestBilling{Id: "limit-check", Group: "default", UserId: 41, TokenId: 42, Quota: 100, Settled: true}).Error)
+	require.Nil(t, CheckSpendingLimits(info, 50))
+	blocked := PreConsumeBilling(ctx, 51, info)
+	require.NotNil(t, blocked)
+	assert.Equal(t, http.StatusTooManyRequests, blocked.StatusCode)
+	info.TokenId = 43
+	require.Nil(t, CheckSpendingLimits(info, 100))
+	blocked = PreConsumeBilling(ctx, 101, info)
+	require.NotNil(t, blocked)
+	assert.Equal(t, http.StatusTooManyRequests, blocked.StatusCode)
+	assert.Equal(t, 1000, getUserQuota(t, 41))
+}

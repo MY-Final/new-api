@@ -9635,6 +9635,11 @@
     "Latest {{count}} requests": "{{count}} yêu cầu gần nhất",
     "Model distribution": "Phân bố mô hình",
     "User usage trend": "Xu hướng sử dụng theo người dùng",
-    "Invalid group or multiplier": "Nhóm không hợp lệ hoặc hệ số nhỏ hơn 0,001"
+    "Invalid group or multiplier": "Nhóm không hợp lệ hoặc hệ số nhỏ hơn 0,001",
+    "Spending limits": "Hạn mức chi tiêu",
+    "Rolling spending limits": "Hạn mức chi tiêu trượt",
+    "5 hours": "5 giờ",
+    "24 hours": "24 giờ",
+    "7 days": "7 ngày"
   }
 }

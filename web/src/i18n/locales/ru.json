@@ -9635,6 +9635,11 @@
     "Latest {{count}} requests": "Последние запросы · {{count}}",
     "Model distribution": "Распределение по моделям",
     "User usage trend": "Динамика по пользователям",
-    "Invalid group or multiplier": "Неверная группа или множитель меньше 0,001"
+    "Invalid group or multiplier": "Неверная группа или множитель меньше 0,001",
+    "Spending limits": "Лимиты расходов",
+    "Rolling spending limits": "Лимиты расходов за скользящий период",
+    "5 hours": "5 часов",
+    "24 hours": "24 часа",
+    "7 days": "7 дней"
   }
 }

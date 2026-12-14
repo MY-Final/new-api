@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -61,6 +63,7 @@ func (input *tokenAutoGroupsInput) UnmarshalJSON(data []byte) error {
 }
 
 type tokenRequest struct {
+	SpendLimits *dto.SpendWindows `json:"spend_limits"`
 	model.Token
 	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
 	// 指针区分“未传”和显式 false：新建时未传即开启，更新时未传则保留原值。
@@ -68,6 +71,8 @@ type tokenRequest struct {
 }
 
 type tokenResponse struct {
+	SpendLimits *dto.SpendWindows `json:"spend_limits,omitempty"`
+	SpendUsage  *dto.SpendWindows `json:"spend_usage,omitempty"`
 	*model.Token
 	AutoGroups []string `json:"auto_groups"`
 }
@@ -187,6 +192,29 @@ func setTokenGroup(c *gin.Context, token *model.Token, group string) bool {
 	return true
 }
 
+func tokenBudgetResponses(c *gin.Context, tokens []*model.Token) ([]*tokenResponse, error) {
+	responses := buildMaskedTokenResponses(tokens)
+	settings, _ := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
+	var ids []int
+	for _, item := range responses {
+		if limits, ok := settings.TokenBudgets[item.Id]; ok {
+			item.SpendLimits = &limits
+			ids = append(ids, item.Id)
+		}
+	}
+	usage, err := model.TokenWindowUsage(c.GetInt("id"), ids, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range responses {
+		if item.SpendLimits != nil {
+			spent := usage[item.Id]
+			item.SpendUsage = &spent
+		}
+	}
+	return responses, nil
+}
+
 func GetAllTokens(c *gin.Context) {
 	userId := c.GetInt("id")
 	pageInfo := common.GetPageQuery(c)
@@ -197,7 +225,12 @@ func GetAllTokens(c *gin.Context) {
 	}
 	total, _ := model.CountUserTokens(userId)
 	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(buildMaskedTokenResponses(tokens))
+	items, err := tokenBudgetResponses(c, tokens)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	pageInfo.SetItems(items)
 	common.ApiSuccess(c, pageInfo)
 }
 
@@ -214,7 +247,12 @@ func SearchTokens(c *gin.Context) {
 		return
 	}
 	pageInfo.SetTotal(int(total))
-	pageInfo.SetItems(buildMaskedTokenResponses(tokens))
+	items, err := tokenBudgetResponses(c, tokens)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	pageInfo.SetItems(items)
 	common.ApiSuccess(c, pageInfo)
 }
 
@@ -230,7 +268,12 @@ func GetToken(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, buildMaskedTokenResponse(token))
+	items, err := tokenBudgetResponses(c, []*model.Token{token})
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, items[0])
 }
 
 func GetTokenAutoGroups(c *gin.Context) {
@@ -428,7 +471,7 @@ func AddToken(c *gin.Context) {
 		AutoGroups:         token.AutoGroups,
 	}
 	cleanToken.AllowUserQuotaQuery = request.AllowUserQuotaQuery == nil || *request.AllowUserQuotaQuery
-	err = cleanToken.Insert()
+	err = cleanToken.SaveWithBudget(true, request.SpendLimits)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -458,7 +501,7 @@ func DeleteToken(c *gin.Context) {
 	}
 	params := tokenAuditParams(c)
 	params["id"], params["name"] = token.Id, token.Name
-	err = token.Delete()
+	_, err = model.BatchDeleteTokens([]int{id}, userId)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -552,7 +595,10 @@ func UpdateToken(c *gin.Context) {
 			}
 		}
 	}
-	err = cleanToken.Update()
+	if statusOnly != "" || groupOnly != "" {
+		request.SpendLimits = nil
+	}
+	err = cleanToken.SaveWithBudget(false, request.SpendLimits)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -579,6 +625,7 @@ func UpdateToken(c *gin.Context) {
 			{"allow_user_quota_query", previous.AllowUserQuotaQuery != cleanToken.AllowUserQuotaQuery},
 			{"group", previous.Group != cleanToken.Group},
 			{"max_concurrency", previous.MaxConcurrency != cleanToken.MaxConcurrency},
+			{"spend_limits", request.SpendLimits != nil},
 			{"cross_group_retry", previous.CrossGroupRetry != cleanToken.CrossGroupRetry},
 			{"auto_groups", previous.AutoGroups != cleanToken.AutoGroups},
 		} {
@@ -589,10 +636,12 @@ func UpdateToken(c *gin.Context) {
 		params["changed_fields"] = changedFields
 	}
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
+	response := buildMaskedTokenResponse(cleanToken)
+	response.SpendLimits = request.SpendLimits
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    buildMaskedTokenResponse(cleanToken),
+		"data":    response,
 	})
 }
 

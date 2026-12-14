@@ -9635,6 +9635,11 @@
     "Latest {{count}} requests": "最近 {{count}} 次请求",
     "Model distribution": "模型分布",
     "User usage trend": "用户用量趋势",
-    "Invalid group or multiplier": "分组无效或倍率低于 0.001"
+    "Invalid group or multiplier": "分组无效或倍率低于 0.001",
+    "Spending limits": "消费限额",
+    "Rolling spending limits": "滚动消费限额",
+    "5 hours": "5 小时",
+    "24 hours": "24 小时",
+    "7 days": "7 天"
   }
 }
