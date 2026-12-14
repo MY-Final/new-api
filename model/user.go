@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
@@ -77,6 +79,8 @@ func resolveUserSortOptions(sortOptions []UserSortOptions) UserSortOptions {
 // User if you add sensitive fields, don't forget to clean them in setupLogin function.
 // Otherwise, the sensitive information will be saved on local storage in plain text!
 type User struct {
+	GroupLimits          map[string]dto.GroupLimit  `json:"group_limits,omitempty" gorm:"-"`
+	GroupRates           map[string]float64         `json:"group_rates,omitempty" gorm:"-"`
 	Id                   int                        `json:"id"`
 	Username             string                     `json:"username" gorm:"unique;index" validate:"max=20"`
 	Password             string                     `json:"password" gorm:"not null;" validate:"min=8,max=128"`
@@ -198,15 +202,80 @@ func UpdateUserSetting(userId int, setting dto.UserSetting) error {
 	if userId == 0 {
 		return common.NewMessage("ID is empty!")
 	}
-	settingBytes, err := common.Marshal(setting)
-	if err != nil {
-		return err
-	}
-	settingValue := string(settingBytes)
-	if err = DB.Model(&User{}).Where("id = ?", userId).Update("setting", settingValue).Error; err != nil {
+	if err := DB.Transaction(func(tx *gorm.DB) error {
+		current, err := userSettingForUpdate(tx, userId)
+		if err != nil {
+			return err
+		}
+		// Personal preferences can be submitted from an older snapshot of the account.
+		setting.GroupRates = current.GroupRates
+		setting.GroupLimits = current.GroupLimits
+		setting.TokenBudgets = current.TokenBudgets
+		setting.AnnouncementReads = current.AnnouncementReads
+		return saveUserSetting(tx, userId, setting)
+	}); err != nil {
 		return err
 	}
 	return PublishUserAuthCache(userId)
+}
+
+func userSettingForUpdate(tx *gorm.DB, userID int) (dto.UserSetting, error) {
+	var user User
+	var settings dto.UserSetting
+	if err := lockForUpdate(tx).Select("id", "setting").First(&user, userID).Error; err != nil {
+		return settings, err
+	}
+	if user.Setting != "" {
+		if err := common.UnmarshalJsonStr(user.Setting, &settings); err != nil {
+			return settings, err
+		}
+	}
+	return settings, nil
+}
+
+func UpdateUserGroupPolicyWithTx(tx *gorm.DB, userID int, changes map[string]*float64, limits map[string]dto.GroupLimit) error {
+	if len(changes) == 0 && len(limits) == 0 {
+		return nil
+	}
+	settings, err := userSettingForUpdate(tx, userID)
+	if err != nil {
+		return err
+	}
+	if settings.GroupRates == nil {
+		settings.GroupRates = make(map[string]float64)
+	}
+	for group, rate := range changes {
+		if rate == nil {
+			delete(settings.GroupRates, group)
+			continue
+		}
+		if group == "" || group == "auto" || !ratio_setting.ContainsGroupRatio(group) || *rate < 0.001 || math.IsNaN(*rate) || math.IsInf(*rate, 0) {
+			return common.NewMessage("Invalid group or multiplier")
+		}
+		settings.GroupRates[group] = *rate
+	}
+	if settings.GroupLimits == nil {
+		settings.GroupLimits = make(map[string]dto.GroupLimit)
+	}
+	for group, limit := range limits {
+		if limit == (dto.GroupLimit{}) {
+			delete(settings.GroupLimits, group)
+			continue
+		}
+		if group == "" || group == "auto" || !ratio_setting.ContainsGroupRatio(group) || limit.RPM < 0 || limit.RPM > math.MaxInt32 || common.ValidateWalletQuota(limit.DailyQuota) != nil || limit.DailyQuota < 0 {
+			return common.NewMessage("Invalid parameters")
+		}
+		settings.GroupLimits[group] = limit
+	}
+	return saveUserSetting(tx, userID, settings)
+}
+
+func saveUserSetting(tx *gorm.DB, userID int, settings dto.UserSetting) error {
+	encoded, err := common.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	return tx.Model(&User{}).Where("id = ?", userID).Update("setting", string(encoded)).Error
 }
 
 // userBindColumns 允许通过 UpdateUserBindColumn 更新的第三方账号绑定列白名单。
@@ -796,8 +865,9 @@ func (user *User) finishInsert(inviterId int) {
 		if defaultSidebarConfig != "" {
 			currentSetting := createdUser.GetSetting()
 			currentSetting.SidebarModules = defaultSidebarConfig
-			createdUser.SetSetting(currentSetting)
-			createdUser.Update(false)
+			if err := UpdateUserSetting(createdUser.Id, currentSetting); err != nil {
+				common.SysError(err.Error())
+			}
 			common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", createdUser.Username, createdUser.Role))
 		}
 	}
@@ -856,8 +926,9 @@ func (user *User) FinalizeOAuthUserCreation(inviterId int) {
 		if defaultSidebarConfig != "" {
 			currentSetting := createdUser.GetSetting()
 			currentSetting.SidebarModules = defaultSidebarConfig
-			createdUser.SetSetting(currentSetting)
-			createdUser.Update(false)
+			if err := UpdateUserSetting(createdUser.Id, currentSetting); err != nil {
+				common.SysError(err.Error())
+			}
 			common.SysLog(common.LogText("initialized the sidebar config for new user %s (role: %d)", createdUser.Username, createdUser.Role))
 		}
 	}
@@ -926,6 +997,7 @@ func (user *User) UpdateWithTx(tx *gorm.DB, updatePassword bool) error {
 		}
 	}
 	if err = tx.Model(&current).Omit(
+		"setting",
 		"access_token",
 		"quota",
 		"used_quota",

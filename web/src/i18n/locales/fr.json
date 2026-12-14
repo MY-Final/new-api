@@ -9634,6 +9634,7 @@
     "Last 60 seconds": "60 dernières secondes",
     "Latest {{count}} requests": "Dernières requêtes · {{count}}",
     "Model distribution": "Répartition par modèle",
-    "User usage trend": "Utilisation par utilisateur"
+    "User usage trend": "Utilisation par utilisateur",
+    "Invalid group or multiplier": "Groupe non valide ou coefficient inférieur à 0,001"
   }
 }

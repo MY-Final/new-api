@@ -209,6 +209,36 @@ func TestRevokeUserAccessTokenRejectsSoftDeletedUser(t *testing.T) {
 	assert.Equal(t, "old-token", got.GetAccessToken())
 }
 
+func TestUserGroupRates(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupLogAnalysisTestDB(t, dialect)
+			require.NoError(t, db.AutoMigrate(&User{}))
+			t.Cleanup(func() { db.Migrator().DropTable(&User{}) })
+			user := createUserBindTestUser(t)
+			apply := func(changes map[string]*float64) error {
+				return db.Transaction(func(tx *gorm.DB) error {
+					return UpdateUserGroupPolicyWithTx(tx, user.Id, changes, nil)
+				})
+			}
+			rate, vip, zero := 0.135, 1.2, 0.0
+			require.NoError(t, apply(map[string]*float64{"default": &rate, "vip": &vip}))
+			require.NoError(t, UpdateUserSetting(user.Id, dto.UserSetting{Language: "zh", GroupRates: map[string]float64{"default": 0}}))
+			require.Error(t, apply(map[string]*float64{"default": nil, "vip": &zero}))
+			require.Error(t, apply(map[string]*float64{"auto": &rate}))
+			require.Error(t, apply(map[string]*float64{"missing-group": &rate}))
+			settings, err := GetUserSetting(user.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]float64{"default": rate, "vip": vip}, settings.GroupRates)
+			require.NoError(t, apply(map[string]*float64{"default": nil}))
+			settings, err = GetUserSetting(user.Id, true)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]float64{"vip": vip}, settings.GroupRates)
+			assert.Equal(t, "zh", settings.Language)
+		})
+	}
+}
+
 func TestUpdateUserSettingOnlyUpdatesSetting(t *testing.T) {
 	setupUserUpdateTestState(t)
 

@@ -9634,6 +9634,7 @@
     "Last 60 seconds": "最近 60 秒",
     "Latest {{count}} requests": "最近 {{count}} 次请求",
     "Model distribution": "模型分布",
-    "User usage trend": "用户用量趋势"
+    "User usage trend": "用户用量趋势",
+    "Invalid group or multiplier": "分组无效或倍率低于 0.001"
   }
 }

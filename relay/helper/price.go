@@ -67,6 +67,9 @@ func HandleGroupRatio(ctx *gin.Context, relayInfo *relaycommon.RelayInfo) hostty
 		}
 		return groupRatioInfo
 	}
+	if rate, ok := relayInfo.UserSetting.GroupRates[relayInfo.UsingGroup]; ok {
+		return hosttypes.GroupRatioInfo{GroupRatio: rate, GroupSpecialRatio: rate, HasSpecialRatio: true}
+	}
 	if relayInfo.BillingSourceTarget == service.BillingSourceWallet &&
 		relayInfo.SubscriptionRouteCovered {
 		// A wallet payment on a route covered by a subscription is still a

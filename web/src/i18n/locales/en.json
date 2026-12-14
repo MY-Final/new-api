@@ -9634,6 +9634,7 @@
     "Last 60 seconds": "Last 60 seconds",
     "Latest {{count}} requests": "Latest {{count}} requests",
     "Model distribution": "Model distribution",
-    "User usage trend": "User usage trend"
+    "User usage trend": "User usage trend",
+    "Invalid group or multiplier": "Invalid group or multiplier"
   }
 }

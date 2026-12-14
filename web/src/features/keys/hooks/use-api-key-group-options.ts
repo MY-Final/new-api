@@ -80,7 +80,7 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
   const { t } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
   const groupsQuery = useQuery({
-    queryKey: ['user-groups'],
+    queryKey: ['user-groups', userId],
     queryFn: async () => requireServerSuccess(await getUserGroups()),
     ...(enabled === undefined ? {} : { enabled }),
     staleTime: 0,
@@ -106,6 +106,7 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
       label: group,
       desc: info.desc ? translateServerText(t, info.desc) : group,
       ratio: info.ratio,
+      originalRatio: info.original_ratio,
     }))
   }, [groupsQuery.data, t])
   const optionsWithSubscriptionRatios = useMemo(
@@ -113,6 +114,14 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
       options.map((option) => {
         if (typeof option.ratio !== 'number') return option
         const subscriptionRatio = subscriptionRatios[option.value]
+        if (subscriptionRatio == null) return option
+        if (option.originalRatio != null) {
+          return {
+            ...option,
+            ratio: subscriptionRatio || option.originalRatio,
+            originalRatio: option.originalRatio,
+          }
+        }
         if (!subscriptionRatio || subscriptionRatio >= option.ratio) {
           return option
         }

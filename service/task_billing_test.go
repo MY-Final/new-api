@@ -1060,6 +1060,26 @@ func TestRefundTaskQuota_FundingFailureKeepsAccountingAndPendingMarker(t *testin
 // RecalculateTaskQuota tests
 // ===========================================================================
 
+func TestRecalculateTaskQuotaByTokensUsesSubmittedGroupRate(t *testing.T) {
+	truncate(t)
+	previous := ratio_setting.ModelRatio2JSONString()
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(previous)) })
+	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"test-model":1}`))
+	seedUser(t, 1, 9900)
+	seedChannel(t, 1)
+	seedToken(t, 1, 1, "task-group-rate", 4900)
+	seedChargedAccounting(t, 1, 1, 1, 100, 1)
+	task := makeTask(1, 1, 100, 1, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext.GroupRatio = 0.135
+	require.NoError(t, task.Insert())
+	require.True(t, RecalculateTaskQuotaByTokens(t.Context(), task, 1000))
+	var settled model.Task
+	require.NoError(t, model.DB.First(&settled, task.ID).Error)
+	assert.Equal(t, 135, settled.Quota)
+	assert.Equal(t, 9865, getUserQuota(t, 1))
+	assert.Equal(t, 4865, getTokenRemainQuota(t, 1))
+}
+
 func TestRecalculate_PositiveDelta(t *testing.T) {
 	truncate(t)
 	ctx := context.Background()

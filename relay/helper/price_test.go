@@ -66,6 +66,7 @@ func TestFreeGroupPricingAndDailyLimit(t *testing.T) {
 			require.Nil(t, service.LoadFreeGroupSetting(ctx))
 			info := &relaycommon.RelayInfo{
 				UserId: 1, OriginModelName: modelName, UserGroup: "free", UsingGroup: "free",
+				UserSetting:         dto.UserSetting{GroupRates: map[string]float64{"free": 0.135}},
 				BillingRequestInput: &billingexpr.RequestInput{},
 			}
 			require.NoError(t, PrepareSubscriptionRequest(ctx, info))
@@ -872,6 +873,18 @@ func TestHandleGroupRatioKeepsWalletAndSubscriptionPricingSeparate(t *testing.T)
 	inheritSubscriptionRatio := *subscription
 	inheritSubscriptionRatio.SubscriptionGroupRatio = 0
 	assert.Equal(t, 0.2, HandleGroupRatio(ctx, &inheritSubscriptionRatio).GroupRatio)
+	wallet.UserSetting.GroupRates = map[string]float64{"fatfish-a": 0.135}
+	walletWithoutPlan.UserSetting = wallet.UserSetting
+	subscription.UserSetting = wallet.UserSetting
+	assert.Equal(t, 0.135, HandleGroupRatio(ctx, wallet).GroupRatio)
+	personal := HandleGroupRatio(ctx, walletWithoutPlan)
+	assert.True(t, personal.HasSpecialRatio)
+	assert.Equal(t, 0.135, personal.GroupSpecialRatio)
+	assert.Equal(t, 1.0, HandleGroupRatio(ctx, subscription).GroupRatio)
+	ctx.Set("auto_group", "default")
+	assert.Equal(t, 1.0, HandleGroupRatio(ctx, walletWithoutPlan).GroupRatio)
+	ctx.Set("auto_group", "fatfish-a")
+	assert.Equal(t, 0.135, HandleGroupRatio(ctx, walletWithoutPlan).GroupRatio)
 }
 
 func TestModelPriceHelperWalletFallbackUsesNormalReservation(t *testing.T) {
@@ -908,6 +921,11 @@ func TestModelPriceHelperWalletFallbackUsesNormalReservation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 200, priceData.QuotaToPreConsume)
 	assert.False(t, priceData.FreeModel)
+
+	info.UserSetting.GroupRates = map[string]float64{"fatfish-a": 0.135}
+	priceData, err = ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
+	require.NoError(t, err)
+	assert.Equal(t, 135, priceData.QuotaToPreConsume)
 }
 
 func TestInputPreConsumeMultiplierLegacyAndRequestPrices(t *testing.T) {

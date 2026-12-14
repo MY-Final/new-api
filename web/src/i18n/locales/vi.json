@@ -9634,6 +9634,7 @@
     "Last 60 seconds": "60 giây qua",
     "Latest {{count}} requests": "{{count}} yêu cầu gần nhất",
     "Model distribution": "Phân bố mô hình",
-    "User usage trend": "Xu hướng sử dụng theo người dùng"
+    "User usage trend": "Xu hướng sử dụng theo người dùng",
+    "Invalid group or multiplier": "Nhóm không hợp lệ hoặc hệ số nhỏ hơn 0,001"
   }
 }

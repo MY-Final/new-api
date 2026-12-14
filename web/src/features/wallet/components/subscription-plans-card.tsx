@@ -167,7 +167,7 @@ export function SubscriptionPlansCard({
     meta: { errorToast: false },
   })
   const groups = useQuery({
-    queryKey: ['user-groups'],
+    queryKey: ['user-groups', userId],
     queryFn: async () => requireServerSuccess(await getUserGroups()),
     meta: { errorToast: false },
   })

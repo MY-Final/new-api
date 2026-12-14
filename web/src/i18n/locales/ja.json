@@ -9634,6 +9634,7 @@
     "Last 60 seconds": "直近60秒",
     "Latest {{count}} requests": "直近の {{count}} 件のリクエスト",
     "Model distribution": "モデル別の内訳",
-    "User usage trend": "ユーザー別の利用推移"
+    "User usage trend": "ユーザー別の利用推移",
+    "Invalid group or multiplier": "グループが無効か、倍率が 0.001 未満です"
   }
 }

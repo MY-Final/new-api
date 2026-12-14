@@ -84,6 +84,39 @@ func setupManageUserTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestUpdateUserGroupPolicy(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "rates-user", Role: common.RoleAdminUser, DisplayName: "Original", MaxConcurrency: 7}
+	require.NoError(t, db.Create(&user).Error)
+	update := func(role int, body string) bool {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		id := strconv.Itoa(user.Id)
+		ctx.Request = httptest.NewRequest(http.MethodPut, "/api/user/"+id+"/group_policy", strings.NewReader(body))
+		ctx.Params = gin.Params{{Key: "id", Value: id}}
+		ctx.Set("role", role)
+		ctx.Set("id", user.Id+1)
+		UpdateUserGroupPolicy(ctx)
+		var response struct {
+			Success bool `json:"success"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		return response.Success
+	}
+	assert.False(t, update(common.RoleAdminUser, `{"group_rates":{"default":0.5}}`))
+	assert.False(t, update(common.RoleRootUser, `{}`))
+	require.True(t, update(common.RoleRootUser, `{"display_name":"Other","group_rates":{"default":0.2,"vip":0.6},"group_limits":{"default":{"rpm":10,"daily_quota":500}}}`))
+	assert.False(t, update(common.RoleRootUser, `{"group_rates":{"vip":null},"group_limits":{"default":{"rpm":-1}}}`))
+	require.True(t, update(common.RoleRootUser, `{"group_rates":{"default":null}}`))
+	saved, err := model.GetUserById(user.Id, false)
+	require.NoError(t, err)
+	assert.Equal(t, user.DisplayName, saved.DisplayName)
+	assert.Equal(t, user.MaxConcurrency, saved.MaxConcurrency)
+	assert.Equal(t, map[string]float64{"vip": 0.6}, saved.GetSetting().GroupRates)
+	assert.Equal(t, dto.GroupLimit{RPM: 10, DailyQuota: 500}, saved.GetSetting().GroupLimits["default"])
+}
+
 func TestGetUserIncludesUsageBreakdown(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.RequestBilling{}))

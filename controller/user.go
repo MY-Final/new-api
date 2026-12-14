@@ -370,6 +370,8 @@ func attachQuotaUsageBySource(users []*model.User) {
 	userIds := make([]int, 0, len(users))
 	for _, user := range users {
 		userIds = append(userIds, user.Id)
+		settings := user.GetSetting()
+		user.GroupRates, user.GroupLimits = settings.GroupRates, settings.GroupLimits
 	}
 	usage, err := model.SumQuotaUsageDailyByUsers(userIds)
 	if err != nil {
@@ -455,6 +457,8 @@ func GetUser(c *gin.Context) {
 		return
 	}
 	user.AdminPermissions = authz.Capabilities(user.Id, user.Role)
+	settings := user.GetSetting()
+	user.GroupRates, user.GroupLimits = settings.GroupRates, settings.GroupLimits
 	response := struct {
 		*model.User
 		WalletUsedQuota       *int `json:"wallet_used_quota,omitempty"`
@@ -737,9 +741,15 @@ func GetUserModels(c *gin.Context) {
 	})
 }
 
+type adminUserInput struct {
+	model.User
+	RateChanges map[string]*float64 `json:"group_rates"`
+}
+
 func UpdateUser(c *gin.Context) {
-	var updatedUser model.User
-	err := common.DecodeJson(c.Request.Body, &updatedUser)
+	var input adminUserInput
+	err := common.DecodeJson(c.Request.Body, &input)
+	updatedUser := input.User
 	if err != nil || updatedUser.Id == 0 {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
@@ -797,6 +807,9 @@ func UpdateUser(c *gin.Context) {
 		if err := updatedUser.EditWithTx(tx, updatePassword); err != nil {
 			return err
 		}
+		if err := model.UpdateUserGroupPolicyWithTx(tx, updatedUser.Id, input.RateChanges, updatedUser.GroupLimits); err != nil {
+			return err
+		}
 		touched, err := updateAdminPermissionsForUserInTx(c, tx, updatedUser.Id, originUser.Role, updatedUser.AdminPermissions)
 		authzTouched = touched
 		return err
@@ -823,6 +836,12 @@ func UpdateUser(c *gin.Context) {
 	}
 	if updatedUser.AdminPermissions != nil {
 		auditParams["permissions_after"] = authz.Capabilities(updatedUser.Id, updatedUser.Role)
+	}
+	if len(input.User.GroupLimits) > 0 {
+		auditParams["group_limits"] = input.User.GroupLimits
+	}
+	if len(input.RateChanges) > 0 {
+		auditParams["group_rates"] = input.RateChanges
 	}
 	recordManageAuditFor(c, updatedUser.Id, "user.update", auditParams)
 	c.JSON(http.StatusOK, gin.H{
@@ -1097,8 +1116,9 @@ func DeleteSelf(c *gin.Context) {
 }
 
 func CreateUser(c *gin.Context) {
-	var user model.User
-	err := common.DecodeJson(c.Request.Body, &user)
+	var input adminUserInput
+	err := common.DecodeJson(c.Request.Body, &input)
+	user := input.User
 	user.Username = strings.TrimSpace(user.Username)
 	if err != nil || user.Username == "" || user.Password == "" {
 		common.ApiErrorT(c, "Invalid parameters")
@@ -1146,6 +1166,9 @@ func CreateUser(c *gin.Context) {
 		if err := cleanUser.InsertWithTx(tx, 0); err != nil {
 			return err
 		}
+		if err := model.UpdateUserGroupPolicyWithTx(tx, cleanUser.Id, input.RateChanges, user.GroupLimits); err != nil {
+			return err
+		}
 		touched, err := updateAdminPermissionsForUserInTx(c, tx, cleanUser.Id, cleanUser.Role, user.AdminPermissions)
 		authzTouched = touched
 		return err
@@ -1163,6 +1186,12 @@ func CreateUser(c *gin.Context) {
 	cleanUser.FinishInsert(0)
 
 	auditParams["username"] = cleanUser.Username
+	if len(input.User.GroupLimits) > 0 {
+		auditParams["group_limits"] = input.User.GroupLimits
+	}
+	if len(input.RateChanges) > 0 {
+		auditParams["group_rates"] = input.RateChanges
+	}
 	recordManageAuditFor(c, cleanUser.Id, "user.create", auditParams)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
