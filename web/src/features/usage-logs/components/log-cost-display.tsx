@@ -154,7 +154,7 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
                   <span
                     role='group'
                     tabIndex={0}
-                    className='grid cursor-help justify-items-end gap-0.5'
+                    className='grid cursor-help justify-items-start gap-0.5'
                     aria-label={
                       estimated
                         ? `${t('User charge')} ${charge}, ${t('Estimated upstream cost')} ${estimated}`

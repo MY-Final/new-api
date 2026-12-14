@@ -90,6 +90,9 @@ describe('log cost display', () => {
     view.rerender(<LogCostDisplay {...props} isAdmin />)
     expect(screen.getByText('$0')).toBeVisible()
     const estimated = screen.getByText('$0.004239')
+    expect(screen.getByRole('group', { name: /User charge/ })).toHaveClass(
+      'justify-items-start'
+    )
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(estimated.closest('[data-slot="status-badge"]')).toBe(
       screen.getByText('$0').closest('[data-slot="status-badge"]')
