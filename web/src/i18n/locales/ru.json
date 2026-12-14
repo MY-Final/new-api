@@ -9609,6 +9609,27 @@
     "Original cost": "Исходная стоимость",
     "Upstream multiplier": "Множитель поставщика",
     "Upstream rate unavailable": "Множитель поставщика недоступен",
-    "User charge": "Списано с пользователя"
+    "User charge": "Списано с пользователя",
+    "Active relay connections": "Активные подключения ретранслятора",
+    "Alert rules": "Правила оповещений",
+    "Average": "Среднее",
+    "Average channel switches": "Среднее число смен канала",
+    "Background tasks": "Фоновые задачи",
+    "Disk": "Диск",
+    "Exit fullscreen": "Выйти из полноэкранного режима",
+    "Fullscreen": "На весь экран",
+    "Goroutines": "Горутины",
+    "Idle connections": "Свободные подключения",
+    "Last 6 hours": "За 6 часов",
+    "Last hour": "За час",
+    "Local 4xx": "Локальные 4xx",
+    "Output TPS": "TPS на запрос",
+    "Request duration": "Длительность запроса",
+    "Request errors": "Ошибки запросов",
+    "Show warnings on this dashboard. Thresholds are saved in this browser.": "Предупреждения отображаются на этой панели. Пороги сохраняются в браузере.",
+    "SLA excluding local 4xx": "SLA без локальных 4xx",
+    "Standby": "Ожидание",
+    "Timing and switches use the latest {{count}} successful logs.": "Время и смены каналов по последним {{count}} успешным записям.",
+    "Upstream errors": "Ошибки провайдера"
   }
 }

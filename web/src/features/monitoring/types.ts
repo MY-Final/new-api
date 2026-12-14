@@ -25,6 +25,7 @@ export interface LogAnalysisParams {
   group?: string
   top_limit?: number
   realtime_minutes?: number
+  operations?: boolean
 }
 
 export interface LogAnalysisSummary {
@@ -51,6 +52,53 @@ export interface LogAnalysisTrendPoint {
   ts: number
   consume: number
   error: number
+  tokens?: number
+  switches?: number
+  switch_samples?: number
+}
+
+export interface Distribution {
+  count: number
+  avg: number
+  max: number
+  p5: number
+  p10: number
+  p50: number
+  p90: number
+  p95: number
+  p99: number
+}
+
+export interface OperationsOverview {
+  duration: Distribution | null
+  ttft: Distribution | null
+  output_tps: Distribution | null
+  client_errors: number
+  upstream_errors: number
+  upstream_limited: number
+  sample_count: number
+  realtime_end: number
+  realtime_bucket: number
+  realtime_trend: LogAnalysisTrendPoint[]
+}
+
+export interface ConnectionPool {
+  total: number
+  idle: number
+  limit: number
+}
+
+export interface RuntimeMetrics {
+  cpu: number
+  memory: number
+  disk: number
+  goroutines: number
+  active: number
+  database?: ConnectionPool
+  redis?: ConnectionPool
+  tasks?: Partial<
+    Record<'IN_PROGRESS' | 'SUBMITTED' | 'QUEUED' | 'NOT_START', number>
+  >
 }
 
 export interface LogAnalysisErrorCode {
@@ -102,6 +150,7 @@ export interface LogAnalysisChannelHealth {
 }
 
 export interface LogAnalysisData {
+  operations?: OperationsOverview
   summary: LogAnalysisSummary
   realtime: LogAnalysisRealtime
   bucket_seconds: number

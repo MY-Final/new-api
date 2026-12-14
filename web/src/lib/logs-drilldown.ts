@@ -22,6 +22,7 @@ export interface LogsDrilldownTarget {
   model?: string
   channel?: number
   username?: string
+  group?: string
   token?: string
   requestId?: string
   errorOnly?: boolean
@@ -38,6 +39,7 @@ export function buildLogsDrilldownSearch(target: LogsDrilldownTarget) {
     model: target.model,
     channel: target.channel != null ? String(target.channel) : undefined,
     username: target.username,
+    group: target.group,
     token: target.token,
     requestId: target.requestId,
     type: target.errorOnly ? (['5'] as const) : undefined,

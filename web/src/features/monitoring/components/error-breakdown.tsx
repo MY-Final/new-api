@@ -1,3 +1,8 @@
+import { useTranslation } from 'react-i18next'
+
+import { LogsDrilldownLink } from '@/components/logs-drilldown-link'
+import { Badge } from '@/components/ui/badge'
+import { formatNumber } from '@/lib/format'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -16,11 +21,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useTranslation } from 'react-i18next'
-
-import { LogsDrilldownLink } from '@/components/logs-drilldown-link'
-import { Badge } from '@/components/ui/badge'
-import { formatNumber } from '@/lib/format'
+import type { LogsDrilldownTarget } from '@/lib/logs-drilldown'
 import { cn } from '@/lib/utils'
 
 import type { LogAnalysisData, LogAnalysisErrorCode } from '../types'
@@ -28,8 +29,7 @@ import { ErrorTrend } from './error-trend'
 
 interface ErrorBreakdownProps {
   data: LogAnalysisData
-  start: Date
-  end: Date
+  target: LogsDrilldownTarget
 }
 
 function statusBadgeVariant(status: number) {
@@ -42,8 +42,7 @@ function statusBadgeVariant(status: number) {
 function ErrorCodeRow(props: {
   entry: LogAnalysisErrorCode
   maxCount: number
-  start: Date
-  end: Date
+  target: LogsDrilldownTarget
 }) {
   const { t } = useTranslation()
   const share = props.maxCount > 0 ? props.entry.count / props.maxCount : 0
@@ -69,7 +68,7 @@ function ErrorCodeRow(props: {
           <span className='ml-auto shrink-0 font-mono text-xs font-semibold tabular-nums'>
             {formatNumber(props.entry.count)}
           </span>
-          <LogsDrilldownLink start={props.start} end={props.end} errorOnly />
+          <LogsDrilldownLink {...props.target} errorOnly />
         </div>
         <div className='bg-muted mt-1 h-1 overflow-hidden rounded-full'>
           <div
@@ -143,10 +142,7 @@ function ErrorRankList(props: { title: string; items: RankItem[] }) {
 export function ErrorBreakdown(props: ErrorBreakdownProps) {
   const { t } = useTranslation()
   const data = props.data
-  const totalErrors = data.error_codes.reduce(
-    (sum, entry) => sum + entry.count,
-    0
-  )
+  const totalErrors = data.summary.error_count
   const maxCount = data.error_codes[0]?.count ?? 0
 
   const channelNames = new Map(
@@ -158,12 +154,7 @@ export function ErrorBreakdown(props: ErrorBreakdownProps) {
     label: item.model_name || t('Unknown'),
     count: item.count,
     link: (
-      <LogsDrilldownLink
-        start={props.start}
-        end={props.end}
-        model={item.model_name}
-        errorOnly
-      />
+      <LogsDrilldownLink {...props.target} model={item.model_name} errorOnly />
     ),
   }))
 
@@ -175,8 +166,7 @@ export function ErrorBreakdown(props: ErrorBreakdownProps) {
       count: item.count,
       link: (
         <LogsDrilldownLink
-          start={props.start}
-          end={props.end}
+          {...props.target}
           channel={item.channel_id}
           errorOnly
         />
@@ -190,8 +180,7 @@ export function ErrorBreakdown(props: ErrorBreakdownProps) {
     count: item.count,
     link: (
       <LogsDrilldownLink
-        start={props.start}
-        end={props.end}
+        {...props.target}
         username={item.username || undefined}
         errorOnly
       />
@@ -204,8 +193,7 @@ export function ErrorBreakdown(props: ErrorBreakdownProps) {
     count: item.count,
     link: (
       <LogsDrilldownLink
-        start={props.start}
-        end={props.end}
+        {...props.target}
         token={item.token_name || undefined}
         errorOnly
       />
@@ -223,7 +211,11 @@ export function ErrorBreakdown(props: ErrorBreakdownProps) {
             {t('{{count}} errors', { count: formatNumber(totalErrors) })}
           </span>
         </div>
-        <ErrorTrend points={data.trend} bucketSeconds={data.bucket_seconds} />
+        <ErrorTrend
+          target={props.target}
+          points={data.trend}
+          bucketSeconds={data.bucket_seconds}
+        />
       </section>
 
       <section className='min-w-0'>
@@ -248,8 +240,7 @@ export function ErrorBreakdown(props: ErrorBreakdownProps) {
                 key={`${entry.error_code}-${entry.status_code}`}
                 entry={entry}
                 maxCount={maxCount}
-                start={props.start}
-                end={props.end}
+                target={props.target}
               />
             ))}
           </ul>

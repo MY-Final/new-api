@@ -9609,6 +9609,27 @@
     "Original cost": "Original cost",
     "Upstream multiplier": "Upstream multiplier",
     "Upstream rate unavailable": "Upstream rate unavailable",
-    "User charge": "User charge"
+    "User charge": "User charge",
+    "Active relay connections": "Active relay connections",
+    "Alert rules": "Alert rules",
+    "Average": "Average",
+    "Average channel switches": "Average channel switches",
+    "Background tasks": "Background tasks",
+    "Disk": "Disk",
+    "Exit fullscreen": "Exit fullscreen",
+    "Fullscreen": "Fullscreen",
+    "Goroutines": "Goroutines",
+    "Idle connections": "Idle connections",
+    "Last 6 hours": "Last 6 hours",
+    "Last hour": "Last hour",
+    "Local 4xx": "Local 4xx",
+    "Output TPS": "Output TPS",
+    "Request duration": "Request duration",
+    "Request errors": "Request errors",
+    "Show warnings on this dashboard. Thresholds are saved in this browser.": "Show warnings on this dashboard. Thresholds are saved in this browser.",
+    "SLA excluding local 4xx": "SLA excluding local 4xx",
+    "Standby": "Standby",
+    "Timing and switches use the latest {{count}} successful logs.": "Timing and switches use the latest {{count}} successful logs.",
+    "Upstream errors": "Upstream errors"
   }
 }

@@ -38,6 +38,7 @@ type LogAnalysisFilter struct {
 	BucketSize      int64
 	TopLimit        int
 	RealtimeMinutes int
+	Operations      bool
 }
 
 type LogAnalysisSummary struct {
@@ -61,9 +62,12 @@ type LogAnalysisRealtime struct {
 }
 
 type LogAnalysisTrendPoint struct {
-	Ts      int64 `json:"ts"`
-	Consume int64 `json:"consume"`
-	Error   int64 `json:"error"`
+	Ts            int64 `json:"ts"`
+	Consume       int64 `json:"consume"`
+	Error         int64 `json:"error"`
+	Tokens        int64 `json:"tokens"`
+	Switches      int   `json:"switches"`
+	SwitchSamples int   `json:"switch_samples"`
 }
 
 type LogAnalysisErrorCode struct {
@@ -115,6 +119,7 @@ type LogAnalysisChannelHealth struct {
 }
 
 type LogAnalysisResult struct {
+	Operations         *OperationsOverview        `json:"operations,omitempty"`
 	Summary            LogAnalysisSummary         `json:"summary"`
 	Realtime           LogAnalysisRealtime        `json:"realtime"`
 	BucketSeconds      int64                      `json:"bucket_seconds"`
@@ -237,9 +242,9 @@ func getLogAnalysisTrend(filter LogAnalysisFilter) ([]LogAnalysisTrendPoint, err
 	bucketExpr := logAnalysisBucketExpr(filter.BucketSize)
 	query := LOG_DB.Table("logs").
 		Select(fmt.Sprintf(
-			"%s AS ts, COALESCE(SUM(CASE WHEN type = ? THEN 1 ELSE 0 END), 0) AS consume, COALESCE(SUM(CASE WHEN type = ? THEN 1 ELSE 0 END), 0) AS error",
+			"%s AS ts, COALESCE(SUM(CASE WHEN type = ? THEN 1 ELSE 0 END), 0) AS consume, COALESCE(SUM(CASE WHEN type = ? THEN 1 ELSE 0 END), 0) AS error, COALESCE(SUM(CASE WHEN type = ? THEN prompt_tokens + completion_tokens ELSE 0 END), 0) AS tokens",
 			bucketExpr,
-		), LogTypeConsume, LogTypeError).
+		), LogTypeConsume, LogTypeError, LogTypeConsume).
 		Where("created_at >= ? AND created_at <= ?", filter.Start, filter.End).
 		Where("type IN ?", []int{LogTypeConsume, LogTypeError})
 	query, err := applyLogAnalysisFilters(query, filter)
@@ -373,8 +378,9 @@ func logAnalysisErrorGroupQuery(filter LogAnalysisFilter, fields string, group s
 }
 
 type logAnalysisErrorScanRow struct {
-	Other   string `gorm:"column:other"`
-	Content string `gorm:"column:content"`
+	ChannelID int    `gorm:"column:channel_id"`
+	Other     string `gorm:"column:other"`
+	Content   string `gorm:"column:content"`
 }
 
 var logAnalysisStatusCodePattern = regexp.MustCompile(`^status_code=(\d+)`)
@@ -412,9 +418,9 @@ func parseLogAnalysisErrorRow(row logAnalysisErrorScanRow) (code string, errorTy
 	return code, errorType, statusCode, sample
 }
 
-func getLogAnalysisErrorCodes(filter LogAnalysisFilter) ([]LogAnalysisErrorCode, bool, error) {
+func getLogAnalysisErrorCodes(filter LogAnalysisFilter, ops *OperationsOverview) ([]LogAnalysisErrorCode, bool, error) {
 	query := LOG_DB.Table("logs").
-		Select("other, content").
+		Select("channel_id, other, content").
 		Where("type = ?", LogTypeError).
 		Where("created_at >= ? AND created_at <= ?", filter.Start, filter.End)
 	query, err := applyLogAnalysisFilters(query, filter)
@@ -439,6 +445,16 @@ func getLogAnalysisErrorCodes(filter LogAnalysisFilter) ([]LogAnalysisErrorCode,
 	accumulators := make(map[string]*accumulator)
 	for _, row := range rows {
 		code, errorType, statusCode, sample := parseLogAnalysisErrorRow(row)
+		if ops != nil {
+			switch {
+			case row.ChannelID == 0 && statusCode >= 400 && statusCode < 500:
+				ops.ClientErrors++
+			case row.ChannelID > 0 && (statusCode == 429 || statusCode == 529):
+				ops.UpstreamLimited++
+			case row.ChannelID > 0 && statusCode >= 500:
+				ops.UpstreamErrors++
+			}
+		}
 		key := code + "|" + strconv.Itoa(statusCode)
 		entry, ok := accumulators[key]
 		if !ok {
@@ -544,6 +560,9 @@ func GetLogAnalysis(filter LogAnalysisFilter) (*LogAnalysisResult, error) {
 
 	now := time.Now().Unix()
 	realtimeStart := now - int64(filter.RealtimeMinutes)*60
+	if filter.Operations {
+		realtimeStart++
+	}
 	realtimeRow, err := logAnalysisWindowSummary(filter, realtimeStart, now, true)
 	if err != nil {
 		return nil, err
@@ -644,7 +663,13 @@ func GetLogAnalysis(filter LogAnalysisFilter) (*LogAnalysisResult, error) {
 		result.TopErrorTokens = append(result.TopErrorTokens, LogAnalysisErrorToken{TokenID: row.TokenID, TokenName: row.TokenName, Count: row.Count})
 	}
 
-	if result.ErrorCodes, result.ErrorLogsTruncated, err = getLogAnalysisErrorCodes(filter); err != nil {
+	if filter.Operations {
+		result.Operations, err = getOperationsOverview(filter, result.Trend, now)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if result.ErrorCodes, result.ErrorLogsTruncated, err = getLogAnalysisErrorCodes(filter, result.Operations); err != nil {
 		return nil, err
 	}
 

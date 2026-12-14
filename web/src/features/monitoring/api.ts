@@ -17,8 +17,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
-import type { LogAnalysisData, LogAnalysisParams } from './types'
+import type {
+  LogAnalysisData,
+  LogAnalysisParams,
+  RuntimeMetrics,
+} from './types'
+
+export async function getRuntimeMetrics() {
+  const response = await api.get<{ success: boolean; data: RuntimeMetrics }>(
+    '/api/log/operations'
+  )
+  return requireServerSuccess(response.data).data
+}
 
 // Get aggregated error, channel health, and realtime metrics from usage logs.
 // Admin only.

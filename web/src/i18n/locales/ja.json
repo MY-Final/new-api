@@ -9609,6 +9609,27 @@
     "Original cost": "元の料金",
     "Upstream multiplier": "上流の適用倍率",
     "Upstream rate unavailable": "上流の倍率を取得できません",
-    "User charge": "ユーザー請求額"
+    "User charge": "ユーザー請求額",
+    "Active relay connections": "アクティブな中継接続",
+    "Alert rules": "アラートルール",
+    "Average": "平均",
+    "Average channel switches": "平均チャネル切替回数",
+    "Background tasks": "バックグラウンドタスク",
+    "Disk": "ディスク",
+    "Exit fullscreen": "全画面を終了",
+    "Fullscreen": "全画面",
+    "Goroutines": "Goroutine",
+    "Idle connections": "アイドル接続",
+    "Last 6 hours": "直近6時間",
+    "Last hour": "直近1時間",
+    "Local 4xx": "ローカル 4xx",
+    "Output TPS": "リクエスト別出力 TPS",
+    "Request duration": "リクエスト時間",
+    "Request errors": "リクエストエラー",
+    "Show warnings on this dashboard. Thresholds are saved in this browser.": "この画面に警告を表示します。しきい値はこのブラウザーに保存されます。",
+    "SLA excluding local 4xx": "SLA（ローカル 4xx を除く）",
+    "Standby": "待機中",
+    "Timing and switches use the latest {{count}} successful logs.": "時間と切替は直近の成功ログ {{count}} 件で集計します。",
+    "Upstream errors": "上流エラー"
   }
 }

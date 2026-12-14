@@ -9609,6 +9609,27 @@
     "Original cost": "Coût initial",
     "Upstream multiplier": "Multiplicateur amont",
     "Upstream rate unavailable": "Multiplicateur amont indisponible",
-    "User charge": "Montant facturé"
+    "User charge": "Montant facturé",
+    "Active relay connections": "Connexions relais actives",
+    "Alert rules": "Règles d’alerte",
+    "Average": "Moyenne",
+    "Average channel switches": "Changements de canal moyens",
+    "Background tasks": "Tâches de fond",
+    "Disk": "Disque",
+    "Exit fullscreen": "Quitter le plein écran",
+    "Fullscreen": "Plein écran",
+    "Goroutines": "Goroutines",
+    "Idle connections": "Connexions libres",
+    "Last 6 hours": "6 dernières heures",
+    "Last hour": "Dernière heure",
+    "Local 4xx": "4xx locaux",
+    "Output TPS": "TPS par requête",
+    "Request duration": "Durée des requêtes",
+    "Request errors": "Erreurs de requête",
+    "Show warnings on this dashboard. Thresholds are saved in this browser.": "Les alertes s’affichent ici. Les seuils sont enregistrés dans ce navigateur.",
+    "SLA excluding local 4xx": "SLA hors 4xx locaux",
+    "Standby": "En veille",
+    "Timing and switches use the latest {{count}} successful logs.": "Durées et changements sur les {{count}} derniers succès.",
+    "Upstream errors": "Erreurs en amont"
   }
 }

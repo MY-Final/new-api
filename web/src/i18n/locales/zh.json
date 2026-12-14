@@ -9609,6 +9609,27 @@
     "Original cost": "原始费用",
     "Upstream multiplier": "上游声明倍率",
     "Upstream rate unavailable": "暂时无法获取上游声明倍率",
-    "User charge": "用户扣费"
+    "User charge": "用户扣费",
+    "Active relay connections": "活跃中转连接",
+    "Alert rules": "预警规则",
+    "Average": "平均",
+    "Average channel switches": "平均渠道切换次数",
+    "Background tasks": "后台任务",
+    "Disk": "磁盘",
+    "Exit fullscreen": "退出全屏",
+    "Fullscreen": "全屏",
+    "Goroutines": "协程",
+    "Idle connections": "空闲连接",
+    "Last 6 hours": "近 6 小时",
+    "Last hour": "近 1 小时",
+    "Local 4xx": "本地 4xx",
+    "Output TPS": "单次输出 TPS",
+    "Request duration": "请求时长",
+    "Request errors": "请求错误",
+    "Show warnings on this dashboard. Thresholds are saved in this browser.": "在此看板显示预警，阈值保存在当前浏览器。",
+    "SLA excluding local 4xx": "SLA（排除本地 4xx）",
+    "Standby": "待机",
+    "Timing and switches use the latest {{count}} successful logs.": "耗时、输出速度和渠道切换按最近 {{count}} 条成功日志统计。",
+    "Upstream errors": "上游错误"
   }
 }

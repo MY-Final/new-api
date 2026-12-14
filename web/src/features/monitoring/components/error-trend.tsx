@@ -20,13 +20,17 @@ import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 
 import dayjs from '@/lib/dayjs'
-import { buildLogsDrilldownSearch } from '@/lib/logs-drilldown'
+import {
+  buildLogsDrilldownSearch,
+  type LogsDrilldownTarget,
+} from '@/lib/logs-drilldown'
 import { cn } from '@/lib/utils'
 
 import type { LogAnalysisTrendPoint } from '../types'
 
 interface ErrorTrendProps {
   points: LogAnalysisTrendPoint[]
+  target: LogsDrilldownTarget
   bucketSeconds: number
 }
 
@@ -84,8 +88,13 @@ export function ErrorTrend(props: ErrorTrendProps) {
               to='/usage-logs/$section'
               params={{ section: 'common' }}
               search={buildLogsDrilldownSearch({
-                start: bucketStart,
-                end: bucketEnd,
+                ...props.target,
+                start: new Date(
+                  Math.max(props.target.start.getTime(), bucketStart.getTime())
+                ),
+                end: new Date(
+                  Math.min(props.target.end.getTime(), bucketEnd.getTime())
+                ),
                 errorOnly: true,
               })}
               className='group focus-visible:ring-ring flex h-full flex-1 items-end rounded-sm outline-none focus-visible:ring-2'

@@ -9609,6 +9609,27 @@
     "Original cost": "原始費用",
     "Upstream multiplier": "上游宣告倍率",
     "Upstream rate unavailable": "暫時無法取得上游宣告倍率",
-    "User charge": "使用者扣費"
+    "User charge": "使用者扣費",
+    "Active relay connections": "作用中轉送連線",
+    "Alert rules": "預警規則",
+    "Average": "平均",
+    "Average channel switches": "平均渠道切換次數",
+    "Background tasks": "背景工作",
+    "Disk": "磁碟",
+    "Exit fullscreen": "離開全螢幕",
+    "Fullscreen": "全螢幕",
+    "Goroutines": "協程",
+    "Idle connections": "閒置連線",
+    "Last 6 hours": "近 6 小時",
+    "Last hour": "近 1 小時",
+    "Local 4xx": "本機 4xx",
+    "Output TPS": "單次輸出 TPS",
+    "Request duration": "請求時長",
+    "Request errors": "請求錯誤",
+    "Show warnings on this dashboard. Thresholds are saved in this browser.": "在此儀表板顯示預警，閾值儲存在目前瀏覽器。",
+    "SLA excluding local 4xx": "SLA（排除本機 4xx）",
+    "Standby": "待機",
+    "Timing and switches use the latest {{count}} successful logs.": "耗時、輸出速度和渠道切換依最近 {{count}} 筆成功記錄統計。",
+    "Upstream errors": "上游錯誤"
   }
 }

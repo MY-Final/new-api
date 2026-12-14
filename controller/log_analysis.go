@@ -1,11 +1,13 @@
 package controller
 
 import (
+	"runtime"
 	"strconv"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 
 	"github.com/gin-gonic/gin"
@@ -32,6 +34,15 @@ func GetLogAnalysis(c *gin.Context) {
 	}
 	topLimit, _ := strconv.Atoi(c.Query("top_limit"))
 	realtimeMinutes, _ := strconv.Atoi(c.Query("realtime_minutes"))
+	operations := c.Query("operations") == "true"
+	bucketSize := model.LogAnalysisBucketSizeForRange(startTimestamp, endTimestamp)
+	if operations {
+		if realtimeMinutes <= 0 || realtimeMinutes > 60 {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
+		bucketSize = max(1, (endTimestamp-startTimestamp)/60+1)
+	}
 	result, err := model.GetLogAnalysis(model.LogAnalysisFilter{
 		Start:           startTimestamp,
 		End:             endTimestamp,
@@ -39,7 +50,8 @@ func GetLogAnalysis(c *gin.Context) {
 		Username:        c.Query("username"),
 		Group:           c.Query("group"),
 		ChannelID:       channel,
-		BucketSize:      model.LogAnalysisBucketSizeForRange(startTimestamp, endTimestamp),
+		BucketSize:      bucketSize,
+		Operations:      operations,
 		TopLimit:        topLimit,
 		RealtimeMinutes: realtimeMinutes,
 	})
@@ -48,4 +60,24 @@ func GetLogAnalysis(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, result)
+}
+
+func GetOperationsRuntime(c *gin.Context) {
+	system := common.GetSystemStatus()
+	stats := gin.H{
+		"cpu": system.CPUUsage, "memory": system.MemoryUsage, "disk": system.DiskUsage,
+		"goroutines": runtime.NumGoroutine(), "active": middleware.GetStats().ActiveConnections,
+	}
+	if db, err := model.DB.DB(); err == nil {
+		pool := db.Stats()
+		stats["database"] = gin.H{"total": pool.OpenConnections, "idle": pool.Idle, "limit": pool.MaxOpenConnections}
+	}
+	if common.RedisEnabled && common.RDB != nil {
+		pool := common.RDB.PoolStats()
+		stats["redis"] = gin.H{"total": pool.TotalConns, "idle": pool.IdleConns, "limit": common.RDB.Options().PoolSize}
+	}
+	if tasks, err := model.ActiveTaskCounts(); err == nil {
+		stats["tasks"] = tasks
+	}
+	common.ApiSuccess(c, stats)
 }

@@ -1,21 +1,3 @@
-/*
-Copyright (C) 2023-2026 QuantumNous
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as
-published by the Free Software Foundation, either version 3 of the
-License, or (at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU Affero General Public License for more details.
-
-You should have received a copy of the GNU Affero General Public License
-along with this program. If not, see <https://www.gnu.org/licenses/>.
-
-For commercial licensing, please contact support@quantumnous.com
-*/
 import { useTranslation } from 'react-i18next'
 
 import { LogsDrilldownLink } from '@/components/logs-drilldown-link'
@@ -39,14 +21,32 @@ import {
   getSuccessRateTextClass,
 } from '@/features/performance-metrics/lib/format'
 import { formatNumber, formatTimestamp } from '@/lib/format'
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
+import type { LogsDrilldownTarget } from '@/lib/logs-drilldown'
 import { cn } from '@/lib/utils'
 
 import type { LogAnalysisChannelHealth } from '../types'
 
 interface ChannelHealthTableProps {
   channels: LogAnalysisChannelHealth[]
-  start: Date
-  end: Date
+  target: LogsDrilldownTarget
   loading: boolean
 }
 
@@ -211,8 +211,7 @@ export function ChannelHealthTable(props: ChannelHealthTableProps) {
                     </TableCell>
                     <TableCell>
                       <LogsDrilldownLink
-                        start={props.start}
-                        end={props.end}
+                        {...props.target}
                         channel={channel.channel_id}
                       />
                     </TableCell>

@@ -221,6 +221,55 @@ func TestLogAnalysisAggregationAcrossDialects(t *testing.T) {
 	}
 }
 
+func TestLogAnalysisOperations(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupLogAnalysisTestDB(t, dialect)
+			if dialect == "sqlite" {
+				var version string
+				require.NoError(t, db.Raw("SELECT sqlite_version()").Scan(&version).Error)
+				t.Log(version)
+			}
+			require.NoError(t, db.AutoMigrate(&Task{}))
+			t.Cleanup(func() { db.Migrator().DropTable(&Task{}) })
+			require.NoError(t, db.Create(&[]Task{{Status: TaskStatusQueued}, {Status: TaskStatusInProgress}, {Status: TaskStatusSuccess}}).Error)
+			tasks, err := ActiveTaskCounts()
+			require.NoError(t, err)
+			assert.Equal(t, map[TaskStatus]int64{TaskStatusQueued: 1, TaskStatusInProgress: 1}, tasks)
+			now := time.Now().Unix()
+			require.NoError(t, db.Create(&[]Log{
+				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, CompletionTokens: 20, Other: `{"frt":100,"admin_info":{"use_channel":["1","1","2"],"timing":{"first_output_received_ms":200,"response_completed_ms":1200}}}`},
+				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", UseTime: 2, CompletionTokens: 10},
+				{CreatedAt: now, Type: LogTypeError, Group: "pool", ChannelId: 2, Other: `{"status_code":529}`},
+				{CreatedAt: now, Type: LogTypeError, Group: "pool", ChannelId: 2, Other: `{"status_code":502}`},
+				{CreatedAt: now, Type: LogTypeError, Group: "pool", Other: `{"status_code":403}`},
+				{CreatedAt: now, Type: LogTypeConsume, Group: "other", UseTime: 10},
+			}).Error)
+			filter := LogAnalysisFilter{Start: now - 3599, End: now, Group: "pool", Operations: true, RealtimeMinutes: 1}
+			result, err := GetLogAnalysis(filter)
+			require.NoError(t, err)
+			require.Len(t, result.Trend, 1)
+			assert.EqualValues(t, 30, result.Trend[0].Tokens)
+			assert.Equal(t, 1, result.Trend[0].Switches)
+			ops := result.Operations
+			require.Len(t, ops.RealtimeTrend, 1)
+			assert.EqualValues(t, 30, ops.RealtimeTrend[0].Tokens)
+			assert.Equal(t, 1, ops.ClientErrors)
+			assert.Equal(t, 1, ops.UpstreamErrors)
+			assert.Equal(t, 1, ops.UpstreamLimited)
+			assert.Equal(t, 200.0, ops.TTFT.P99)
+			assert.Equal(t, 2000.0, ops.Duration.P99)
+			assert.Equal(t, 1600.0, ops.Duration.Avg)
+			assert.Equal(t, 12.5, ops.OutputTPS.Avg)
+			filter.ChannelID = 3
+			empty, err := GetLogAnalysis(filter)
+			require.NoError(t, err)
+			assert.Nil(t, empty.Operations.Duration)
+			assert.Empty(t, empty.Operations.RealtimeTrend)
+		})
+	}
+}
+
 func TestParseLogAnalysisErrorRow(t *testing.T) {
 	code, errorType, statusCode, sample := parseLogAnalysisErrorRow(logAnalysisErrorScanRow{
 		Other:   `{"error_code":"bad_response_status_code","error_type":"openai_error","status_code":502}`,

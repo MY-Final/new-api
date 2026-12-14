@@ -9609,6 +9609,27 @@
     "Original cost": "Chi phí gốc",
     "Upstream multiplier": "Hệ số nhà cung cấp",
     "Upstream rate unavailable": "Không lấy được hệ số nhà cung cấp",
-    "User charge": "Phí người dùng"
+    "User charge": "Phí người dùng",
+    "Active relay connections": "Kết nối chuyển tiếp hoạt động",
+    "Alert rules": "Quy tắc cảnh báo",
+    "Average": "Trung bình",
+    "Average channel switches": "Số lần chuyển kênh trung bình",
+    "Background tasks": "Tác vụ nền",
+    "Disk": "Ổ đĩa",
+    "Exit fullscreen": "Thoát toàn màn hình",
+    "Fullscreen": "Toàn màn hình",
+    "Goroutines": "Goroutine",
+    "Idle connections": "Kết nối rảnh",
+    "Last 6 hours": "6 giờ qua",
+    "Last hour": "1 giờ qua",
+    "Local 4xx": "4xx nội bộ",
+    "Output TPS": "TPS đầu ra mỗi yêu cầu",
+    "Request duration": "Thời gian yêu cầu",
+    "Request errors": "Lỗi yêu cầu",
+    "Show warnings on this dashboard. Thresholds are saved in this browser.": "Hiển thị cảnh báo tại đây. Ngưỡng được lưu trong trình duyệt này.",
+    "SLA excluding local 4xx": "SLA trừ 4xx nội bộ",
+    "Standby": "Chờ",
+    "Timing and switches use the latest {{count}} successful logs.": "Thời gian và chuyển kênh tính theo {{count}} nhật ký thành công gần nhất.",
+    "Upstream errors": "Lỗi thượng nguồn"
   }
 }

@@ -29,15 +29,21 @@ import { useStatus } from '@/hooks/use-status'
 import { createServerError } from '@/lib/server-error-message'
 import { computeTimeRange } from '@/lib/time'
 
-import { getLogAnalysis } from '../api'
+import { getLogAnalysis, getRuntimeMetrics } from '../api'
 import { DEFAULT_REALTIME_WINDOW_MINUTES } from '../constants'
 import type { LogAnalysisRealtime } from '../types'
 import { ChannelHealthTable } from './channel-health-table'
 import { ErrorBreakdown } from './error-breakdown'
+import { defaultRules, type Rules } from './operations'
+import { OperationsDashboard } from './operations-overview'
 import { RealtimeStrip } from './realtime-strip'
 
 interface ReliabilityPanelProps {
   filters?: DashboardFilters
+  hours?: number
+  group?: string
+  channel?: number
+  rules?: Rules
   refetchInterval?: number | false
 }
 
@@ -60,42 +66,61 @@ export function ReliabilityPanel(props: ReliabilityPanelProps) {
     DEFAULT_REALTIME_WINDOW_MINUTES
   )
 
-  const timeRange = computeTimeRange(
-    getDefaultDays(props.filters?.time_granularity),
-    props.filters?.start_timestamp,
-    props.filters?.end_timestamp
-  )
-  const start = new Date(timeRange.start_timestamp * 1000)
-  const end = new Date(timeRange.end_timestamp * 1000)
-
+  const hours = props.hours
+  const custom = hours
+    ? undefined
+    : computeTimeRange(
+        getDefaultDays(props.filters?.time_granularity),
+        props.filters?.start_timestamp,
+        props.filters?.end_timestamp
+      )
+  const scope = {
+    username: props.filters?.username || undefined,
+    group: props.group || undefined,
+    channel: props.channel,
+  }
+  const runtime = useQuery({
+    queryKey: ['log-analysis', 'runtime'],
+    queryFn: () => getRuntimeMetrics(),
+    enabled: hours !== undefined,
+    refetchInterval: props.refetchInterval,
+    retry: false,
+  })
   const analysisQuery = useQuery({
-    queryKey: [
-      'log-analysis',
-      timeRange.start_timestamp,
-      timeRange.end_timestamp,
-      props.filters?.username ?? '',
-      windowMinutes,
-    ],
+    queryKey: ['log-analysis', 'overview', hours, custom, scope, windowMinutes],
     queryFn: async () => {
+      const now = Math.floor(Date.now() / 1000)
+      const range = custom ?? {
+        start_timestamp: now - (hours ?? 1) * 3600 + 1,
+        end_timestamp: now,
+      }
       const result = await getLogAnalysis({
-        start_timestamp: timeRange.start_timestamp,
-        end_timestamp: timeRange.end_timestamp,
-        username: props.filters?.username || undefined,
+        ...range,
+        ...scope,
+        operations: hours !== undefined,
         top_limit: 10,
         realtime_minutes: windowMinutes,
       })
       if (!result.success || !result.data) {
         throw createServerError(result, t('Failed to load log analysis'))
       }
-      return result.data
+      return { data: result.data, range }
     },
     refetchInterval: props.refetchInterval,
     staleTime: 15_000,
     retry: false,
   })
-
-  const data = analysisQuery.data
+  const data = analysisQuery.data?.data
+  const start = new Date(
+    (analysisQuery.data?.range.start_timestamp ?? 0) * 1000
+  )
+  const end = new Date((analysisQuery.data?.range.end_timestamp ?? 0) * 1000)
+  const target = { ...scope, start, end }
   const errorLogsDisabled = status?.error_log_enabled === false
+
+  if (hours !== undefined && analysisQuery.isLoading) {
+    return <Skeleton className='h-96 w-full' />
+  }
 
   let analysisContent: ReactNode
   if (analysisQuery.isError) {
@@ -120,17 +145,28 @@ export function ReliabilityPanel(props: ReliabilityPanelProps) {
       </div>
     )
   } else {
-    analysisContent = <ErrorBreakdown data={data} start={start} end={end} />
+    analysisContent = <ErrorBreakdown data={data} target={target} />
   }
 
   return (
     <div className='space-y-3 sm:space-y-4'>
-      <RealtimeStrip
-        realtime={data?.realtime ?? EMPTY_REALTIME}
-        loading={analysisQuery.isLoading}
-        windowMinutes={windowMinutes}
-        onWindowMinutesChange={setWindowMinutes}
-      />
+      {data?.operations ? (
+        <OperationsDashboard
+          data={data}
+          target={target}
+          runtime={runtime.data}
+          rules={props.rules ?? defaultRules}
+          onWindowChange={setWindowMinutes}
+          errorLogsDisabled={errorLogsDisabled}
+        />
+      ) : (
+        <RealtimeStrip
+          realtime={data?.realtime ?? EMPTY_REALTIME}
+          loading={analysisQuery.isLoading}
+          windowMinutes={windowMinutes}
+          onWindowMinutesChange={setWindowMinutes}
+        />
+      )}
 
       <div className='overflow-hidden rounded-lg border'>
         <div className='flex flex-wrap items-start justify-between gap-2 border-b px-4 py-3 sm:px-5'>
@@ -140,7 +176,7 @@ export function ReliabilityPanel(props: ReliabilityPanelProps) {
               {t('Failure reasons, trends, and the busiest failing callers.')}
             </p>
           </div>
-          <LogsDrilldownLink start={start} end={end} errorOnly showLabel />
+          {data && <LogsDrilldownLink {...target} errorOnly showLabel />}
         </div>
 
         {errorLogsDisabled ? (
@@ -157,8 +193,7 @@ export function ReliabilityPanel(props: ReliabilityPanelProps) {
       {!analysisQuery.isError ? (
         <ChannelHealthTable
           channels={data?.channels ?? []}
-          start={start}
-          end={end}
+          target={target}
           loading={analysisQuery.isLoading}
         />
       ) : null}

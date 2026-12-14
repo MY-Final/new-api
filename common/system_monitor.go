@@ -67,15 +67,12 @@ func StartSystemMonitor() {
 		var detector overloadDetector
 		for {
 			config := GetPerformanceMonitorConfig()
-			if !config.Enabled {
-				detector = overloadDetector{}
-				latestSystemStatus.Store(SystemStatus{SampledAt: time.Now()})
-				time.Sleep(systemMonitorInterval)
-				continue
-			}
-
 			status := collectSystemStatus(usage)
-			detector.mark(&status, config)
+			if config.Enabled {
+				detector.mark(&status, config)
+			} else {
+				detector = overloadDetector{}
+			}
 			latestSystemStatus.Store(status)
 
 			time.Sleep(systemMonitorInterval)

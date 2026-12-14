@@ -29,6 +29,7 @@ interface LogsDrilldownLinkProps {
   model?: string
   channel?: number
   username?: string
+  group?: string
   token?: string
   requestId?: string
   errorOnly?: boolean
@@ -61,6 +62,7 @@ export function LogsDrilldownLink(props: LogsDrilldownLinkProps) {
             model: props.model,
             channel: props.channel,
             username: props.username,
+            group: props.group,
             token: props.token,
             requestId: props.requestId,
             errorOnly: props.errorOnly,
