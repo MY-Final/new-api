@@ -47,15 +47,15 @@ func setupLogAnalysisTestDB(t *testing.T, dialect string) *gorm.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 
-	require.NoError(t, db.Migrator().DropTable(&Log{}, &Channel{}, &ChannelStatusEvent{}))
+	require.NoError(t, db.Migrator().DropTable(&Log{}, &Channel{}, &ChannelStatusEvent{}, &RequestBilling{}))
 	// Simulate the pre-change schema first, then run the new migration twice:
 	// this covers both a fresh install and an upgrade of an existing database,
 	// and proves the added table migration is idempotent.
-	require.NoError(t, db.AutoMigrate(&Log{}, &Channel{}))
+	require.NoError(t, db.AutoMigrate(&Log{}, &Channel{}, &RequestBilling{}))
 	require.NoError(t, db.AutoMigrate(&ChannelStatusEvent{}))
 	require.NoError(t, db.AutoMigrate(&ChannelStatusEvent{}))
 	t.Cleanup(func() {
-		_ = db.Migrator().DropTable(&Log{}, &Channel{}, &ChannelStatusEvent{})
+		_ = db.Migrator().DropTable(&Log{}, &Channel{}, &ChannelStatusEvent{}, &RequestBilling{})
 	})
 
 	DB, LOG_DB = db, db
@@ -221,6 +221,36 @@ func TestLogAnalysisAggregationAcrossDialects(t *testing.T) {
 	}
 }
 
+func seedChannelProfitBoundaryFixture(t *testing.T, mainDB, logDB *gorm.DB, start int64) int64 {
+	t.Helper()
+	require.NoError(t, mainDB.Create(&Channel{Id: 20, Name: "boundary"}).Error)
+	require.NoError(t, mainDB.Create(&RequestBilling{
+		Id: "boundary-billing", RequestId: "boundary-request", UserId: 6, ChannelId: 20, TaskId: "boundary-task",
+		FundingSource: "wallet", Quota: 120, PaidQuota: 120, UsageRecorded: true, RefundedQuota: 120, RefundedAt: start + 20,
+	}).Error)
+	require.NoError(t, logDB.Create(&[]Log{
+		{Type: LogTypeConsume, UserId: 6, ChannelId: 20, CreatedAt: start - 10, Quota: 100, PromptTokens: 100, Other: `{"task_id":"boundary-task","billing_id":"boundary-billing","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":40}}}`},
+		{Type: LogTypeConsume, UserId: 6, ChannelId: 20, CreatedAt: start + 10, Quota: 20, PromptTokens: 20, Other: `{"task_id":"boundary-task","billing_source":"wallet","pre_consumed_quota":100,"actual_quota":120,"admin_info":{"billing_detail":{"upstream_cost_quota":8}}}`},
+		{Type: LogTypeRefund, UserId: 6, ChannelId: 20, CreatedAt: start + 20, Quota: 120, Other: `{"billing_id":"boundary-billing","billing_source":"wallet","refund_kind":"request"}`},
+	}).Error)
+	return start + 100
+}
+
+func assertChannelProfitBoundaryResult(t *testing.T, rows []*ChannelProfit) {
+	t.Helper()
+	require.Len(t, rows, 1)
+	row := rows[0]
+	assert.Equal(t, 20, row.ID)
+	assert.Equal(t, "boundary", row.Name)
+	assert.EqualValues(t, 1, row.Count)
+	assert.EqualValues(t, 1, row.Covered)
+	assert.Zero(t, row.Quota)
+	assert.Zero(t, row.CoveredQuota)
+	assert.Equal(t, 8.0, row.Cost)
+	assert.Equal(t, -8.0, row.Profit)
+	assert.EqualValues(t, 20, row.Input)
+}
+
 func TestChannelProfit(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {
@@ -266,8 +296,160 @@ func TestChannelProfit(t *testing.T) {
 			}
 			_, err = GetChannelProfit(t.Context(), now, now+32*86400, "")
 			assert.Error(t, err)
+
+			t.Run("task consumption grouping", func(t *testing.T) {
+				db := setupLogAnalysisTestDB(t, dialect)
+				require.NoError(t, db.Create(&[]Channel{
+					{Id: 10, Name: "full"},
+					{Id: 11, Name: "forward"},
+					{Id: 12, Name: "reverse"},
+					{Id: 13, Name: "multiple"},
+					{Id: 14, Name: "shared"},
+					{Id: 15, Name: "missing"},
+				}).Error)
+				now := time.Now().Unix() - 100
+				require.NoError(t, db.Create(&[]Log{
+					{Type: LogTypeConsume, UserId: 1, ChannelId: 10, CreatedAt: now, Quota: 100, PromptTokens: 100, Other: `{"task_id":"full","billing_id":"full-refund","billing_source":"wallet","cache_tokens":20,"admin_info":{"billing_detail":{"upstream_cost_quota":40}}}`},
+					{Type: LogTypeConsume, UserId: 1, ChannelId: 10, CreatedAt: now, Quota: 20, PromptTokens: 50, Other: `{"task_id":"full","billing_source":"wallet","cache_tokens":10,"admin_info":{"billing_detail":{"upstream_cost_quota":8}}}`},
+					{Type: LogTypeRefund, UserId: 1, ChannelId: 10, CreatedAt: now + 1, Quota: 120, Other: `{"billing_id":"full-refund","billing_source":"wallet","refund_kind":"request"}`},
+					{Type: LogTypeConsume, UserId: 2, ChannelId: 11, CreatedAt: now, Quota: 100, PromptTokens: 80, Other: `{"task_id":"order-forward","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":40}}}`},
+					{Type: LogTypeConsume, UserId: 2, ChannelId: 11, CreatedAt: now, Quota: 20, PromptTokens: 20, Other: `{"task_id":"order-forward","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":8}}}`},
+					{Type: LogTypeRefund, UserId: 2, ChannelId: 11, CreatedAt: now + 1, Quota: 20, Other: `{"task_id":"order-forward","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":4}}}`},
+					{Type: LogTypeRefund, UserId: 2, ChannelId: 12, CreatedAt: now + 1, Quota: 20, Other: `{"task_id":"order-reverse","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":4}}}`},
+					{Type: LogTypeConsume, UserId: 2, ChannelId: 12, CreatedAt: now, Quota: 20, PromptTokens: 20, Other: `{"task_id":"order-reverse","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":8}}}`},
+					{Type: LogTypeConsume, UserId: 2, ChannelId: 12, CreatedAt: now, Quota: 100, PromptTokens: 80, Other: `{"task_id":"order-reverse","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":40}}}`},
+					{Type: LogTypeConsume, UserId: 3, ChannelId: 13, CreatedAt: now, Quota: 100, PromptTokens: 100, Other: `{"task_id":"multi","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":40}}}`},
+					{Type: LogTypeConsume, UserId: 3, ChannelId: 13, CreatedAt: now, Quota: 20, PromptTokens: 20, Other: `{"task_id":"multi","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":8}}}`},
+					{Type: LogTypeConsume, UserId: 3, ChannelId: 13, CreatedAt: now, Quota: 30, PromptTokens: 30, Other: `{"task_id":"multi","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":12}}}`},
+					{Type: LogTypeRefund, UserId: 3, ChannelId: 13, CreatedAt: now + 1, Quota: 20, Other: `{"task_id":"multi","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":8}}}`},
+					{Type: LogTypeConsume, UserId: 4, ChannelId: 14, CreatedAt: now, Quota: 100, PromptTokens: 100, Other: `{"task_id":"shared","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":40}}}`},
+					{Type: LogTypeConsume, UserId: 5, ChannelId: 14, CreatedAt: now, Quota: 20, PromptTokens: 20, Other: `{"task_id":"shared","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":8}}}`},
+					{Type: LogTypeRefund, UserId: 4, ChannelId: 14, CreatedAt: now + 1, Quota: 10, Other: `{"task_id":"shared","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":4}}}`},
+					{Type: LogTypeConsume, UserId: 5, ChannelId: 15, CreatedAt: now, Quota: 100, PromptTokens: 100, Other: `{"task_id":"missing-supplement","billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":40}}}`},
+					{Type: LogTypeConsume, UserId: 5, ChannelId: 15, CreatedAt: now, Quota: 20, PromptTokens: 20, Other: `{"task_id":"missing-supplement","billing_source":"wallet","pre_consumed_quota":100,"actual_quota":120}`},
+				}).Error)
+
+				rows, err := GetChannelProfit(t.Context(), now, now, "")
+				require.NoError(t, err)
+				require.Len(t, rows, 6)
+				byID := make(map[int]*ChannelProfit, len(rows))
+				for _, row := range rows {
+					byID[row.ID] = row
+				}
+
+				full := byID[10]
+				require.NotNil(t, full)
+				assert.EqualValues(t, 1, full.Count)
+				assert.EqualValues(t, 1, full.Covered)
+				assert.Zero(t, full.Quota)
+				assert.Zero(t, full.CoveredQuota)
+				assert.Equal(t, 48.0, full.Cost)
+				assert.Equal(t, -48.0, full.Profit)
+				assert.EqualValues(t, 150, full.Input)
+				assert.EqualValues(t, 30, full.Read)
+
+				for _, id := range []int{11, 12} {
+					row := byID[id]
+					require.NotNil(t, row)
+					assert.EqualValues(t, 1, row.Count)
+					assert.EqualValues(t, 1, row.Covered)
+					assert.EqualValues(t, 100, row.Quota)
+					assert.EqualValues(t, 100, row.CoveredQuota)
+					assert.Equal(t, 44.0, row.Cost)
+					assert.Equal(t, 56.0, row.Profit)
+					assert.EqualValues(t, 100, row.Input)
+				}
+
+				multiple := byID[13]
+				require.NotNil(t, multiple)
+				assert.EqualValues(t, 1, multiple.Count)
+				assert.EqualValues(t, 1, multiple.Covered)
+				assert.EqualValues(t, 130, multiple.Quota)
+				assert.EqualValues(t, 130, multiple.CoveredQuota)
+				assert.Equal(t, 52.0, multiple.Cost)
+				assert.Equal(t, 78.0, multiple.Profit)
+				assert.EqualValues(t, 150, multiple.Input)
+
+				shared := byID[14]
+				require.NotNil(t, shared)
+				assert.EqualValues(t, 2, shared.Count)
+				assert.EqualValues(t, 2, shared.Covered)
+				assert.EqualValues(t, 110, shared.Quota)
+				assert.EqualValues(t, 110, shared.CoveredQuota)
+				assert.Equal(t, 44.0, shared.Cost)
+				assert.Equal(t, 66.0, shared.Profit)
+				assert.EqualValues(t, 120, shared.Input)
+
+				missing := byID[15]
+				require.NotNil(t, missing)
+				assert.EqualValues(t, 1, missing.Count)
+				assert.EqualValues(t, 120, missing.Quota)
+				assert.Zero(t, missing.Covered)
+				assert.Zero(t, missing.CoveredQuota)
+				assert.Zero(t, missing.Cost)
+				assert.Zero(t, missing.Profit)
+				assert.EqualValues(t, 120, missing.Input)
+			})
+
+			t.Run("pre-window consumption refunded by billing id", func(t *testing.T) {
+				db := setupLogAnalysisTestDB(t, dialect)
+				start := time.Now().Unix() - 200
+				end := seedChannelProfitBoundaryFixture(t, db, db, start)
+
+				rows, err := GetChannelProfit(t.Context(), start, end, "")
+				require.NoError(t, err)
+				assertChannelProfitBoundaryResult(t, rows)
+			})
 		})
 	}
+
+	t.Run("sqlite separate log database", func(t *testing.T) {
+		previousDB, previousLogDB := DB, LOG_DB
+		previousMainType, previousLogType := common.MainDatabaseType(), common.LogDatabaseType()
+		previousSQLitePath := common.SQLitePath
+		dir := t.TempDir()
+		t.Cleanup(func() {
+			DB, LOG_DB = previousDB, previousLogDB
+			common.SetDatabaseTypes(previousMainType, previousLogType)
+			common.SQLitePath = previousSQLitePath
+			initCol()
+		})
+
+		t.Setenv("CHANNEL_PROFIT_MAIN_DSN", "local")
+		common.SQLitePath = filepath.Join(dir, "main.db")
+		mainDB, mainType, err := chooseDB("CHANNEL_PROFIT_MAIN_DSN", false)
+		require.NoError(t, err)
+		mainSQLDB, err := mainDB.DB()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = mainSQLDB.Close() })
+
+		t.Setenv("CHANNEL_PROFIT_LOG_DSN", "local")
+		common.SQLitePath = filepath.Join(dir, "logs.db")
+		logDB, logType, err := chooseDB("CHANNEL_PROFIT_LOG_DSN", true)
+		require.NoError(t, err)
+		logSQLDB, err := logDB.DB()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = logSQLDB.Close() })
+
+		require.Equal(t, common.DatabaseTypeSQLite, mainType)
+		require.Equal(t, common.DatabaseTypeSQLite, logType)
+		require.NoError(t, mainDB.AutoMigrate(&Channel{}, &RequestBilling{}))
+		require.NoError(t, logDB.AutoMigrate(&Log{}))
+		assert.True(t, mainDB.Migrator().HasTable(&RequestBilling{}))
+		assert.False(t, mainDB.Migrator().HasTable(&Log{}))
+		assert.False(t, logDB.Migrator().HasTable(&RequestBilling{}))
+		assert.False(t, logDB.Migrator().HasTable(&Channel{}))
+		assert.True(t, logDB.Migrator().HasTable(&Log{}))
+
+		DB, LOG_DB = mainDB, logDB
+		common.SetDatabaseTypes(mainType, logType)
+		initCol()
+		start := time.Now().Unix() - 200
+		end := seedChannelProfitBoundaryFixture(t, DB, LOG_DB, start)
+		rows, err := GetChannelProfit(t.Context(), start, end, "")
+		require.NoError(t, err)
+		assertChannelProfitBoundaryResult(t, rows)
+	})
 }
 
 func TestDashboardOverview(t *testing.T) {

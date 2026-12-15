@@ -26,6 +26,39 @@ type ChannelProfit struct {
 	cost         decimal.Decimal
 }
 
+type channelProfitConsumption struct {
+	channelID    int
+	charge       int64
+	bonus        int64
+	input        int64
+	read         int64
+	cost         decimal.Decimal
+	missingCost  bool
+	refunded     bool
+	subscription bool
+}
+
+func (item *ChannelProfit) addConsumption(entry *channelProfitConsumption) {
+	item.Count++
+	item.Input += entry.input
+	item.Read += entry.read
+	charge := entry.charge
+	if entry.refunded {
+		charge = 0
+	}
+	item.Quota += charge
+	if entry.missingCost || charge < 0 {
+		return
+	}
+	item.Covered++
+	item.cost = item.cost.Add(entry.cost)
+	item.CoveredQuota += charge
+	item.Bonus += max(0, min(entry.bonus, charge))
+	if entry.subscription {
+		item.Subscription += charge
+	}
+}
+
 func GetChannelProfit(ctx context.Context, start, end int64, source string) ([]*ChannelProfit, error) {
 	if start <= 0 || end < start || end-start > 31*86400 || (source != "" && source != "wallet" && source != "subscription") {
 		return nil, errors.New("invalid dashboard request")
@@ -38,20 +71,26 @@ func GetChannelProfit(ctx context.Context, start, end int64, source string) ([]*
 		cost        decimal.Decimal
 		missingCost bool
 	}
-	taskRefunds := make(map[string]*taskRefund)
+	type taskKey struct {
+		userID    int
+		channelID int
+		taskID    string
+	}
+	taskRefunds := make(map[taskKey]*taskRefund)
+	tasks := make(map[taskKey]*channelProfitConsumption)
 	for _, kind := range []int{LogTypeRefund, LogTypeConsume} {
 		query := LOG_DB.WithContext(ctx).Model(&Log{}).Where("type = ? AND created_at >= ?", kind, start)
 		if kind == LogTypeConsume {
 			query = query.Where("created_at <= ?", end)
 		}
 		rows, err := query.
-			Select("COALESCE(channel_id,0), COALESCE(quota,0), COALESCE(prompt_tokens,0), COALESCE(completion_tokens,0), COALESCE(other,'')").Rows()
+			Select("COALESCE(user_id,0), COALESCE(channel_id,0), COALESCE(quota,0), COALESCE(prompt_tokens,0), COALESCE(completion_tokens,0), COALESCE(other,'')").Rows()
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
 			var log Log
-			if err := rows.Scan(&log.ChannelId, &log.Quota, &log.PromptTokens, &log.CompletionTokens, &log.Other); err != nil {
+			if err := rows.Scan(&log.UserId, &log.ChannelId, &log.Quota, &log.PromptTokens, &log.CompletionTokens, &log.Other); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -66,14 +105,15 @@ func GetChannelProfit(ctx context.Context, start, end int64, source string) ([]*
 				meta.Admin.Billing.Upstream = nil
 			}
 			cost := meta.Admin.Billing.Upstream
+			key := taskKey{userID: log.UserId, channelID: log.ChannelId, taskID: meta.TaskID}
 			if kind == LogTypeRefund {
 				if meta.RefundKind == "request" && meta.BillingID != "" {
 					refunded[meta.BillingID] = true
 				} else if meta.TaskID != "" {
-					refund := taskRefunds[meta.TaskID]
+					refund := taskRefunds[key]
 					if refund == nil {
 						refund = &taskRefund{}
-						taskRefunds[meta.TaskID] = refund
+						taskRefunds[key] = refund
 					}
 					refund.quota += int64(log.Quota)
 					if cost == nil || *cost < 0 {
@@ -92,37 +132,26 @@ func GetChannelProfit(ctx context.Context, start, end int64, source string) ([]*
 				item = &ChannelProfit{ID: log.ChannelId}
 				byChannel[log.ChannelId] = item
 			}
-			charge := int64(log.Quota)
-			bonus := meta.WalletBonus
-			metrics := consumeLogMetrics(&log, meta.usageLogOther)
-			item.Count++
-			item.Input += metrics.InputTokens
-			item.Read += metrics.CacheReadTokens
-			refund := taskRefunds[meta.TaskID]
-			if refund != nil {
-				charge -= refund.quota
-				delete(taskRefunds, meta.TaskID)
-			}
-			if refunded[meta.BillingID] {
-				charge = 0
-			}
-			item.Quota += charge
-			if cost == nil || *cost < 0 || (refund != nil && refund.missingCost) {
-				continue
-			}
-			amount := decimal.NewFromFloat(*cost)
-			if refund != nil {
-				amount = amount.Sub(refund.cost)
-				if amount.IsNegative() || charge < 0 {
-					continue
+			entry := tasks[key]
+			if meta.TaskID == "" || entry == nil {
+				entry = &channelProfitConsumption{channelID: log.ChannelId, subscription: meta.BillingSource == "subscription"}
+				if meta.TaskID != "" {
+					tasks[key] = entry
 				}
 			}
-			item.Covered++
-			item.cost = item.cost.Add(amount)
-			item.CoveredQuota += charge
-			item.Bonus += max(0, min(bonus, charge))
-			if meta.BillingSource == "subscription" {
-				item.Subscription += charge
+			entry.charge += int64(log.Quota)
+			entry.bonus += meta.WalletBonus
+			entry.refunded = entry.refunded || refunded[meta.BillingID]
+			metrics := consumeLogMetrics(&log, meta.usageLogOther)
+			entry.input += metrics.InputTokens
+			entry.read += metrics.CacheReadTokens
+			if cost == nil || *cost < 0 {
+				entry.missingCost = true
+			} else {
+				entry.cost = entry.cost.Add(decimal.NewFromFloat(*cost))
+			}
+			if meta.TaskID == "" {
+				item.addConsumption(entry)
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -131,6 +160,33 @@ func GetChannelProfit(ctx context.Context, start, end int64, source string) ([]*
 		if err := rows.Close(); err != nil {
 			return nil, err
 		}
+	}
+	if len(tasks) > 0 && len(refunded) > 0 {
+		billingIDs := make([]string, 0, len(refunded))
+		for id := range refunded {
+			billingIDs = append(billingIDs, id)
+		}
+		for offset := 0; offset < len(billingIDs); offset += 500 {
+			var billings []RequestBilling
+			if err := DB.WithContext(ctx).Select("user_id", "channel_id", "task_id").
+				Where("id IN ?", billingIDs[offset:min(offset+500, len(billingIDs))]).Find(&billings).Error; err != nil {
+				return nil, err
+			}
+			for _, billing := range billings {
+				key := taskKey{userID: billing.UserId, channelID: billing.ChannelId, taskID: billing.TaskId}
+				if entry := tasks[key]; entry != nil {
+					entry.refunded = true
+				}
+			}
+		}
+	}
+	for key, entry := range tasks {
+		if refund := taskRefunds[key]; refund != nil {
+			entry.charge -= refund.quota
+			entry.cost = entry.cost.Sub(refund.cost)
+			entry.missingCost = entry.missingCost || refund.missingCost || entry.cost.IsNegative()
+		}
+		byChannel[entry.channelID].addConsumption(entry)
 	}
 	items := make([]*ChannelProfit, 0, len(byChannel))
 	var channels []Channel
