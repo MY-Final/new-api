@@ -9654,12 +9654,23 @@
     "Search by username or ID": "Поиск по имени или ID",
     "Saved": "Сохранено",
     "No results": "Нет результатов",
+    "Automatic checks": "Автопроверка",
+    "Change history": "История изменений",
     "Channel name or ID": "Название или ID канала",
     "Channel profit": "Прибыль каналов",
     "Channel profit ranking": "Рейтинг каналов по прибыли",
+    "Check now": "Проверить сейчас",
+    "Checks enabled single-key Sub2API channels. Automatic checks notify channel watchers of increases and repeated failures.": "Проверяются активные каналы Sub2API с одним ключом. Автопроверка уведомляет подписчиков канала о повышениях и повторных сбоях.",
+    "Consecutive failures": "Сбоев подряд",
     "Cost coverage": "Доля записей с затратами",
     "Gross margin": "Валовая маржа",
+    "Increase alert (%)": "Порог роста (%)",
+    "Last checked": "Последняя проверка",
     "Losses only": "Только убыточные",
-    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Прибыль рассчитана по записям с известными затратами. Из расхода вычтены возвраты и учтённые бонусы. Подписки оценены по расходу квоты."
+    "Manual multiplier": "Ручной множитель",
+    "Previous multiplier": "Предыдущий множитель",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Прибыль рассчитана по записям с известными затратами. Из расхода вычтены возвраты и учтённые бонусы. Подписки оценены по расходу квоты.",
+    "Rate change": "Изменение",
+    "Rate monitor": "Мониторинг множителей"
   }
 }

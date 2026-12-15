@@ -9654,12 +9654,23 @@
     "Search by username or ID": "Tìm theo tên hoặc ID",
     "Saved": "Đã lưu",
     "No results": "Không có kết quả",
+    "Automatic checks": "Kiểm tra tự động",
+    "Change history": "Lịch sử thay đổi",
     "Channel name or ID": "Tên hoặc ID kênh",
     "Channel profit": "Lợi nhuận kênh",
     "Channel profit ranking": "Xếp hạng lợi nhuận kênh",
+    "Check now": "Kiểm tra ngay",
+    "Checks enabled single-key Sub2API channels. Automatic checks notify channel watchers of increases and repeated failures.": "Kiểm tra kênh Sub2API đang bật có một khóa. Kiểm tra tự động thông báo cho người theo dõi khi hệ số tăng hoặc lỗi liên tiếp.",
+    "Consecutive failures": "Số lần lỗi liên tiếp",
     "Cost coverage": "Tỷ lệ có dữ liệu chi phí",
     "Gross margin": "Biên lợi nhuận gộp",
+    "Increase alert (%)": "Ngưỡng tăng (%)",
+    "Last checked": "Lần kiểm tra cuối",
     "Losses only": "Chỉ kênh lỗ",
-    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Lợi nhuận chỉ tính các bản ghi có chi phí. Mức dùng ròng trừ khoản hoàn và thưởng đã ghi nhận. Gói đăng ký tính theo hạn mức đã dùng."
+    "Manual multiplier": "Hệ số thủ công",
+    "Previous multiplier": "Hệ số trước",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Lợi nhuận chỉ tính các bản ghi có chi phí. Mức dùng ròng trừ khoản hoàn và thưởng đã ghi nhận. Gói đăng ký tính theo hạn mức đã dùng.",
+    "Rate change": "Biến động",
+    "Rate monitor": "Theo dõi hệ số"
   }
 }

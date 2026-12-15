@@ -5,8 +5,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +47,41 @@ func newSub2APITestChannel(t *testing.T, serverURL string) *model.Channel {
 	}
 	require.NoError(t, model.DB.Create(channel).Error)
 	return channel
+}
+
+func TestChannelRateMonitor(t *testing.T) {
+	setupSub2APIBalanceTest(t)
+	channel := newSub2APITestChannel(t, "https://example.com")
+	require.NoError(t, model.DB.Model(channel).Updates(map[string]any{"status": common.ChannelStatusEnabled, "other_info": `{"status_time":123}`}).Error)
+	config := rateMonitorConfig{Increase: 20, Failures: 2}
+	rate := &relaycommon.Sub2APIBillingRate{Base: 0.1, Effective: 0.05}
+	for _, sample := range []*relaycommon.Sub2APIBillingRate{rate, rate, nil} {
+		require.NoError(t, recordChannelRate(channel, sample, config))
+	}
+	require.NoError(t, model.DB.First(channel, channel.Id).Error)
+	state := readChannelRateState(channel)
+	require.Len(t, state.History, 1)
+	assert.Equal(t, 1, state.Failures)
+	assert.EqualValues(t, 123, channel.GetOtherInfo()["status_time"])
+	assert.Equal(t, i18n.MsgChannelRateFailed, state.observe(nil, 1, config))
+	assert.Empty(t, state.observe(nil, 2, config))
+	rate.Effective = 0.06
+	assert.Equal(t, i18n.MsgChannelRateIncreased, state.observe(rate, 3, config))
+	assert.Zero(t, state.Failures)
+	rate.Effective = 0
+	assert.Empty(t, state.observe(rate, 4, config))
+	rate.Effective = 0.01
+	assert.Equal(t, i18n.MsgChannelRateIncreased, state.observe(rate, 5, config))
+	for i := range 35 {
+		rate.Base = float64(i)
+		assert.Empty(t, state.observe(rate, int64(i+6), config))
+	}
+	require.Len(t, state.History, 30)
+	assert.EqualValues(t, 34, state.History[0].Base)
+	require.NoError(t, model.DB.Model(channel).Update("status", common.ChannelStatusManuallyDisabled).Error)
+	require.NoError(t, recordChannelRate(channel, rate, config))
+	require.NoError(t, model.DB.First(channel, channel.Id).Error)
+	assert.Len(t, readChannelRateState(channel).History, 1)
 }
 
 func TestUpdateChannelSub2APIBalanceRemainingPreferred(t *testing.T) {

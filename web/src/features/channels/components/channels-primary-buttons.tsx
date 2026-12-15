@@ -68,6 +68,7 @@ import {
 } from '../lib'
 import type { ChannelSortBy } from '../types'
 import { ChannelSortControl } from './channel-priority-controls'
+import { ChannelRateMonitor } from './channel-rate-monitor'
 import { useChannels } from './channels-provider'
 
 const route = getRouteApi('/_authenticated/channels/')
@@ -159,6 +160,19 @@ export function ChannelsPrimaryButtons() {
           }}
         />
 
+        {hasPermission(
+          currentUser,
+          ADMIN_PERMISSION_RESOURCES.CHANNEL,
+          ADMIN_PERMISSION_ACTIONS.OPERATE
+        ) && (
+          <ChannelRateMonitor
+            canEdit={hasPermission(
+              currentUser,
+              ADMIN_PERMISSION_RESOURCES.CHANNEL,
+              ADMIN_PERMISSION_ACTIONS.WRITE
+            )}
+          />
+        )}
         {/* Create Channel */}
         <Tooltip>
           <TooltipTrigger render={<span className='inline-flex' />}>

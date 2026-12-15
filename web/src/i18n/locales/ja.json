@@ -9654,12 +9654,23 @@
     "Search by username or ID": "ユーザー名または ID で検索",
     "Saved": "保存しました",
     "No results": "結果なし",
+    "Automatic checks": "自動チェック",
+    "Change history": "変更履歴",
     "Channel name or ID": "チャネル名または ID",
     "Channel profit": "チャネル利益",
     "Channel profit ranking": "チャネル利益ランキング",
+    "Check now": "今すぐチェック",
+    "Checks enabled single-key Sub2API channels. Automatic checks notify channel watchers of increases and repeated failures.": "有効な単一キーの Sub2API チャネルを確認します。自動チェックで倍率の上昇や連続失敗をチャネルの通知先に知らせます。",
+    "Consecutive failures": "連続失敗回数",
     "Cost coverage": "コスト記録率",
     "Gross margin": "粗利率",
+    "Increase alert (%)": "上昇アラート (%)",
+    "Last checked": "最終確認",
     "Losses only": "赤字のみ",
-    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "粗利はコストが記録された利用分のみを対象とします。純利用額は返金と記録済みの特典を差し引き、サブスクリプションは消費枠で換算します。"
+    "Manual multiplier": "手動倍率",
+    "Previous multiplier": "前回の倍率",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "粗利はコストが記録された利用分のみを対象とします。純利用額は返金と記録済みの特典を差し引き、サブスクリプションは消費枠で換算します。",
+    "Rate change": "変動率",
+    "Rate monitor": "倍率監視"
   }
 }

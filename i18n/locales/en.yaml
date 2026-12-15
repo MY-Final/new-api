@@ -99,6 +99,9 @@ notify.quota_low_gotify: "{{.Prompt}}. Your remaining quota is {{.Quota}}. Pleas
 notify.quota_low_email: "{{.Prompt}}. Your remaining quota is {{.Quota}}. Top up soon to keep using the service.<br/>Top-up link: <a href='{{.Link}}'>{{.Link}}</a>"
 
 # Channel notices sent to administrators who receive them and to model update watchers
+channel.rate_alert: "Upstream multiplier alert"
+channel.rate_failed: "{{.Name}} (#{{.Id}}, {{.Groups}}) failed {{.Failures}} consecutive multiplier checks."
+channel.rate_increased: "The effective multiplier for {{.Name}} (#{{.Id}}, {{.Groups}}) rose from {{.Before}}× to {{.After}}×."
 channel.notify_disabled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) has been disabled"
 channel.notify_disabled_content: "Channel \"{{.Name}}\" (#{{.Id}}) has been disabled. Reason: {{.Reason}}"
 channel.notify_enabled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) has been enabled"

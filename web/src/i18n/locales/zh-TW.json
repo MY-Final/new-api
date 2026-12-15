@@ -9654,12 +9654,23 @@
     "Search by username or ID": "依使用者名稱或 ID 搜尋",
     "Saved": "已儲存",
     "No results": "無結果",
+    "Automatic checks": "自動檢查",
+    "Change history": "變動歷史",
     "Channel name or ID": "渠道名稱或 ID",
     "Channel profit": "渠道利潤",
     "Channel profit ranking": "渠道利潤排行",
+    "Check now": "立即檢查",
+    "Checks enabled single-key Sub2API channels. Automatic checks notify channel watchers of increases and repeated failures.": "檢查已啟用的單金鑰 Sub2API 渠道。開啟自動檢查後，漲幅或連續失敗次數達到門檻時傳送渠道通知。",
+    "Consecutive failures": "連續失敗次數",
     "Cost coverage": "成本覆蓋率",
     "Gross margin": "毛利率",
+    "Increase alert (%)": "漲幅警示門檻 (%)",
+    "Last checked": "最近檢查",
     "Losses only": "僅看虧損",
-    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "毛利僅統計有成本記錄的用量。淨用量扣除退款與已記錄的贈額，訂閱按消耗額度估算。"
+    "Manual multiplier": "手填倍率",
+    "Previous multiplier": "上次倍率",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "毛利僅統計有成本記錄的用量。淨用量扣除退款與已記錄的贈額，訂閱按消耗額度估算。",
+    "Rate change": "漲跌幅",
+    "Rate monitor": "倍率監控"
   }
 }

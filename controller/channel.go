@@ -846,6 +846,9 @@ func AddChannel(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if addChannelRequest.Channel.Type == constant.ChannelTypeSub2API {
+		addChannelRequest.Channel.OtherInfo = ""
+	}
 	if err := checkPluginChannelKeys(c, addChannelRequest.Channel, addChannelRequest.Channel.Key, ""); err != nil {
 		common.ApiError(c, err)
 		return
@@ -1440,6 +1443,10 @@ func UpdateChannel(c *gin.Context) {
 		}
 		keyAfter = stored.Key
 	}
+	// Channel edits can carry an older copy of server-managed monitoring data.
+	if keptType == constant.ChannelTypeSub2API && !channel.ChannelInfo.IsMultiKey {
+		channel.OtherInfo = ""
+	}
 	err = channel.Update()
 	if err != nil {
 		common.ApiError(c, err)
@@ -1851,6 +1858,11 @@ func CopyChannel(c *gin.Context) {
 	clone.Name = origin.Name + suffix
 	clone.TestTime = 0
 	clone.ResponseTime = 0
+	if clone.Type == constant.ChannelTypeSub2API {
+		info := clone.GetOtherInfo()
+		delete(info, "rate_monitor")
+		clone.SetOtherInfo(info)
+	}
 	if resetBalance {
 		clone.Balance = 0
 		clone.UsedQuota = 0

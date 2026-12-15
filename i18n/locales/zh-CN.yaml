@@ -100,6 +100,9 @@ notify.quota_low_gotify: "{{.Prompt}}，当前剩余额度为 {{.Quota}}，请�
 notify.quota_low_email: "{{.Prompt}}，当前剩余额度为 {{.Quota}}，为了不影响您的使用，请及时充值。<br/>充值链接：<a href='{{.Link}}'>{{.Link}}</a>"
 
 # Channel notices sent to administrators who receive them and to model update watchers
+channel.rate_alert: "上游倍率告警"
+channel.rate_failed: "渠道「{{.Name}}」(#{{.Id}}，分组 {{.Groups}}) 连续 {{.Failures}} 次获取上游倍率失败。"
+channel.rate_increased: "渠道「{{.Name}}」(#{{.Id}}，分组 {{.Groups}}) 的实际倍率从 {{.Before}}× 上涨到 {{.After}}×。"
 channel.notify_disabled_subject: "通道「{{.Name}}」（#{{.Id}}）已被禁用"
 channel.notify_disabled_content: "通道「{{.Name}}」（#{{.Id}}）已被禁用，原因：{{.Reason}}"
 channel.notify_enabled_subject: "通道「{{.Name}}」（#{{.Id}}）已被启用"

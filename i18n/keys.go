@@ -123,6 +123,9 @@ const (
 // watchers
 const (
 	MsgChannelNotifyDisabledSubject  = "channel.notify_disabled_subject"
+	MsgChannelRateAlert              = "channel.rate_alert"
+	MsgChannelRateFailed             = "channel.rate_failed"
+	MsgChannelRateIncreased          = "channel.rate_increased"
 	MsgChannelNotifyDisabledContent  = "channel.notify_disabled_content"
 	MsgChannelNotifyEnabledSubject   = "channel.notify_enabled_subject"
 	MsgChannelNotifyEnabledContent   = "channel.notify_enabled_content"

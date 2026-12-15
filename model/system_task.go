@@ -26,6 +26,7 @@ const (
 	SystemTaskTypeAsyncTaskPoll  = "async_task_poll"
 	SystemTaskTypeRequestRefund  = "request_refund"
 	SystemTaskTypeChannelBalance = "channel_balance"
+	SystemTaskTypeRateMonitor    = "channel_rate_monitor"
 	SystemTaskTypeCleanup        = "system_task_cleanup"
 
 	systemTaskCleanupBatchSize = 500

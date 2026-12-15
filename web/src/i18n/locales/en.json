@@ -9654,12 +9654,23 @@
     "Search by username or ID": "Search by username or ID",
     "Saved": "Saved",
     "No results": "No results",
+    "Automatic checks": "Automatic checks",
+    "Change history": "Change history",
     "Channel name or ID": "Channel name or ID",
     "Channel profit": "Channel profit",
     "Channel profit ranking": "Channel profit ranking",
+    "Check now": "Check now",
+    "Checks enabled single-key Sub2API channels. Automatic checks notify channel watchers of increases and repeated failures.": "Checks enabled single-key Sub2API channels. Automatic checks notify channel watchers of increases and repeated failures.",
+    "Consecutive failures": "Consecutive failures",
     "Cost coverage": "Cost coverage",
     "Gross margin": "Gross margin",
+    "Increase alert (%)": "Increase alert (%)",
+    "Last checked": "Last checked",
     "Losses only": "Losses only",
-    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota."
+    "Manual multiplier": "Manual multiplier",
+    "Previous multiplier": "Previous multiplier",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.",
+    "Rate change": "Rate change",
+    "Rate monitor": "Rate monitor"
   }
 }
