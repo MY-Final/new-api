@@ -9653,6 +9653,13 @@
     "User IDs": "ユーザー ID",
     "Search by username or ID": "ユーザー名または ID で検索",
     "Saved": "保存しました",
-    "No results": "結果なし"
+    "No results": "結果なし",
+    "Channel name or ID": "チャネル名または ID",
+    "Channel profit": "チャネル利益",
+    "Channel profit ranking": "チャネル利益ランキング",
+    "Cost coverage": "コスト記録率",
+    "Gross margin": "粗利率",
+    "Losses only": "赤字のみ",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "粗利はコストが記録された利用分のみを対象とします。純利用額は返金と記録済みの特典を差し引き、サブスクリプションは消費枠で換算します。"
   }
 }

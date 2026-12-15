@@ -221,6 +221,55 @@ func TestLogAnalysisAggregationAcrossDialects(t *testing.T) {
 	}
 }
 
+func TestChannelProfit(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupLogAnalysisTestDB(t, dialect)
+			require.NoError(t, db.Create(&Channel{Id: 1, Name: "alpha"}).Error)
+			now := time.Now().Unix() - 100
+			logs := []Log{
+				{Type: LogTypeConsume, ChannelId: 1, CreatedAt: now, Quota: 100, PromptTokens: 80, Other: `{"billing_source":"wallet","wallet_bonus_quota":10,"cache_tokens":60,"admin_info":{"billing_detail":{"upstream_cost_quota":40.5}}}`},
+				{Type: LogTypeConsume, ChannelId: 1, CreatedAt: now, Quota: 90, Other: `{"billing_source":"wallet"}`},
+				{Type: LogTypeConsume, ChannelId: 1, CreatedAt: now, Quota: 10, Other: `{"billing_source":"subscription","admin_info":{"billing_detail":{"upstream_cost_quota":0}}}`},
+				{Type: LogTypeConsume, ChannelId: 2, CreatedAt: now, Quota: 42, Other: `{"billing_source":"wallet","billing_id":"a","wallet_bonus_quota":2,"admin_info":{"billing_detail":{"upstream_cost_quota":7}}}`},
+				{Type: LogTypeRefund, ChannelId: 2, CreatedAt: now + 1, Quota: 42, Other: `{"billing_source":"wallet","billing_id":"a","refund_kind":"request"}`},
+				{Type: LogTypeConsume, ChannelId: 3, CreatedAt: now, Quota: 28, Other: `{"task_id":"t","admin_info":{"billing_detail":{"upstream_cost_quota":12}}}`},
+				{Type: LogTypeRefund, ChannelId: 3, CreatedAt: now, Quota: 8, Other: `{"task_id":"t","admin_info":{"billing_detail":{"upstream_cost_quota":4}}}`},
+				{Type: LogTypeConsume, ChannelId: 4, CreatedAt: now, Quota: 99, Other: `{"task_id":"old","admin_info":{"billing_detail":{"upstream_cost_quota":10}}}`},
+				{Type: LogTypeRefund, ChannelId: 4, CreatedAt: now, Quota: 99, Other: `{"task_id":"old"}`},
+				{Type: LogTypeRefund, ChannelId: 5, CreatedAt: now, Quota: 11, Other: `{"task_id":"earlier"}`},
+				{Type: LogTypeConsume, ChannelId: 6, CreatedAt: now + 1, Quota: 100},
+			}
+			require.NoError(t, db.Create(&logs).Error)
+			rows, err := GetChannelProfit(t.Context(), now, now, "")
+			require.NoError(t, err)
+			require.Len(t, rows, 4)
+			first := rows[0]
+			assert.Equal(t, "alpha", first.Name)
+			assert.Equal(t, 3, first.Count)
+			assert.Equal(t, 2, first.Covered)
+			assert.EqualValues(t, 80, first.Input)
+			assert.EqualValues(t, 60, first.Read)
+			assert.EqualValues(t, 200, first.Quota)
+			assert.EqualValues(t, 110, first.CoveredQuota)
+			assert.EqualValues(t, 10, first.Subscription)
+			assert.Equal(t, 59.5, first.Profit)
+			assert.Equal(t, 3, rows[1].ID)
+			assert.EqualValues(t, 12, rows[1].Profit)
+			assert.EqualValues(t, -7, rows[2].Profit)
+			assert.Zero(t, rows[3].Covered)
+			for source, profit := range map[string]float64{"wallet": 49.5, "subscription": 10} {
+				filtered, err := GetChannelProfit(t.Context(), now, now, source)
+				require.NoError(t, err)
+				require.NotEmpty(t, filtered)
+				assert.Equal(t, profit, filtered[0].Profit)
+			}
+			_, err = GetChannelProfit(t.Context(), now, now+32*86400, "")
+			assert.Error(t, err)
+		})
+	}
+}
+
 func TestDashboardOverview(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
 		t.Run(dialect, func(t *testing.T) {

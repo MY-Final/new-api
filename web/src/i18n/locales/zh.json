@@ -9653,6 +9653,13 @@
     "User IDs": "用户 ID",
     "Search by username or ID": "按用户名或 ID 搜索",
     "Saved": "已保存",
-    "No results": "暂无结果"
+    "No results": "暂无结果",
+    "Channel name or ID": "渠道名称或 ID",
+    "Channel profit": "渠道利润",
+    "Channel profit ranking": "渠道利润排行",
+    "Cost coverage": "成本覆盖率",
+    "Gross margin": "毛利率",
+    "Losses only": "仅看亏损",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "毛利仅统计有成本记录的用量。净用量扣除退款和已记录的赠额，订阅按消耗额度估算。"
   }
 }

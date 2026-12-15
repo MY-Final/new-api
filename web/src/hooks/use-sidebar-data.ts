@@ -133,6 +133,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             '/dashboard/models',
             '/dashboard/flow',
             '/dashboard/users',
+            '/dashboard/channel-profit',
             '/dashboard/free-group',
             '/dashboard/daily-egg',
           ],

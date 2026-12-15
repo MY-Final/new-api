@@ -81,6 +81,8 @@ const LazyFlowCharts = lazy(() =>
   }))
 )
 
+const LazyChannelProfit = lazy(() => import('./components/channel-profit'))
+
 const LazyFreeGroupUsage = lazy(() =>
   import('./components/free-group/free-group-usage').then((m) => ({
     default: m.FreeGroupUsage,
@@ -122,6 +124,9 @@ const SECTION_META: Record<DashboardSectionId, { titleKey: string }> = {
   },
   users: {
     titleKey: 'Users & Revenue',
+  },
+  'channel-profit': {
+    titleKey: 'Channel profit',
   },
   'free-group': {
     titleKey: 'Free group usage',
@@ -197,6 +202,7 @@ export function Dashboard() {
           section !== 'overview' &&
           (isAdmin ||
             (section !== 'users' &&
+              section !== 'channel-profit' &&
               section !== 'free-group' &&
               section !== 'daily-egg'))
       ),
@@ -366,6 +372,13 @@ export function Dashboard() {
                   sensitiveVisible={flowSensitiveVisible}
                   refetchInterval={refetchInterval}
                 />
+              </Suspense>
+            </FadeIn>
+          )}
+          {activeSection === 'channel-profit' && isAdmin && (
+            <FadeIn>
+              <Suspense fallback={<ModelChartsFallback />}>
+                <LazyChannelProfit />
               </Suspense>
             </FadeIn>
           )}

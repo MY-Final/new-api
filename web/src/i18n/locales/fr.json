@@ -9653,6 +9653,13 @@
     "User IDs": "Identifiants utilisateur",
     "Search by username or ID": "Rechercher par nom ou ID",
     "Saved": "Enregistré",
-    "No results": "Aucun résultat"
+    "No results": "Aucun résultat",
+    "Channel name or ID": "Nom ou ID du canal",
+    "Channel profit": "Bénéfice par canal",
+    "Channel profit ranking": "Classement par bénéfice",
+    "Cost coverage": "Couverture des coûts",
+    "Gross margin": "Taux de marge brute",
+    "Losses only": "Pertes uniquement",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Le bénéfice couvre les coûts connus. L’usage net déduit les remboursements et les bonus enregistrés. Les abonnements sont estimés selon le quota consommé."
   }
 }

@@ -46,6 +46,17 @@ type dashboardBucket struct {
 	model, source string
 }
 
+type dashboardLogMetadata struct {
+	usageLogOther
+	Admin struct {
+		Billing struct {
+			Upstream *float64 `json:"upstream_cost_quota"`
+			Original *float64 `json:"original_quota"`
+		} `json:"billing_detail"`
+		Timing operationResponseTiming `json:"timing"`
+	} `json:"admin_info"`
+}
+
 type dashboardHour struct {
 	db           *gorm.DB
 	Hour, LastID int64
@@ -145,16 +156,7 @@ func dashboardLogUsage(logs *gorm.DB, admin bool, stats *DashboardOverview) (map
 		if err := rows.Scan(&log.CreatedAt, &log.ModelName, &log.Quota, &log.PromptTokens, &log.CompletionTokens, &log.UseTime, &log.Other); err != nil {
 			return nil, err
 		}
-		var meta struct {
-			usageLogOther
-			Admin struct {
-				Billing struct {
-					Upstream *float64 `json:"upstream_cost_quota"`
-					Original *float64 `json:"original_quota"`
-				} `json:"billing_detail"`
-				Timing operationResponseTiming `json:"timing"`
-			} `json:"admin_info"`
-		}
+		var meta dashboardLogMetadata
 		if log.Other != "" && common.UnmarshalJsonStr(log.Other, &meta) != nil {
 			meta.Admin.Billing.Upstream, meta.Admin.Billing.Original = nil, nil
 		}

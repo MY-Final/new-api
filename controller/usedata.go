@@ -28,6 +28,19 @@ func parseFlowQuotaTimeRange(c *gin.Context) (int64, int64, bool) {
 	return startTimestamp, endTimestamp, true
 }
 
+func GetChannelProfit(c *gin.Context) {
+	start, end, ok := parseFlowQuotaTimeRange(c)
+	if !ok {
+		return
+	}
+	items, err := model.GetChannelProfit(c.Request.Context(), start, end, c.Query("billing_source"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, items)
+}
+
 func GetAllQuotaDates(c *gin.Context) {
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)

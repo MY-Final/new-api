@@ -9653,6 +9653,13 @@
     "User IDs": "User IDs",
     "Search by username or ID": "Search by username or ID",
     "Saved": "Saved",
-    "No results": "No results"
+    "No results": "No results",
+    "Channel name or ID": "Channel name or ID",
+    "Channel profit": "Channel profit",
+    "Channel profit ranking": "Channel profit ranking",
+    "Cost coverage": "Cost coverage",
+    "Gross margin": "Gross margin",
+    "Losses only": "Losses only",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota."
   }
 }

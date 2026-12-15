@@ -9653,6 +9653,13 @@
     "User IDs": "ID người dùng",
     "Search by username or ID": "Tìm theo tên hoặc ID",
     "Saved": "Đã lưu",
-    "No results": "Không có kết quả"
+    "No results": "Không có kết quả",
+    "Channel name or ID": "Tên hoặc ID kênh",
+    "Channel profit": "Lợi nhuận kênh",
+    "Channel profit ranking": "Xếp hạng lợi nhuận kênh",
+    "Cost coverage": "Tỷ lệ có dữ liệu chi phí",
+    "Gross margin": "Biên lợi nhuận gộp",
+    "Losses only": "Chỉ kênh lỗ",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Lợi nhuận chỉ tính các bản ghi có chi phí. Mức dùng ròng trừ khoản hoàn và thưởng đã ghi nhận. Gói đăng ký tính theo hạn mức đã dùng."
   }
 }

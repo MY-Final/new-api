@@ -51,6 +51,12 @@ const DASHBOARD_SECTIONS = [
     build: () => null,
   },
   {
+    id: 'channel-profit',
+    titleKey: 'Channel profit',
+    adminOnly: true,
+    build: () => null,
+  },
+  {
     id: 'free-group',
     titleKey: 'Free group usage',
     adminOnly: true,
@@ -68,6 +74,7 @@ export type DashboardSectionId = (typeof DASHBOARD_SECTIONS)[number]['id']
 
 const ADMIN_ONLY_SECTIONS = new Set<string>([
   'users',
+  'channel-profit',
   'free-group',
   'daily-egg',
 ])

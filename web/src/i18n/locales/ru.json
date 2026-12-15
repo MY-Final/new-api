@@ -9653,6 +9653,13 @@
     "User IDs": "ID пользователей",
     "Search by username or ID": "Поиск по имени или ID",
     "Saved": "Сохранено",
-    "No results": "Нет результатов"
+    "No results": "Нет результатов",
+    "Channel name or ID": "Название или ID канала",
+    "Channel profit": "Прибыль каналов",
+    "Channel profit ranking": "Рейтинг каналов по прибыли",
+    "Cost coverage": "Доля записей с затратами",
+    "Gross margin": "Валовая маржа",
+    "Losses only": "Только убыточные",
+    "Profit uses records with known costs. Net usage excludes refunds and recorded bonuses. Subscriptions use consumed quota.": "Прибыль рассчитана по записям с известными затратами. Из расхода вычтены возвраты и учтённые бонусы. Подписки оценены по расходу квоты."
   }
 }
