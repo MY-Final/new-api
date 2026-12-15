@@ -46,9 +46,10 @@ type channelRatePoint struct {
 }
 
 type channelRateState struct {
-	CheckedAt int64              `json:"checked_at"`
-	Failures  int                `json:"failures"`
-	History   []channelRatePoint `json:"history"`
+	CheckedAt      int64              `json:"checked_at"`
+	Failures       int                `json:"failures"`
+	FailureAlerted bool               `json:"failure_alerted"`
+	History        []channelRatePoint `json:"history"`
 }
 
 func readChannelRateState(channel *model.Channel) channelRateState {
@@ -175,12 +176,14 @@ func (state *channelRateState) observe(rate *relaycommon.Sub2APIBillingRate, now
 	state.CheckedAt = now
 	if rate == nil {
 		state.Failures++
-		if state.Failures == config.Failures {
+		if config.Minutes > 0 && state.Failures >= config.Failures && !state.FailureAlerted {
+			state.FailureAlerted = true
 			return i18n.MsgChannelRateFailed
 		}
 		return ""
 	}
 	state.Failures = 0
+	state.FailureAlerted = false
 	var event string
 	if len(state.History) > 0 {
 		last := state.History[0]
