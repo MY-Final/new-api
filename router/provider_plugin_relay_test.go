@@ -1,7 +1,9 @@
 package router
 
 import (
+	"bufio"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -1971,6 +1973,48 @@ export function signRequest(ctx, req) { return {headers: {"X-Body-Sha256": req.b
 		sum := sha256.Sum256([]byte(request.Body))
 		assert.Equal(t, hex.EncodeToString(sum[:]), request.Header.Get("X-Body-Sha256"))
 	}
+}
+
+func TestChatFirstTextBeforeUpstreamCompletes(t *testing.T) {
+	harness := newRelayHarness(t)
+	harness.install(t, harness.newChannel(constant.ChannelTypeOpenAI, "upstream"))
+	firstRead := make(chan struct{})
+	finish := sync.OnceFunc(func() { close(firstRead) })
+	defer finish()
+	harness.upstream.respond = func(w http.ResponseWriter, _ int, request capturedRequest) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		var output io.Writer = w
+		if strings.Contains(request.Header.Get("Accept-Encoding"), "gzip") {
+			w.Header().Set("Content-Encoding", "gzip")
+			compressed := gzip.NewWriter(w)
+			defer compressed.Close()
+			output = compressed
+		}
+		first, rest, _ := strings.Cut(chatStream, "\n\n")
+		_, _ = io.WriteString(output, first+"\n\n")
+		w.(http.Flusher).Flush()
+		<-firstRead
+		_, _ = io.WriteString(output, rest)
+	}
+	body := strings.Replace(relayTestBody, `"max_tokens"`, `"stream":true,"max_tokens"`, 1)
+	req, err := http.NewRequest(http.MethodPost, harness.gateway.URL+"/v1/chat/completions", strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+relayTestToken)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	reader := bufio.NewReader(resp.Body)
+	line, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	assert.Contains(t, line, `"content":"hi"`)
+	finish()
+	rest, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	assert.Contains(t, string(rest), "data: [DONE]")
+	harness.waitIdle(t)
 }
 
 func TestChatPassThroughRetryViaResponses(t *testing.T) {
