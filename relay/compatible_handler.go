@@ -17,7 +17,6 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/model_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
-	"github.com/samber/lo"
 
 	"github.com/gin-gonic/gin"
 )
@@ -32,42 +31,32 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	// A previous attempt's upstream Content-Type must not change the next request.
 	info.IsStream = textReq.IsStream(c.Request)
 
-	request, err := common.DeepCopy(textReq)
-	if err != nil {
-		return types.NewError(fmt.Errorf("failed to copy request to GeneralOpenAIRequest: %w", err), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+	info.ShouldIncludeUsage = textReq.StreamOptions == nil || textReq.StreamOptions.IncludeUsage
+	if textReq.WebSearchOptions != nil {
+		c.Set("chat_completion_web_search_context_size", textReq.WebSearchOptions.SearchContextSize)
 	}
 
-	if request.WebSearchOptions != nil {
-		c.Set("chat_completion_web_search_context_size", request.WebSearchOptions.SearchContextSize)
-	}
-
-	err = helper.ModelMappedHelper(c, info, request)
-	if err != nil {
+	if err := helper.ModelMappedHelper(c, info, nil); err != nil {
 		return types.NewError(err, types.ErrorCodeChannelModelMappedError, types.ErrOptionWithSkipRetry())
 	}
-	if err := helper.ApplyReasoningModelSuffix(c, info, request); err != nil {
-		return newConvertRequestFailedError(c, info, err)
-	}
-
-	includeUsage := true
-	// 判断用户是否需要返回使用情况
-	if request.StreamOptions != nil {
-		includeUsage = request.StreamOptions.IncludeUsage
-	}
-
-	// 如果不支持StreamOptions，将StreamOptions设置为nil
-	if !info.SupportStreamOptions || !lo.FromPtrOr(request.Stream, false) {
-		request.StreamOptions = nil
-	} else {
-		// 如果支持StreamOptions，且请求中没有设置StreamOptions，根据配置文件设置StreamOptions
-		if constant.ForceStreamOption {
-			request.StreamOptions = &dto.StreamOptions{
-				IncludeUsage: true,
-			}
+	passThrough := model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled
+	var request *dto.GeneralOpenAIRequest
+	if !passThrough {
+		var err error
+		request, err = common.DeepCopy(textReq)
+		if err != nil {
+			return types.NewError(fmt.Errorf("failed to copy request to GeneralOpenAIRequest: %w", err), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+		}
+		request.SetModelName(info.UpstreamModelName)
+		if err := helper.ApplyReasoningModelSuffix(c, info, request); err != nil {
+			return newConvertRequestFailedError(c, info, err)
+		}
+		if !info.SupportStreamOptions || !info.IsStream {
+			request.StreamOptions = nil
+		} else if constant.ForceStreamOption {
+			request.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
 		}
 	}
-
-	info.ShouldIncludeUsage = includeUsage
 
 	adaptor := GetAdaptor(info.ApiType)
 	if adaptor == nil {
@@ -75,10 +64,8 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	}
 	adaptor.Init(info)
 
-	passThroughGlobal := model_setting.GetGlobalSettings().PassThroughRequestEnabled
 	if info.RelayMode == relayconstant.RelayModeChatCompletions &&
-		!passThroughGlobal &&
-		!info.ChannelSetting.PassThroughBodyEnabled &&
+		!passThrough &&
 		service.ShouldChatCompletionsUseResponsesGlobal(info.ChannelId, info.ChannelType, info.OriginModelName) {
 		applySystemPromptIfNeeded(c, info, request)
 		usage, newApiErr := textRequestViaResponses(c, info, adaptor, request)
@@ -97,21 +84,26 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 		return nil
 	}
 
-	var jsonData []byte
-
-	passThrough := passThroughGlobal || info.ChannelSetting.PassThroughBodyEnabled
+	var requestBody common.ReplayableBody
 	if passThrough {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
 			return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
-		jsonData, err = storage.Bytes()
-		if err != nil {
-			return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
-		}
 		if common.DebugEnabled {
+			jsonData, err := storage.Bytes()
+			if err != nil {
+				return types.NewErrorWithStatusCode(err, types.ErrorCodeReadRequestBodyFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+			}
 			logger.LogDebug(c, "requestBody: %s", jsonData)
 		}
+		if err := helper.VerifySubscriptionRequestBudget(info, storage.Size()); err != nil {
+			return newSubscriptionBudgetError(err)
+		}
+		if apiErr := requestplugin.PassThrough(c, info, storage); apiErr != nil {
+			return apiErr
+		}
+		requestBody = common.NewReplayableBodyReader(storage)
 	} else {
 		convertedRequest, err := adaptor.ConvertOpenAIRequest(c, info, request)
 		if err != nil {
@@ -123,7 +115,7 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 			applySystemPromptIfNeeded(c, info, req)
 		}
 
-		jsonData, err = common.Marshal(convertedRequest)
+		jsonData, err := common.Marshal(convertedRequest)
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeJsonMarshalFailed, types.ErrOptionWithSkipRetry())
 		}
@@ -146,28 +138,20 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 		}
 
 		logger.LogDebug(c, "text request body: %s", jsonData)
-	}
-	jsonData, billingErr := FinalizeSubscriptionRequestBilling(c, info, jsonData)
-	if billingErr != nil {
-		return billingErr
-	}
-	if passThrough {
-		storage, err := common.CreateBodyStorage(jsonData)
-		if err != nil {
-			return types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
+		jsonData, billingErr := FinalizeSubscriptionRequestBilling(c, info, jsonData)
+		if billingErr != nil {
+			return billingErr
 		}
-		defer storage.Close()
-		if newAPIError = requestplugin.PassThrough(c, info, storage); newAPIError != nil {
+		if newAPIError = requestplugin.Egress(c, info, jsonData); newAPIError != nil {
 			return newAPIError
 		}
-	} else if newAPIError = requestplugin.Egress(c, info, jsonData); newAPIError != nil {
-		return newAPIError
+		body, closer, err := relaycommon.NewOutboundJSONBody(jsonData)
+		if err != nil {
+			return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+		}
+		defer closer.Close()
+		requestBody = body
 	}
-	requestBody, closer, err := relaycommon.NewOutboundJSONBody(jsonData)
-	if err != nil {
-		return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
-	}
-	defer closer.Close()
 
 	var httpResp *http.Response
 	if apiErr := service.ReserveFreeGroupCall(c, info.UsingGroup, info.UserId); apiErr != nil {

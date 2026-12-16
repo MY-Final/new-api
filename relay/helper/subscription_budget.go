@@ -132,12 +132,19 @@ func bindAutoSubscriptionGroup(c *gin.Context, info *relaycommon.RelayInfo) (str
 // FinalizeSubscriptionRequestBudget verifies the input-cost reservation before
 // upstream traffic, preserving the provider body and the client's output limit.
 func FinalizeSubscriptionRequestBudget(_ *gin.Context, info *relaycommon.RelayInfo, raw []byte) ([]byte, error) {
-	if info.SubscriptionOutputLimit <= 0 || info.BillingSource != service.BillingSourceSubscription {
-		return raw, nil
+	if err := VerifySubscriptionRequestBudget(info, int64(len(raw))); err != nil {
+		return nil, err
 	}
-	if len(raw) == 0 || info.Billing == nil {
-		return nil, errors.New("subscription request has no reserved budget")
+	return raw, nil
+}
+
+func VerifySubscriptionRequestBudget(info *relaycommon.RelayInfo, bodySize int64) error {
+	if info.SubscriptionOutputLimit <= 0 || info.BillingSource != service.BillingSourceSubscription {
+		return nil
+	}
+	if bodySize <= 0 || info.Billing == nil {
+		return errors.New("subscription request has no reserved budget")
 	}
 	info.FinalPreConsumedQuota = info.Billing.GetPreConsumedQuota()
-	return raw, nil
+	return nil
 }

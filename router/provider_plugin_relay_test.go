@@ -1973,6 +1973,55 @@ export function signRequest(ctx, req) { return {headers: {"X-Body-Sha256": req.b
 	}
 }
 
+func TestChatPassThroughRetryViaResponses(t *testing.T) {
+	harness := newRelayHarness(t)
+	settings := model_setting.GetGlobalSettings()
+	previousSettings, previousRetry, previousCache := *settings, common.RetryTimes, common.GetDiskCacheConfig()
+	t.Cleanup(func() {
+		*settings = previousSettings
+		common.RetryTimes = previousRetry
+		common.SetDiskCacheConfig(previousCache)
+	})
+	common.RetryTimes = 1
+	settings.PassThroughRequestEnabled = false
+	settings.ChatCompletionsToResponsesPolicy = model_setting.ChatCompletionsToResponsesPolicy{
+		Enabled: true, AllChannels: true, ModelPatterns: []string{"^" + relayTestModel + "$"},
+	}
+	first := harness.newChannel(constant.ChannelTypeOpenAI, "first")
+	first.Priority = common.GetPointer(int64(10))
+	first.ModelMapping = common.GetPointer(`{"` + relayTestModel + `":"first-model"}`)
+	first.SetSetting(dto.ChannelSettings{PassThroughBodyEnabled: true, SystemPrompt: "first prompt"})
+	harness.install(t, first)
+	next := harness.newChannel(constant.ChannelTypeOpenAI, "next")
+	next.ModelMapping = common.GetPointer(`{"` + relayTestModel + `":"next-model"}`)
+	next.SetSetting(dto.ChannelSettings{SystemPrompt: "next prompt"})
+	require.NoError(t, next.Insert())
+	model.InitChannelCache()
+	harness.upstream.respond = func(w http.ResponseWriter, attempt int, _ capturedRequest) {
+		w.Header().Set("Content-Type", "application/json")
+		if attempt == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":{"message":"rate limited"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"resp_1","object":"response","status":"completed","model":"next-model","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}`)
+	}
+	const original = `{ "model":"` + relayTestModel + `", "messages":[{"role":"user","content":"A & B"}],"temperature":0,"stream":false,"max_tokens":32,"extension":true }`
+	for _, disk := range []bool{false, true} {
+		common.SetDiskCacheConfig(common.DiskCacheConfig{Enabled: disk, ThresholdMB: 0, MaxSizeMB: 16, Path: t.TempDir()})
+		harness.upstream.reset()
+		outcome := harness.post(t, "/v1/chat/completions", original)
+		require.Equal(t, http.StatusOK, outcome.status, outcome.body)
+		requests := harness.upstream.captured()
+		require.Len(t, requests, 2)
+		assert.Equal(t, "/v1/chat/completions", requests[0].URL)
+		assert.Equal(t, original, requests[0].Body)
+		assert.Equal(t, "/v1/responses", requests[1].URL)
+		assert.JSONEq(t, `{"model":"next-model","instructions":"next prompt","input":[{"role":"user","content":"A & B"}],"temperature":0,"stream":false,"max_output_tokens":32}`, requests[1].Body)
+		assert.Equal(t, "ok", gjson.Get(outcome.body, "choices.0.message.content").Str)
+	}
+}
+
 func TestRequestPluginsReachTheUpstream(t *testing.T) {
 	harness := newRelayHarness(t)
 	registerRelayPlugin(t, `export const meta = {apiVersion: 1, key: "rp-relay", name: "Redact", version: "1.0.0", author: {name: "Test"}};
