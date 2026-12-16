@@ -1,6 +1,8 @@
 package common
 
 import (
+	"context"
+	"net/http/httptrace"
 	"sync"
 	"time"
 )
@@ -17,10 +19,19 @@ type relayTiming struct {
 	attempt             int
 	channelID           int
 	upstreamRequested   time.Time
+	transport           *upstreamTransportTiming
 	upstreamHeaders     time.Time
 	firstOutputReceived time.Time
 	firstOutputWritten  time.Time
+	firstTextReceived   time.Time
+	firstTextWritten    time.Time
 	responseCompleted   time.Time
+}
+
+type upstreamTransportTiming struct {
+	connected time.Time
+	reused    bool
+	sent      time.Time
 }
 
 func (info *RelayInfo) relayTimingState() *relayTiming {
@@ -50,11 +61,7 @@ func (info *RelayInfo) beginTimingAttempt(attempt, channelID int) {
 	defer timing.mu.Unlock()
 	timing.attempt = attempt
 	timing.channelID = channelID
-	timing.upstreamRequested = time.Time{}
-	timing.upstreamHeaders = time.Time{}
-	timing.firstOutputReceived = time.Time{}
-	timing.firstOutputWritten = time.Time{}
-	timing.responseCompleted = time.Time{}
+	timing.resetExchange(time.Time{})
 }
 
 // MarkUpstreamRequestStarted starts the current HTTP exchange. A new exchange
@@ -66,11 +73,46 @@ func (info *RelayInfo) MarkUpstreamRequestStarted() {
 	}
 	timing.mu.Lock()
 	defer timing.mu.Unlock()
-	timing.upstreamRequested = time.Now()
+	timing.resetExchange(time.Now())
+}
+
+func (timing *relayTiming) resetExchange(start time.Time) {
+	timing.upstreamRequested = start
+	timing.transport = nil
 	timing.upstreamHeaders = time.Time{}
 	timing.firstOutputReceived = time.Time{}
 	timing.firstOutputWritten = time.Time{}
+	timing.firstTextReceived = time.Time{}
+	timing.firstTextWritten = time.Time{}
 	timing.responseCompleted = time.Time{}
+}
+
+func (info *RelayInfo) TraceUpstreamTransport(ctx context.Context) context.Context {
+	timing := info.relayTimingState()
+	if timing == nil {
+		return ctx
+	}
+	// A late transport callback must only update its own exchange, even after a retry.
+	exchange := &upstreamTransportTiming{}
+	timing.mu.Lock()
+	timing.transport = exchange
+	timing.mu.Unlock()
+	return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(conn httptrace.GotConnInfo) {
+			timing.mu.Lock()
+			exchange.connected = time.Now()
+			exchange.reused = conn.Reused
+			exchange.sent = time.Time{}
+			timing.mu.Unlock()
+		},
+		WroteRequest: func(result httptrace.WroteRequestInfo) {
+			if result.Err == nil {
+				timing.mu.Lock()
+				exchange.sent = time.Now()
+				timing.mu.Unlock()
+			}
+		},
+	})
 }
 
 func (info *RelayInfo) MarkUpstreamResponseHeaders() {
@@ -122,6 +164,19 @@ func (info *RelayInfo) MarkFirstOutputWritten() {
 	}
 }
 
+func (info *RelayInfo) MarkFirstTextWritten(receivedAt time.Time) {
+	timing := info.relayTimingState()
+	if timing == nil || receivedAt.IsZero() {
+		return
+	}
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	if timing.firstTextWritten.IsZero() {
+		timing.firstTextReceived = receivedAt
+		timing.firstTextWritten = time.Now()
+	}
+}
+
 // MarkResponseCompleted is called only after the complete response was sent.
 // Log sampling itself must not mark a cancelled or partial response complete.
 func (info *RelayInfo) MarkResponseCompleted() {
@@ -154,12 +209,21 @@ func (info *RelayInfo) TimingSnapshot() map[string]any {
 		snapshot["attempt"] = timing.attempt
 		snapshot["channel_id"] = timing.channelID
 	}
+	if exchange := timing.transport; exchange != nil && !exchange.connected.IsZero() {
+		snapshot["upstream_conn_reused"] = exchange.reused
+		snapshot["upstream_conn_ms"] = float64(exchange.connected.Sub(timing.entry)) / float64(time.Millisecond)
+		if !exchange.sent.IsZero() {
+			snapshot["upstream_sent_ms"] = float64(exchange.sent.Sub(timing.entry)) / float64(time.Millisecond)
+		}
+	}
 	for name, stamp := range map[string]time.Time{
 		"relay_start_ms":           timing.relayStarted,
 		"upstream_request_ms":      timing.upstreamRequested,
 		"upstream_headers_ms":      timing.upstreamHeaders,
 		"first_output_received_ms": timing.firstOutputReceived,
 		"first_output_written_ms":  timing.firstOutputWritten,
+		"first_text_received_ms":   timing.firstTextReceived,
+		"first_text_written_ms":    timing.firstTextWritten,
 		"response_completed_ms":    timing.responseCompleted,
 	} {
 		if !stamp.IsZero() && !stamp.Before(timing.entry) {

@@ -2015,6 +2015,13 @@ func TestChatFirstTextBeforeUpstreamCompletes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(rest), "data: [DONE]")
 	harness.waitIdle(t)
+	var log model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Last(&log).Error)
+	timing := gjson.Get(log.Other, "admin_info.timing")
+	assert.Equal(t, gjson.False, timing.Get("upstream_conn_reused").Type)
+	for _, field := range []string{"upstream_conn_ms", "upstream_sent_ms", "first_text_received_ms", "first_text_written_ms"} {
+		assert.Equal(t, gjson.Number, timing.Get(field).Type, field)
+	}
 }
 
 func TestChatPassThroughRetryViaResponses(t *testing.T) {

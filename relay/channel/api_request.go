@@ -714,6 +714,9 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, types.NewError(lifetime.ClientError(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
 	}
 	info.MarkUpstreamRequestStarted()
+	if info.IsStream {
+		req = req.WithContext(info.TraceUpstreamTransport(req.Context()))
+	}
 	resp, err := relayClient.Do(req)
 	if err != nil {
 		// A url.Error quotes the request URL, whose query may carry a

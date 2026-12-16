@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -62,9 +63,13 @@ func TestOaiResponsesToChatStreamHandlerConvertsSSEOrderAndUsage(t *testing.T) {
 	}, "\n")
 
 	c, recorder, resp, info := newResponsesChatTestContext(t, body, true)
+	info.StartTime = time.Now()
 
 	usage, err := OaiResponsesToChatStreamHandler(c, info, resp)
 	require.Nil(t, err)
+	timing := info.TimingSnapshot()
+	assert.Contains(t, timing, "first_text_received_ms")
+	assert.Contains(t, timing, "first_text_written_ms")
 	require.NotNil(t, usage)
 	require.Equal(t, 2, usage.PromptTokens)
 	require.Equal(t, 3, usage.CompletionTokens)

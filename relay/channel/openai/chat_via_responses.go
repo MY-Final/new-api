@@ -191,6 +191,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	// failedUsage the usage it reported, if any.
 	upstreamFailed := false
 	var failedUsage *dto.Usage
+	var firstTextWritten bool
 
 	if info.RelayFormat == types.RelayFormatClaude && info.ClaudeConvertInfo == nil {
 		info.ClaudeConvertInfo = &relaycommon.ClaudeConvertInfo{LastMessagesType: relaycommon.LastMessageTypeNone}
@@ -300,11 +301,18 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			stopStream(sr, streamErr)
 			return
 		}
+		before := c.Writer.Size()
 		for _, result := range results {
 			if !sendStreamResult(result) {
 				stopStream(sr, streamErr)
 				return
 			}
+		}
+		if !firstTextWritten && info.RelayFormat == types.RelayFormatOpenAI &&
+			streamResp.Type == "response.output_text.delta" && strings.TrimSpace(streamResp.Delta) != "" &&
+			c.Writer.Size() > before && c.Request.Context().Err() == nil {
+			info.MarkFirstTextWritten(sr.DataReceivedAt)
+			firstTextWritten = true
 		}
 	})
 
