@@ -260,13 +260,14 @@ func requestBillingCanFallback(apiErr *types.NewAPIError) bool {
 func FinalizeSubscriptionRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, body []byte) ([]byte, *types.NewAPIError) {
 	body, err := helper.FinalizeSubscriptionRequestBudget(c, info, body)
 	if err != nil {
-		return nil, newSubscriptionBudgetError(err)
+		return nil, types.NewErrorWithStatusCode(
+			err,
+			types.ErrorCodeInvalidRequest,
+			http.StatusBadRequest,
+			types.ErrOptionWithSkipRetry(),
+		)
 	}
 	return body, nil
-}
-
-func newSubscriptionBudgetError(err error) *types.NewAPIError {
-	return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 }
 
 // RefundFailedRequestBilling applies the common final-failure policy after all

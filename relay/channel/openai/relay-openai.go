@@ -143,7 +143,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	seenStreamToolCalls := make(map[string]struct{})
 	var streamFunctionCallNames []string
 	var hasOutput bool
-	var firstOutputReceived, firstOutputWritten, firstTextWritten bool
+	var firstOutputReceived, firstOutputWritten bool
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		if data == "" {
@@ -152,12 +152,8 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		frame := gjson.Parse(data)
 		frameHasOutput := hasChatCompletionOutput(frame, true)
 		frameIsRejection := false
-		firstText := false
 		for _, choice := range frame.Get("choices").Array() {
 			frameIsRejection = frameIsRejection || choice.Get("finish_reason").String() == constant.FinishReasonContentFilter
-			if !firstTextWritten && info.RelayFormat == types.RelayFormatOpenAI && strings.TrimSpace(choice.Get("delta.content").Str) != "" {
-				firstText = true
-			}
 		}
 		if info.RelayMode == relayconstant.RelayModeCompletions {
 			for _, choice := range frame.Get("choices").Array() {
@@ -201,19 +197,10 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		sizeBefore := c.Writer.Size()
 		if err := HandleStreamFormat(c, info, data, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent, true); err != nil {
 			sr.Error(err)
-			return
-		}
-		if info.RelayFormat != types.RelayFormatOpenAI || (firstOutputWritten && !firstText) ||
-			c.Writer.Size() <= sizeBefore || c.Request.Context().Err() != nil {
-			return
-		}
-		if frameHasOutput && !firstOutputWritten {
+		} else if info.RelayFormat == types.RelayFormatOpenAI && frameHasOutput &&
+			!firstOutputWritten && c.Writer.Size() > sizeBefore && c.Request.Context().Err() == nil {
 			info.MarkFirstOutputWritten()
 			firstOutputWritten = true
-		}
-		if firstText {
-			info.MarkFirstTextWritten(sr.DataReceivedAt)
-			firstTextWritten = true
 		}
 	}, helper.WithFirstResponsePredicate(hasOpenAIStreamOutput))
 

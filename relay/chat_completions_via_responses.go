@@ -73,33 +73,11 @@ func applySystemPromptIfNeeded(c *gin.Context, info *relaycommon.RelayInfo, requ
 	}
 }
 
-func needsChatJSON(c *gin.Context, info *relaycommon.RelayInfo, req *dto.GeneralOpenAIRequest) bool {
-	if len(info.ParamOverride) > 0 || requestplugin.HasPlan(c) {
-		return true
-	}
-	// Keep the wire representation when filtering or custom marshaling can
-	// change what the Responses converter sees.
-	if len(req.ServiceTier) > 0 || len(req.SafetyIdentifier) > 0 || len(req.Store) > 0 ||
-		req.StreamOptions != nil && req.StreamOptions.IncludeObfuscation {
-		return true
-	}
-	if req.ReasoningConversion != nil || len(req.ThinkingBudget) > 0 || req.Tools != nil {
-		return true
-	}
-	for i := range req.Messages {
-		message := &req.Messages[i]
-		if !message.IsStringContent() || len(message.Tools) > 0 || len(message.ToolCalls) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 func textRequestViaResponses(c *gin.Context, info *relaycommon.RelayInfo, adaptor channel.Adaptor, request any) (*dto.Usage, *types.NewAPIError) {
 	// A chat request takes the outbound plugins and the param override in
 	// chat form, before the conversion.
-	chatRequest, isChat := request.(*dto.GeneralOpenAIRequest)
-	if isChat && needsChatJSON(c, info, chatRequest) {
+	outboundApplied := false
+	if chatRequest, ok := request.(*dto.GeneralOpenAIRequest); ok {
 		chatJSON, err := common.Marshal(chatRequest)
 		if err != nil {
 			return nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
@@ -120,8 +98,10 @@ func textRequestViaResponses(c *gin.Context, info *relaycommon.RelayInfo, adapto
 				return nil, newAPIErrorFromParamOverride(err)
 			}
 		}
+		outboundApplied = true
+
 		var overriddenChatReq dto.GeneralOpenAIRequest
-		if err := common.UnmarshalNoCopy(chatJSON, &overriddenChatReq); err != nil {
+		if err := common.Unmarshal(chatJSON, &overriddenChatReq); err != nil {
 			return nil, types.NewError(err, types.ErrorCodeChannelParamOverrideInvalid, types.ErrOptionWithSkipRetry())
 		}
 		request = &overriddenChatReq
@@ -135,7 +115,7 @@ func textRequestViaResponses(c *gin.Context, info *relaycommon.RelayInfo, adapto
 	if !ok {
 		return nil, types.NewError(fmt.Errorf("expected OpenAI responses request, got %T", result.Value), types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 	}
-	return relayResponsesRequest(c, info, adaptor, responsesReq, isChat)
+	return relayResponsesRequest(c, info, adaptor, responsesReq, outboundApplied)
 }
 
 func relayResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, adaptor channel.Adaptor, responsesReq *dto.OpenAIResponsesRequest, outboundApplied bool) (*dto.Usage, *types.NewAPIError) {

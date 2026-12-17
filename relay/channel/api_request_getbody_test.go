@@ -275,17 +275,6 @@ func acceptH2TestConnection(ln net.Listener) (net.Conn, *http2.Framer, error) {
 	return conn, framer, nil
 }
 
-func closeH2TestConnection(conn net.Conn) {
-	defer conn.Close()
-	// An unread SETTINGS acknowledgement can turn Close into a TCP reset
-	// on Windows and discard the GOAWAY or RST_STREAM under test.
-	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
-		return
-	}
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-	_, _ = io.Copy(io.Discard, conn)
-}
-
 func readH2TestRequest(framer *http2.Framer) (uint32, []byte, error) {
 	var streamID uint32
 	var body []byte
@@ -365,7 +354,7 @@ func runResetOnFirstStreamServer(ln net.Listener, expectRetry bool) <-chan h2Ser
 			res.err = err
 			return
 		}
-		defer closeH2TestConnection(conn)
+		defer conn.Close()
 
 	attempts:
 		for attempt := 0; ; attempt++ {
@@ -420,7 +409,7 @@ func runGoAwayAfterFirstRequestServer(ln net.Listener) <-chan h2ServerResult {
 
 			if attempt == 0 {
 				err = framer.WriteGoAway(0, http2.ErrCodeNo, nil)
-				closeH2TestConnection(conn)
+				conn.Close()
 				if err != nil {
 					res.err = err
 					return
@@ -429,7 +418,7 @@ func runGoAwayAfterFirstRequestServer(ln net.Listener) <-chan h2ServerResult {
 			}
 
 			err = writeH2TestResponse(framer, streamID)
-			closeH2TestConnection(conn)
+			conn.Close()
 			if err != nil {
 				res.err = err
 			}

@@ -59,14 +59,8 @@ func SetupApiRequestHeader(info *common.RelayInfo, c *gin.Context, req *http.Hea
 	} else {
 		req.Set("Content-Type", c.Request.Header.Get("Content-Type"))
 		req.Set("Accept", c.Request.Header.Get("Accept"))
-		if info.IsStream {
-			if req.Get("Accept") == "" {
-				req.Set("Accept", "text/event-stream")
-			}
-			// A proxy may flush HTTP chunks while gzip still holds the first SSE event.
-			if req.Get("Accept-Encoding") == "" {
-				req.Set("Accept-Encoding", "identity")
-			}
+		if info.IsStream && c.Request.Header.Get("Accept") == "" {
+			req.Set("Accept", "text/event-stream")
 		}
 	}
 }
@@ -714,9 +708,6 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 		return nil, types.NewError(lifetime.ClientError(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
 	}
 	info.MarkUpstreamRequestStarted()
-	if info.IsStream {
-		req = req.WithContext(info.TraceUpstreamTransport(req.Context()))
-	}
 	resp, err := relayClient.Do(req)
 	if err != nil {
 		// A url.Error quotes the request URL, whose query may carry a

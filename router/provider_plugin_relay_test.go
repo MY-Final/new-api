@@ -1,9 +1,7 @@
 package router
 
 import (
-	"bufio"
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -1972,104 +1970,6 @@ export function signRequest(ctx, req) { return {headers: {"X-Body-Sha256": req.b
 	for _, request := range sent {
 		sum := sha256.Sum256([]byte(request.Body))
 		assert.Equal(t, hex.EncodeToString(sum[:]), request.Header.Get("X-Body-Sha256"))
-	}
-}
-
-func TestChatFirstTextBeforeUpstreamCompletes(t *testing.T) {
-	harness := newRelayHarness(t)
-	harness.install(t, harness.newChannel(constant.ChannelTypeOpenAI, "upstream"))
-	firstRead := make(chan struct{})
-	finish := sync.OnceFunc(func() { close(firstRead) })
-	defer finish()
-	harness.upstream.respond = func(w http.ResponseWriter, _ int, request capturedRequest) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		var output io.Writer = w
-		if strings.Contains(request.Header.Get("Accept-Encoding"), "gzip") {
-			w.Header().Set("Content-Encoding", "gzip")
-			compressed := gzip.NewWriter(w)
-			defer compressed.Close()
-			output = compressed
-		}
-		first, rest, _ := strings.Cut(chatStream, "\n\n")
-		_, _ = io.WriteString(output, first+"\n\n")
-		w.(http.Flusher).Flush()
-		<-firstRead
-		_, _ = io.WriteString(output, rest)
-	}
-	body := strings.Replace(relayTestBody, `"max_tokens"`, `"stream":true,"max_tokens"`, 1)
-	req, err := http.NewRequest(http.MethodPost, harness.gateway.URL+"/v1/chat/completions", strings.NewReader(body))
-	require.NoError(t, err)
-	req.Header.Set("Authorization", "Bearer "+relayTestToken)
-	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	reader := bufio.NewReader(resp.Body)
-	line, err := reader.ReadString('\n')
-	require.NoError(t, err)
-	assert.Contains(t, line, `"content":"hi"`)
-	finish()
-	rest, err := io.ReadAll(reader)
-	require.NoError(t, err)
-	assert.Contains(t, string(rest), "data: [DONE]")
-	harness.waitIdle(t)
-	var log model.Log
-	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Last(&log).Error)
-	timing := gjson.Get(log.Other, "admin_info.timing")
-	assert.Equal(t, gjson.False, timing.Get("upstream_conn_reused").Type)
-	for _, field := range []string{"upstream_conn_ms", "upstream_sent_ms", "first_text_received_ms", "first_text_written_ms"} {
-		assert.Equal(t, gjson.Number, timing.Get(field).Type, field)
-	}
-}
-
-func TestChatPassThroughRetryViaResponses(t *testing.T) {
-	harness := newRelayHarness(t)
-	settings := model_setting.GetGlobalSettings()
-	previousSettings, previousRetry, previousCache := *settings, common.RetryTimes, common.GetDiskCacheConfig()
-	t.Cleanup(func() {
-		*settings = previousSettings
-		common.RetryTimes = previousRetry
-		common.SetDiskCacheConfig(previousCache)
-	})
-	common.RetryTimes = 1
-	settings.PassThroughRequestEnabled = false
-	settings.ChatCompletionsToResponsesPolicy = model_setting.ChatCompletionsToResponsesPolicy{
-		Enabled: true, AllChannels: true, ModelPatterns: []string{"^" + relayTestModel + "$"},
-	}
-	first := harness.newChannel(constant.ChannelTypeOpenAI, "first")
-	first.Priority = common.GetPointer(int64(10))
-	first.ModelMapping = common.GetPointer(`{"` + relayTestModel + `":"first-model"}`)
-	first.SetSetting(dto.ChannelSettings{PassThroughBodyEnabled: true, SystemPrompt: "first prompt"})
-	harness.install(t, first)
-	next := harness.newChannel(constant.ChannelTypeOpenAI, "next")
-	next.ModelMapping = common.GetPointer(`{"` + relayTestModel + `":"next-model"}`)
-	next.SetSetting(dto.ChannelSettings{SystemPrompt: "next prompt"})
-	require.NoError(t, next.Insert())
-	model.InitChannelCache()
-	harness.upstream.respond = func(w http.ResponseWriter, attempt int, _ capturedRequest) {
-		w.Header().Set("Content-Type", "application/json")
-		if attempt == 1 {
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = io.WriteString(w, `{"error":{"message":"rate limited"}}`)
-			return
-		}
-		_, _ = io.WriteString(w, `{"id":"resp_1","object":"response","status":"completed","model":"next-model","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}`)
-	}
-	const original = `{ "model":"` + relayTestModel + `", "messages":[{"role":"user","content":"A & B"}],"temperature":0,"stream":false,"max_tokens":32,"extension":true }`
-	for _, disk := range []bool{false, true} {
-		common.SetDiskCacheConfig(common.DiskCacheConfig{Enabled: disk, ThresholdMB: 0, MaxSizeMB: 16, Path: t.TempDir()})
-		harness.upstream.reset()
-		outcome := harness.post(t, "/v1/chat/completions", original)
-		require.Equal(t, http.StatusOK, outcome.status, outcome.body)
-		requests := harness.upstream.captured()
-		require.Len(t, requests, 2)
-		assert.Equal(t, "/v1/chat/completions", requests[0].URL)
-		assert.Equal(t, original, requests[0].Body)
-		assert.Equal(t, "/v1/responses", requests[1].URL)
-		assert.JSONEq(t, `{"model":"next-model","instructions":"next prompt","input":[{"role":"user","content":"A & B"}],"temperature":0,"stream":false,"max_output_tokens":32}`, requests[1].Body)
-		assert.Equal(t, "ok", gjson.Get(outcome.body, "choices.0.message.content").Str)
 	}
 }
 

@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"io"
-	"reflect"
 
 	"github.com/MoeForge/moego/json"
-	"github.com/QuantumNous/new-api/relaykit/dto"
 	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/gin-gonic/gin/binding"
 )
@@ -23,22 +21,7 @@ type RawMessage = json.RawMessage
 type hostJSONCodec struct{}
 
 func (hostJSONCodec) Marshal(v any) ([]byte, error) {
-	// These top-level DTOs already encode the entire value with this codec.
-	// Wrapping their output in another encoder copies the full request again.
-	switch v.(type) {
-	case *dto.GeneralOpenAIRequest, *dto.OpenAIResponsesRequest:
-		if reflect.ValueOf(v).IsNil() {
-			return json.Marshal(v)
-		}
-	case dto.GeneralOpenAIRequest, dto.OpenAIResponsesRequest:
-	default:
-		return json.Marshal(v)
-	}
-	data, err := v.(json.Marshaler).MarshalJSON()
-	if err != nil {
-		return nil, &json.MarshalerError{Type: reflect.TypeOf(v), Err: err}
-	}
-	return data, nil
+	return json.Marshal(v)
 }
 
 func (hostJSONCodec) Unmarshal(data []byte, v any) error {
