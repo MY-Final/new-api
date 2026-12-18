@@ -192,6 +192,7 @@ func syncCreditUserQuotaCacheForSource(userId int, quota int, source QuotaSource
 	if _, err := cacheApplyUserQuotaSourceDelta(userId, allocation); err != nil {
 		common.SysLog(common.LogText("failed to sync %s credit to user quota cache: %s", operation, err.Error()))
 	}
+	rearmWalletQuotaReminderIfRecovered(userId)
 }
 
 // Helper functions to get individual fields if needed

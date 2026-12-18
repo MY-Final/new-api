@@ -144,7 +144,7 @@ test.each([
     await userEvent.click(screen.getByRole('button', { name: 'Send code' }))
     await waitFor(() =>
       expect(get).toHaveBeenCalledWith('/api/verification', {
-        params: { email: 'alice@example.com', turnstile: 'one-time-token' },
+        params: { email: 'alice@example.com', turnstile: email ? 'one-time-token' : '' },
       })
     )
     expect(screen.getByRole('button', { name: 'Send code' })).toHaveProperty(

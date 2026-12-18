@@ -33,7 +33,7 @@ func (body subscriptionProductTransport) RoundTrip(request *http.Request) (*http
 }
 
 func TestSubscriptionCheckoutIsOneTime(t *testing.T) {
-	params := subscriptionCheckoutParams("order", "customer", "", "price")
+	params := subscriptionCheckoutParams("price")
 	require.NotNil(t, params.Mode)
 	assert.Equal(t, string(stripe.CheckoutSessionModePayment), *params.Mode)
 	require.Len(t, params.LineItems, 1)

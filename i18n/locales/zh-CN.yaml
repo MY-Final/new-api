@@ -49,6 +49,7 @@ relay.request_rejected: "请求被策略拒绝"
 relay.public_context_limit_exceeded: "哎呦，你干嘛～输入上下文太长啦（约 {{.Tokens}} tokens），免费公开通道最多只能唱跳 {{.Max}} tokens 哦，请精简一下内容或换用您自己的 API Key 吧～"
 relay.request_plugin_failed: "请求处理插件执行失败"
 relay.response_rejected: "回复被策略中止"
+relay.upstream_no_output: "上游没有返回任何内容就结束了响应"
 
 # Emails and the name of the token created at registration
 user.default_token_name: "{{.Username}}的初始令牌"

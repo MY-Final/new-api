@@ -773,6 +773,7 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 		return err
 	}
 	syncCreditUserQuotaCacheForSource(user.Id, quota, QuotaSourceBonus, "affiliate transfer")
+	rearmWalletQuotaReminderIfRecovered(user.Id)
 	return nil
 }
 

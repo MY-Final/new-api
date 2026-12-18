@@ -26,7 +26,7 @@ test.each(scenes)(
     ).toBe(false)
     expect(
       isTurnstileRequired({ ...status, turnstile_site_key: '' }, scene)
-    ).toBe(false)
+    ).toBe(true)
     expect(isTurnstileRequired(undefined, scene)).toBe(false)
   }
 )

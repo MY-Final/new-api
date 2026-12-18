@@ -48,6 +48,7 @@ relay.request_rejected: "Request rejected by policy"
 relay.public_context_limit_exceeded: "Whoa, what are you doing~ Your input is too long ({{.Tokens}} tokens), exceeding the free public tier limit of {{.Max}} tokens. Trim it down a bit or use your own API key!"
 relay.request_plugin_failed: "A request plugin failed"
 relay.response_rejected: "Response stopped by policy"
+relay.upstream_no_output: "The upstream ended the response without returning anything"
 
 # Emails and the name of the token created at registration
 user.default_token_name: "{{.Username}}'s initial token"

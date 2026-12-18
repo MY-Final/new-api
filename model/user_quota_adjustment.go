@@ -88,6 +88,9 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 		if _, err := cacheApplyUserQuotaSourceDelta(userID, adjustment.Delta); err != nil {
 			common.SysError(common.LogText("failed to sync manual quota adjustment for user %d: %s", userID, err))
 		}
+		if delta > 0 {
+			rearmWalletQuotaReminderIfRecovered(userID)
+		}
 	}
 	return &adjustment, nil
 }

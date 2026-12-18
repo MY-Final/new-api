@@ -17,7 +17,6 @@ export function isTurnstileRequired(
 ): boolean {
   return Boolean(
     status?.turnstile_check &&
-    status.turnstile_site_key &&
     status.turnstile_scenes?.[scene] !== false
   )
 }
