@@ -13,7 +13,7 @@ import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import type { Policy } from './lib/policy'
-import { colors, health, rate, tones } from './status'
+import { colors, health, rate, requestBlockRules, tones } from './status'
 import type { Bucket } from './types'
 
 export function Latency(props: { ms?: number; policy: Policy }) {
@@ -53,10 +53,36 @@ export function Counts(props: {
   )
 }
 
+export const probePattern =
+  'opacity-70 bg-[repeating-linear-gradient(135deg,transparent_0_2px,var(--card)_2px_4px)]'
+
+export function LastRequest(props: { at?: number; now: number }) {
+  const { t } = useTranslation()
+  if (!props.at) return null
+  const time = dayjs.unix(props.at)
+  return (
+    <div className='text-muted-foreground flex flex-wrap items-center gap-x-1 text-sm'>
+      {t('Last request')}
+      <time
+        dateTime={time.toISOString()}
+        title={time.format('YYYY-MM-DD HH:mm:ss')}
+      >
+        {time.format('MM-DD HH:mm')}
+      </time>
+      {props.at < props.now - 900 && (
+        <span className={tones.warning}>{t('Stale')}</span>
+      )}
+    </div>
+  )
+}
+
 export function Timeline(props: {
   policy: Policy
   label: string
   series: Bucket[]
+  probes?: Bucket[]
+  model?: string
+  recent?: boolean
   now: number
 }) {
   const { t } = useTranslation()
@@ -64,8 +90,20 @@ export function Timeline(props: {
   const [open, setOpen] = useState(false)
   const tooltipId = useId()
   const series = props.series
-  const index = active?.index ?? series.length - 1
-  const point = series[index]
+  const policy = props.recent
+    ? { ...props.policy, ...requestBlockRules }
+    : props.policy
+  const probes =
+    props.probes &&
+    new Map(
+      props.probes
+        .filter((bucket) => bucket.total)
+        .map((bucket) => [bucket.at, bucket])
+    )
+  const index = Math.min(active?.index ?? Infinity, series.length - 1)
+  const request = series[index]
+  const probe = request?.total === 0 && probes?.get(request.at)
+  const point = probe || request
   if (!point) {
     return (
       <span className='text-muted-foreground'>
@@ -73,7 +111,10 @@ export function Timeline(props: {
       </span>
     )
   }
-  const end = series[index + 1]?.at ?? props.now
+  const end = request.end_at || series[index + 1]?.at || props.now
+  const timeFormat = props.recent ? 'YYYY-MM-DD HH:mm:ss' : 'MM-DD HH:mm'
+  const source = probe ? t('Active probes') : props.label
+  const label = props.model ? `${props.model} · ${props.label}` : props.label
   return (
     <Tooltip open={open} onOpenChange={setOpen} disableHoverablePopup>
       <TooltipTrigger
@@ -82,7 +123,7 @@ export function Timeline(props: {
         onPointerLeave={() => setOpen(false)}
         onBlur={() => setOpen(false)}
         aria-describedby={open ? tooltipId : undefined}
-        aria-label={`${props.label} · ${t('Use arrow keys to explore the timeline')}`}
+        aria-label={`${label} · ${t('Use arrow keys to explore the timeline')}`}
         className='focus-visible:ring-ring flex h-6 min-w-0 cursor-help items-center rounded-sm focus-visible:ring-2'
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -99,43 +140,53 @@ export function Timeline(props: {
         }}
         onClick={() => setOpen(true)}
       >
-        {series.map((bucket, i) => (
-          <span
-            key={props.now - bucket.at}
-            aria-hidden='true'
-            className='flex h-full min-w-0 flex-1 items-center px-px'
-            onPointerEnter={(event) => {
-              setActive({ index: i, anchor: event.currentTarget })
-              setOpen(true)
-            }}
-            onPointerDown={(event) =>
-              setActive({ index: i, anchor: event.currentTarget })
-            }
-          >
+        {series.map((bucket, i) => {
+          const fallback = !bucket.total && probes?.get(bucket.at)
+          return (
             <span
-              className={cn(
-                'pointer-events-none h-4 w-full rounded-[3px]',
-                colors[health(bucket, props.policy)],
-                open &&
-                  index === i &&
-                  'ring-foreground/50 ring-2 ring-offset-1 ring-offset-card'
-              )}
-            />
-          </span>
-        ))}
+              key={props.recent ? series.length - i : props.now - bucket.at}
+              aria-hidden='true'
+              className='flex h-full min-w-0 flex-1 items-center px-px'
+              onPointerEnter={(event) => {
+                setActive({ index: i, anchor: event.currentTarget })
+                setOpen(true)
+              }}
+              onPointerDown={(event) =>
+                setActive({ index: i, anchor: event.currentTarget })
+              }
+            >
+              <span
+                className={cn(
+                  'pointer-events-none h-4 w-full rounded-[3px]',
+                  colors[health(fallback || bucket, policy)],
+                  fallback && probePattern,
+                  open &&
+                    index === i &&
+                    'ring-foreground/50 ring-2 ring-offset-1 ring-offset-card'
+                )}
+              />
+            </span>
+          )
+        })}
       </TooltipTrigger>
       <TooltipContent
         role='tooltip'
         id={tooltipId}
         aria-live='polite'
         anchor={active?.anchor}
-        className='pointer-events-none grid gap-1 py-2 tabular-nums'
+        className='pointer-events-none grid gap-1 py-2 text-sm wrap-anywhere tabular-nums'
       >
         <span>
-          {props.label} · {dayjs.unix(point.at).format('MM-DD HH:mm')} –{' '}
-          {dayjs.unix(end).format('MM-DD HH:mm')}
+          {props.model && `${props.model} · `}
+          {source}
         </span>
-        <Counts point={point} policy={props.policy} />
+        {point.at > 0 && (
+          <span>
+            {dayjs.unix(point.at).format(timeFormat)} –{' '}
+            {dayjs.unix(end).format(timeFormat)}
+          </span>
+        )}
+        <Counts point={point} policy={policy} />
       </TooltipContent>
     </Tooltip>
   )

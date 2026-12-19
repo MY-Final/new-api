@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import dayjs from 'dayjs'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
@@ -104,7 +105,7 @@ it('keeps real request rates separate from probes and excludes private fields fr
   ).toBeNull()
   expect(screen.getByText('90% – < 98%')).toBeVisible()
   expect(card.getByText('95%')).toBeVisible()
-  expect(card.getByText('0%')).toBeVisible()
+  expect(card.queryByText('0%')).toBeNull()
   expect(card.getByText('620ms')).toBeVisible()
   expect(card.queryByText('850ms')).toBeNull()
   await user.click(card.getByRole('button', { name: 'View details' }))
@@ -362,13 +363,14 @@ it('allows manual refresh while paused and requests the chosen interval', async 
   )
 })
 
-it('keeps independent model timelines in one group card with only the scheduled probe', async () => {
+it('keeps independent model timelines with separate probe details', async () => {
   const { user } = setup(undefined, [
     target,
     {
       ...target,
       model: 'second',
       probe_enabled: false,
+      probes: [],
       categories: [],
       requests: [{ at: now - 3600, total: 5, failed: 5 }],
       window_ttft_ms: 420,
@@ -381,7 +383,7 @@ it('keeps independent model timelines in one group card with only the scheduled 
   expect(
     card.getByRole('button', { name: /second · Real requests/ }).children
   ).toHaveLength(1)
-  expect(card.getAllByRole('button', { name: /Active probes/ })).toHaveLength(1)
+  expect(card.queryByRole('button', { name: /Active probes/ })).toBeNull()
   expect(card.getByText('25 requests · 6 failed')).toBeVisible()
   await user.click(card.getByRole('button', { name: 'second' }))
   const dialog = within(await screen.findByRole('dialog'))
@@ -391,7 +393,7 @@ it('keeps independent model timelines in one group card with only the scheduled 
   expect(dialog.getByText(/850ms/)).toBeVisible()
 })
 
-it('aligns group cards, orders by category and counts each matching group once', async () => {
+it('expands natural-height cards and counts each mixed group in one section', async () => {
   const code = { id: 'code', name: 'Code', sort: 0, icon: '', color: '#333' }
   const { user } = setup(undefined, [
     { ...target, group: 'alpha' },
@@ -402,13 +404,25 @@ it('aligns group cards, orders by category and counts each matching group once',
   ])
   const cards = await screen.findAllByRole('article')
   expect(cards).toHaveLength(2)
-  expect(cards[0].parentElement).toHaveClass('items-stretch')
+  expect(cards[0].parentElement).toHaveClass('items-start')
+  expect(screen.getByRole('heading', { name: 'Code 1' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: 'Text 1' })).toBeVisible()
   const mixed = within(cards[0])
   expect(mixed.getByRole('heading', { name: 'mixed' })).toBeVisible()
-  expect(mixed.getByRole('group', { name: 'Models' })).toHaveClass(
+  expect(mixed.getByRole('group', { name: 'Models' })).not.toHaveClass(
     'overflow-y-auto'
   )
-  expect(mixed.getByRole('button', { name: 'fourth' })).toBeInTheDocument()
+  expect(mixed.queryByRole('button', { name: 'fourth' })).toBeNull()
+  const expand = mixed.getByRole('button', {
+    name: 'Show all models',
+    expanded: false,
+  })
+  expand.focus()
+  await user.keyboard('{Enter}')
+  expect(expand).toHaveAttribute('aria-expanded', 'true')
+  expect(mixed.getByRole('button', { name: 'fourth' })).toBeVisible()
+  await user.click(expand)
+  expect(mixed.queryByRole('button', { name: 'fourth' })).toBeNull()
   expect(
     screen.getByRole('button', { name: /All categories/ })
   ).toHaveTextContent('2')
@@ -455,8 +469,87 @@ it('counts a multi-category target once and preserves long model names when regr
     screen.getByRole('heading', { name: /model-with-a-long-name/ })
   ).toHaveTextContent(model)
   expect(screen.getByRole('article').parentElement).toHaveClass(
-    'grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))]'
+    'grid-cols-subgrid',
+    'items-start'
   )
+})
+
+it('fills only matching empty blocks and excludes probe samples in real-only mode', async () => {
+  const { user } = setup(undefined, [
+    {
+      ...target,
+      requests: [target.requests[0], { at: now - 3600, total: 0, failed: 0 }],
+      probes: [...target.probes, { at: now - 7200, total: 2, failed: 2 }],
+    },
+    {
+      ...target,
+      model: 'other',
+      requests: [{ at: now - 3600, total: 0, failed: 0 }],
+      probes: [],
+    },
+  ])
+  const timeline = await screen.findByRole('button', {
+    name: /sample-model · Real requests/,
+  })
+  expect(screen.getByText('12 requests · 0 failed')).toBeVisible()
+  expect(screen.getByText('Probes fill gaps only')).toBeVisible()
+  await user.hover(timeline.children[0])
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Real requests')
+  expect(screen.getByRole('tooltip')).toHaveTextContent('12 succeeded')
+  await user.hover(timeline.children[1])
+  expect(screen.getByRole('tooltip')).toHaveTextContent('Active probes')
+  expect(screen.getByRole('tooltip')).toHaveTextContent('2 failed')
+  await user.click(
+    screen.getByRole('switch', { name: 'Hide models without samples' })
+  )
+  expect(screen.queryByRole('button', { name: 'other' })).toBeNull()
+  await user.click(screen.getByRole('switch', { name: 'Real requests only' }))
+  await user.hover(timeline.children[1])
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('No samples')
+  expect(screen.queryByText('Probes fill gaps only')).toBeNull()
+})
+
+it('requests the latest samples and uses actual block endpoints with a stale marker', async () => {
+  const { user, get } = setup(undefined, [{ ...target, model: 'gpt-image-1' }])
+  await screen.findByRole('heading', { name: 'Images 1' })
+  const targets = [
+    {
+      ...target,
+      model: 'gpt-image-1',
+      last_request_at: now - 3600,
+      requests: [
+        { at: now - 7200, end_at: now - 3600, total: 5, failed: 1 },
+        ...Array.from({ length: 19 }, () => ({ at: 0, total: 0, failed: 0 })),
+      ],
+      probes: [],
+    },
+  ]
+  get.mockResolvedValueOnce({ data: { success: true, data: { now, targets } } })
+  await user.click(screen.getByRole('button', { name: /Time range/ }))
+  await user.click(
+    await screen.findByRole('option', { name: 'Latest 100 requests' })
+  )
+  const timeline = await screen.findByRole('button', { name: /Real requests/ })
+  expect(get).toHaveBeenLastCalledWith('/api/channel-status', {
+    params: { hours: 'recent' },
+  })
+  expect(timeline.children).toHaveLength(20)
+  expect(timeline.children[0].firstElementChild).toHaveClass('bg-yellow-400')
+  expect(
+    screen.getByRole('switch', { name: 'Real requests only' })
+  ).toBeChecked()
+  expect(screen.getByText('Stale')).toBeVisible()
+  expect(
+    screen.getByText('Last request').querySelector('time')
+  ).toHaveAttribute('datetime', new Date((now - 3600) * 1000).toISOString())
+  await user.hover(timeline.children[0])
+  const tooltip = await screen.findByRole('tooltip')
+  expect(tooltip).toHaveTextContent('4 succeeded · 1 failed')
+  expect(tooltip).toHaveTextContent(
+    dayjs.unix(now - 3600).format('YYYY-MM-DD HH:mm:ss')
+  )
+  await user.hover(timeline.children[1])
+  expect(tooltip).not.toHaveTextContent('1970')
 })
 
 it('shows the hovered block and supports keyboard navigation between intervals', async () => {

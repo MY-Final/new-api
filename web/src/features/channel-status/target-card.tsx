@@ -23,7 +23,7 @@ import {
   tones,
   totals,
 } from './status'
-import { Counts, Latency, Timeline } from './timeline'
+import { Counts, LastRequest, Latency, Timeline } from './timeline'
 import type { Category, Target } from './types'
 import { useHealthLabels, useErrorLabels } from './use-health-labels'
 
@@ -57,7 +57,7 @@ export const TargetCard = memo(function TargetCard(props: {
   const probes = totals(item.probes)
   const start = item.requests[0]?.at ?? item.probes[0]?.at
   return (
-    <article className='bg-card text-card-foreground min-w-0 rounded-xl border p-4 text-xs tabular-nums shadow-xs'>
+    <article className='bg-card text-card-foreground min-w-0 rounded-xl border p-3 text-sm tabular-nums shadow-xs'>
       <div className='flex flex-wrap items-center gap-2'>
         <h4
           className='truncate text-base font-semibold'
@@ -66,7 +66,7 @@ export const TargetCard = memo(function TargetCard(props: {
           {channel || item.group}
         </h4>
         {!channel && (
-          <GroupMultiplierBadge ratio={item.ratio} className='text-xs' />
+          <GroupMultiplierBadge ratio={item.ratio} className='text-sm' />
         )}
         <span
           className={cn(
@@ -95,6 +95,7 @@ export const TargetCard = memo(function TargetCard(props: {
       </div>
       {channel && (
         <div className='text-muted-foreground mt-2 space-y-1'>
+          <LastRequest at={item.last_request_at} now={props.now} />
           <p className='truncate' title={item.model}>
             {t('Test Model')} ·{' '}
             {item.probe_supported ? item.model : t('Passive monitoring only')}
@@ -138,7 +139,7 @@ export const TargetCard = memo(function TargetCard(props: {
           </dd>
         </div>
         <div>
-          <dt title={props.period}>{t('TTFT P50')}</dt>
+          <dt title={t('TTFT P50')}>{t('First token')}</dt>
           <dd className='text-foreground mt-1 text-lg font-semibold'>
             <Latency ms={item.p50_ttft_ms} policy={props.policy} />
           </dd>
@@ -175,7 +176,7 @@ export const TargetCard = memo(function TargetCard(props: {
             />
           </>
         )}
-        <div className='col-start-2 flex justify-between text-[11px]'>
+        <div className='col-start-2 flex justify-between text-sm'>
           <span>
             {start != null && dayjs.unix(start).format('MM-DD HH:mm')}
           </span>
@@ -192,7 +193,7 @@ export const TargetCard = memo(function TargetCard(props: {
         <Button
           variant='link'
           size='sm'
-          className='px-0'
+          className='px-0 text-sm'
           aria-haspopup='dialog'
           onClick={() => props.onDetails(targetKey(item))}
         >
@@ -210,6 +211,8 @@ export function TargetDetails(props: {
   targets: Target[]
   period: string
   admin: boolean
+  combined: boolean
+  now: number
   onDetails: (key: string) => void
   onClose: () => void
 }) {
@@ -250,7 +253,7 @@ export function TargetDetails(props: {
                 key={row.model}
                 size='sm'
                 variant={row === item ? 'default' : 'outline'}
-                className='max-w-full'
+                className='max-w-full text-sm'
                 aria-pressed={row === item}
                 onClick={() => props.onDetails(targetKey(row))}
               >
@@ -260,6 +263,7 @@ export function TargetDetails(props: {
           </div>
         )}
         <div className='bg-muted/60 rounded-lg p-3'>
+          <LastRequest at={item.last_request_at} now={props.now} />
           <h4 className='font-medium'>
             {t('Real requests')} · {t('Last 15 minutes')}
             {item.recent.total >= props.policy.min_samples &&
@@ -295,7 +299,7 @@ export function TargetDetails(props: {
             </div>
           </dl>
           {props.admin && !!item.timing_samples && (
-            <div className='mt-2 flex flex-wrap gap-x-4 text-xs'>
+            <div className='mt-2 flex flex-wrap gap-x-4 text-sm'>
               <span className={tones.fluctuating}>
                 ≥ {formatLatency(props.policy.slow_ms)}:{' '}
                 {formatNumber(item.slow_samples ?? 0, locale)}
@@ -308,7 +312,10 @@ export function TargetDetails(props: {
           )}
           {props.admin && <ErrorBreakdown target={item} />}
         </div>
-        {(props.admin || item.probe_enabled) && (
+        {(props.admin ||
+          (props.combined &&
+            (item.probe_enabled ||
+              item.probes.some((bucket) => bucket.total)))) && (
           <div className='rounded-lg border p-3'>
             <h4 className='font-medium'>
               {t('Active probes')} · {props.period}

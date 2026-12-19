@@ -38,7 +38,20 @@ export const colors = {
   idle: 'bg-muted-foreground/25',
 }
 export type Health = keyof typeof colors
-export function health(point: Counts, policy: Policy): Health {
+
+// Five observations have discrete outcomes: 5, 4, 3, or fewer successes.
+// The availability badge and the period totals retain the configured rules.
+export const requestBlockRules = {
+  healthy: 100,
+  warning: 80,
+  critical: 60,
+  min_samples: 1,
+}
+
+export function health(
+  point: Counts,
+  policy: typeof requestBlockRules
+): Health {
   if (!point.total) return 'idle'
   if (point.total < policy.min_samples) return 'insufficient'
   const success = (point.total - point.failed) * 100
@@ -80,7 +93,9 @@ export function partitionTargets(
   categoryId: string,
   status: Health | 'all',
   view: View,
-  policy: Policy
+  policy: Policy,
+  hideEmpty = false,
+  includeProbes = false
 ) {
   const term = search.trim().toLowerCase()
   const categories = new Map<
@@ -99,6 +114,13 @@ export function partitionTargets(
     idle: 0,
   }
   for (const target of targets) {
+    if (
+      hideEmpty &&
+      !target.requests.some((bucket) => bucket.total) &&
+      !(includeProbes && target.probes.some((bucket) => bucket.total))
+    ) {
+      continue
+    }
     const list = target.categories
     const countKey = view === 'group' ? target.group : targetKey(target)
     const matched =
@@ -141,29 +163,47 @@ export function partitionTargets(
       if (status !== 'all' && status !== current) cards.delete(key)
     }
     if (!cards.size) sections.delete(name)
-    else if (view === 'group') {
-      // Sort on the most represented category, keeping mixed groups intact.
-      const ranked = Array.from(cards, ([key, rows]) => {
-        const weights = new Map<string, { category: Category; count: number }>()
-        for (const row of rows) {
-          for (const category of row.categories) {
-            const weight = weights.get(category.id) ?? { category, count: 0 }
-            weight.count++
-            weights.set(category.id, weight)
-          }
+  }
+  if (view === 'group') {
+    const cards = sections.get('') ?? new Map<string, Target[]>()
+    sections.clear()
+    // Sort on the most represented category, keeping mixed groups intact.
+    const ranked = Array.from(cards, ([key, rows]) => {
+      const weights = new Map<string, { category: Category; count: number }>()
+      for (const row of rows) {
+        for (const category of row.categories) {
+          const weight = weights.get(category.id) ?? { category, count: 0 }
+          weight.count++
+          weights.set(category.id, weight)
         }
-        const primary = [...weights.values()].sort(
-          (a, b) => b.count - a.count || a.category.sort - b.category.sort
-        )[0]?.category
-        return { key, rows, primary }
-      })
-      ranked.sort(
-        (a, b) =>
-          (a.primary?.sort ?? Infinity) - (b.primary?.sort ?? Infinity) ||
-          (a.primary?.id ?? '').localeCompare(b.primary?.id ?? '') ||
-          b.rows.length - a.rows.length
-      )
-      sections.set(name, new Map(ranked.map(({ key, rows }) => [key, rows])))
+      }
+      const primary = [...weights.values()]
+        .sort((a, b) => b.count - a.count || a.category.sort - b.category.sort)
+        .find(
+          ({ category }) => !categoryId || category.id === categoryId
+        )?.category
+      return { key, rows, primary }
+    })
+    ranked.sort(
+      (a, b) =>
+        (a.primary?.sort ?? Infinity) - (b.primary?.sort ?? Infinity) ||
+        (a.primary?.id ?? '').localeCompare(b.primary?.id ?? '') ||
+        b.rows.length - a.rows.length
+    )
+    for (const { key, rows, primary } of ranked) {
+      const imageGroup =
+        !categoryId &&
+        rows.every(
+          (row) =>
+            row.categories.some((category) => category.id === 'image') ||
+            /(?:^|[-_/.])(?:image|imagen|dall-e|flux|stable-diffusion|midjourney)(?:[-_/.]|$)/i.test(
+              row.model
+            )
+        )
+      const id = imageGroup ? 'image' : (primary?.id ?? '')
+      const groupCards = sections.get(id) ?? new Map<string, Target[]>()
+      groupCards.set(key, rows)
+      sections.set(id, groupCards)
     }
   }
   return {
@@ -172,6 +212,10 @@ export function partitionTargets(
     categories: [...categories.values()]
       .map(({ category, keys }) => ({ category, count: keys.size }))
       .sort((a, b) => a.category.sort - b.category.sort),
-    sections: [...sections.entries()],
+    sections: Array.from(sections, ([key, cards]) => ({
+      key,
+      cards,
+      category: view === 'group' ? categories.get(key)?.category : undefined,
+    })),
   }
 }

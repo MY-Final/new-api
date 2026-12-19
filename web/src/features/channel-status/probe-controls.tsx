@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Radar } from 'lucide-react'
+import { ListChecks, Radar } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -40,6 +40,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { ProbeHistoryControls } from './probe-history-controls'
 import type { Target } from './types'
 
 const intervals = [5, 15, 30, 60]
@@ -61,10 +62,51 @@ type Destination = Settings['targets'][number]
 type Props = { targets: readonly Target[]; onRefresh: () => void }
 const path = '/api/channel-status/probes'
 const targetKey = (item: Destination) => String(item.channel_id)
+type Channel = {
+  value: string
+  label: string
+  target: Destination
+  models: string[]
+}
+type Channels = Map<string, Channel>
+type Result = Destination & { ok: boolean; error?: string; ttft_ms?: number }
+
+function probeChannels(targets: readonly Target[]): Channels {
+  const channels: Channels = new Map()
+  for (const row of targets) {
+    if (!row.channel_id || !row.probe_supported) continue
+    const value = String(row.channel_id)
+    const previous = channels.get(value)
+    const models = [
+      ...new Set(
+        [
+          ...(previous?.models ?? []),
+          ...(row.probe_models ?? [row.model]),
+        ].filter(Boolean)
+      ),
+    ]
+    if (!models.length) continue
+    channels.set(value, {
+      value,
+      label: `#${value} ${row.channel_name ?? ''}`,
+      models,
+      target: previous?.target ?? {
+        channel_id: row.channel_id,
+        model: models.includes(row.model) ? row.model : models[0],
+      },
+    })
+  }
+  return channels
+}
 
 export function ProbeControls(props: Props) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [batch, setBatch] = useState(false)
+  const available = useMemo(
+    () => probeChannels(open || batch ? props.targets : []),
+    [open, batch, props.targets]
+  )
   const userId = useAuthStore((state) => state.auth.user?.id)
   const query = useQuery({
     queryKey: ['channel-status-probes', userId],
@@ -76,15 +118,27 @@ export function ProbeControls(props: Props) {
   })
   return (
     <>
-      <Button variant='outline' size='sm' onClick={() => setOpen(true)}>
+      <Button variant='outline' onClick={() => setOpen(true)}>
         <Radar />
         {t('Probe settings')}
       </Button>
+      <Button variant='outline' onClick={() => setBatch(true)}>
+        <ListChecks />
+        {t('Batch probe')}
+      </Button>
+      <ProbeHistoryControls {...props} />
+      {batch && (
+        <BatchProbe
+          available={available}
+          onRefresh={props.onRefresh}
+          onClose={() => setBatch(false)}
+        />
+      )}
       {open && (
         <Dialog
           open
           title={t('Probe settings')}
-          contentClassName='sm:max-w-xl'
+          contentClassName='h-[720px] overflow-y-hidden sm:w-[960px] sm:max-w-[calc(100%-2rem)]'
           onOpenChange={setOpen}
           description={t(
             'Probes send real requests to the upstream provider and may incur charges.'
@@ -98,7 +152,8 @@ export function ProbeControls(props: Props) {
           )}
           {query.isSuccess && !query.isFetching && (
             <ProbeForm
-              {...props}
+              onRefresh={props.onRefresh}
+              available={available}
               settings={query.data}
               onClose={() => setOpen(false)}
             />
@@ -109,7 +164,237 @@ export function ProbeControls(props: Props) {
   )
 }
 
-function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
+type ProbeDialogProps = {
+  available: Channels
+  onRefresh: () => void
+  onClose: () => void
+}
+
+function TargetPicker(props: {
+  available: Channels
+  targets: Destination[]
+  disabled: boolean
+  onChange: (value: Destination[]) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <>
+      <FormControl>
+        <MultiSelect
+          options={[...props.available.values()]}
+          selected={props.targets.map(targetKey)}
+          maxVisibleChips={5}
+          disabled={props.disabled}
+          placeholder={t('Select a channel')}
+          onChange={(keys) => {
+            if (keys.length > 10 && keys.length > props.targets.length) {
+              toast.error(t('Select up to 10 targets.'))
+              return
+            }
+            const previous = new Map(
+              props.targets.map((value) => [targetKey(value), value])
+            )
+            props.onChange(
+              [...new Set(keys)].flatMap(
+                (key) =>
+                  previous.get(key) ?? props.available.get(key)?.target ?? []
+              )
+            )
+          }}
+        />
+      </FormControl>
+      {props.targets.map((item, index) => {
+        const channel = props.available.get(targetKey(item))
+        if (!channel) return null
+        const id = `probe-model-${item.channel_id}`
+        return (
+          <div
+            key={id}
+            className='grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'
+          >
+            <Label htmlFor={id} className='min-w-0'>
+              <span className='truncate' title={channel.label}>
+                {channel.label}
+              </span>
+              <span className='sr-only'>{t('Test Model')}</span>
+            </Label>
+            <Combobox
+              id={id}
+              disabled={props.disabled}
+              options={channel.models.map((value) => ({ value, label: value }))}
+              value={item.model}
+              onValueChange={(model) => {
+                if (model) {
+                  props.onChange(
+                    props.targets.map((target, i) =>
+                      i === index ? { ...target, model } : target
+                    )
+                  )
+                }
+              }}
+            />
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+const batchSchema = z.object({ targets: schema.shape.targets.min(1).max(10) })
+
+function BatchProbe(props: ProbeDialogProps) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const client = useQueryClient()
+  const [confirm, setConfirm] = useState(false)
+  const form = useForm<z.infer<typeof batchSchema>>({
+    resolver: zodResolver(batchSchema),
+    defaultValues: { targets: [] },
+  })
+  const targets = useWatch({ control: form.control, name: 'targets' })
+  const valid =
+    targets.length > 0 &&
+    targets.length <= 10 &&
+    targets.every((item) =>
+      props.available.get(targetKey(item))?.models.includes(item.model)
+    )
+  const count = t('Upstream requests: {{total}}', {
+    total: formatNumber(targets.length, locale),
+  })
+  const warning = t(
+    'Probes send real requests to the upstream provider and may incur charges.'
+  )
+  const run = useMutation({
+    retry: false,
+    mutationFn: async (selection: Destination[]): Promise<Result[]> => {
+      const response = await api.post(
+        '/api/channel-status/probe/batch',
+        { targets: selection, confirm: true },
+        { timeout: 120000 }
+      )
+      return requireServerSuccess(response.data).data.results
+    },
+    onSuccess: () => {
+      props.onRefresh()
+      void client.invalidateQueries({ queryKey: ['channel-status-history'] })
+    },
+    onError: (error) => handleServerError(error),
+    onSettled: () => setConfirm(false),
+  })
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !run.isPending) props.onClose()
+      }}
+      title={t('Batch probe')}
+      description={warning}
+      contentClassName='h-[720px] overflow-y-hidden sm:w-[960px] sm:max-w-[calc(100%-2rem)]'
+      footer={
+        <>
+          <p className='me-auto text-sm' aria-live='polite'>
+            {count}
+          </p>
+          <Button
+            form='batch-probe'
+            type='submit'
+            disabled={!valid || run.isPending}
+          >
+            {t('Run now')}
+          </Button>
+        </>
+      }
+    >
+      <Form {...form}>
+        <form
+          id='batch-probe'
+          className='grid gap-4'
+          onSubmit={form.handleSubmit(() => setConfirm(true))}
+        >
+          {run.data && (
+            <ul
+              role='status'
+              className='divide-y rounded-lg border px-3 text-sm'
+            >
+              {run.data.map((result) => (
+                <li
+                  key={result.channel_id}
+                  className='flex flex-wrap justify-between gap-2 py-2 wrap-anywhere'
+                >
+                  <span>
+                    #{result.channel_id} · {result.model}
+                  </span>
+                  <span className={result.ok ? '' : 'text-destructive'}>
+                    {result.ok ? t('Probe succeeded') : t('Test failed')}{' '}
+                    {result.ttft_ms != null &&
+                      `${t('First token')} ${formatLatency(result.ttft_ms)}`}{' '}
+                    {result.error && t(result.error)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <FormField
+            control={form.control}
+            name='targets'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>
+                  {t('Probe targets')} · {formatNumber(targets.length, locale)}{' '}
+                  / 10
+                </FormLabel>
+                <TargetPicker
+                  available={props.available}
+                  targets={field.value}
+                  disabled={run.isPending}
+                  onChange={(next) => {
+                    field.onChange(next)
+                    run.reset()
+                  }}
+                />
+                {targets.length > 0 && !valid && (
+                  <p role='alert'>
+                    {t(
+                      'Select at least one available target and remove unavailable targets.'
+                    )}
+                  </p>
+                )}
+              </FormItem>
+            )}
+          />
+        </form>
+      </Form>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={(open) => {
+          if (!run.isPending) setConfirm(open)
+        }}
+        title={t('Batch probe')}
+        desc={
+          <>
+            <p>{warning}</p>
+            <p>{count}</p>
+            <ul className='max-h-[40dvh] overflow-y-auto wrap-anywhere'>
+              {targets.map((item) => (
+                <li key={item.channel_id}>
+                  {props.available.get(targetKey(item))?.label} · {item.model}
+                </li>
+              ))}
+            </ul>
+          </>
+        }
+        confirmText={t('Test')}
+        disabled={!valid}
+        isLoading={run.isPending}
+        handleConfirm={() => {
+          if (valid && !run.isPending) run.mutate(targets)
+        }}
+      />
+    </Dialog>
+  )
+}
+
+function ProbeForm(props: ProbeDialogProps & { settings: Settings }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const client = useQueryClient()
@@ -124,26 +409,7 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
   const [single, setSingle] = useState<string | null>(null)
   const [singleModel, setSingleModel] = useState('')
   const [confirm, setConfirm] = useState(false)
-  // Each channel gets one representative model, independent of group count.
-  const available = useMemo(() => {
-    const byKey = new Map<
-      string,
-      { value: string; label: string; target: Destination; models: string[] }
-    >()
-    for (const row of props.targets) {
-      if (!row.channel_id || !row.probe_supported) continue
-      const target = { channel_id: row.channel_id, model: row.model }
-      const value = targetKey(target)
-      if (byKey.has(value)) continue
-      byKey.set(value, {
-        value,
-        label: `#${row.channel_id} ${row.channel_name ?? ''}`,
-        models: row.probe_models ?? [row.model],
-        target,
-      })
-    }
-    return byKey
-  }, [props.targets])
+  const available = props.available
   const options = [...available.values()]
   const selected = single ? available.get(single) : undefined
   const save = useMutation({
@@ -170,6 +436,7 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
     onSuccess: (result) => {
       if (result.ok) toast.success(t('Probe succeeded'))
       else toast.error(t('Test failed'))
+      void client.invalidateQueries({ queryKey: ['channel-status-history'] })
       props.onRefresh()
     },
     onError: (error) => handleServerError(error),
@@ -231,7 +498,7 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
           </div>
         )}
         {run.data && (
-          <p role='status' className='text-muted-foreground text-xs'>
+          <p role='status' className='text-muted-foreground text-sm'>
             {run.data.ok ? t('Probe succeeded') : t('Test failed')}{' '}
             {run.data.ttft_ms
               ? `${t('First token')} ${formatLatency(run.data.ttft_ms)}`
@@ -294,64 +561,14 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
                   {t('Probe targets')} · {formatNumber(targets.length, locale)}{' '}
                   / 10
                 </FormLabel>
-                <FormControl>
-                  <MultiSelect
-                    options={options}
-                    selected={field.value.map(targetKey)}
-                    maxVisibleChips={5}
-                    disabled={busy}
-                    placeholder={t('Select a channel')}
-                    onChange={(keys) => {
-                      const previous = new Map(
-                        field.value.map((value) => [targetKey(value), value])
-                      )
-                      field.onChange(
-                        keys.flatMap(
-                          (key) =>
-                            previous.get(key) ??
-                            available.get(key)?.target ??
-                            []
-                        )
-                      )
-                    }}
-                  />
-                </FormControl>
-                {field.value.map((item, index) => {
-                  const channel = available.get(targetKey(item))
-                  if (!channel) return null
-                  const id = `probe-model-${item.channel_id}`
-                  return (
-                    <div
-                      key={id}
-                      className='grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'
-                    >
-                      <Label htmlFor={id} className='min-w-0'>
-                        <span className='truncate' title={channel.label}>
-                          {channel.label}
-                        </span>
-                        <span className='sr-only'>{t('Test Model')}</span>
-                      </Label>
-                      <Combobox
-                        id={id}
-                        disabled={busy}
-                        options={channel.models.map((value) => ({
-                          value,
-                          label: value,
-                        }))}
-                        value={item.model}
-                        onValueChange={(model) => {
-                          if (model) {
-                            form.setValue(`targets.${index}.model`, model, {
-                              shouldDirty: true,
-                            })
-                          }
-                        }}
-                      />
-                    </div>
-                  )
-                })}
+                <TargetPicker
+                  available={available}
+                  targets={field.value}
+                  disabled={busy}
+                  onChange={field.onChange}
+                />
                 {invalidSelection && (
-                  <p role='alert' className='text-destructive text-xs'>
+                  <p role='alert' className='text-destructive text-sm'>
                     {targets.length > 10
                       ? t('Select up to 10 targets.')
                       : t(

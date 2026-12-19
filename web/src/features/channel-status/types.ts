@@ -1,5 +1,6 @@
 export type Bucket = {
   at: number
+  end_at?: number
   total: number
   failed: number
   ttft_ms?: number
@@ -27,6 +28,7 @@ export type Target = {
   requests: Bucket[]
   probes: Bucket[]
   recent: Bucket
+  last_request_at?: number
   window_ttft_ms?: number
   p50_ttft_ms?: number
   p95_ttft_ms?: number
@@ -39,5 +41,5 @@ export type Target = {
 }
 
 export type Category = Target['categories'][number]
-export type WindowHours = 1 | 24 | 168
+export type WindowHours = 1 | 24 | 168 | 'recent'
 export type View = 'model' | 'group' | 'channel'
