@@ -47,6 +47,7 @@ type trafficRequest struct {
 type trafficHistory struct {
 	sync.Mutex
 	db                     *gorm.DB
+	attribution            model.StatusAttribution
 	from, until, refreshed int64
 	groups                 []string
 	minutes                []*trafficMinute
@@ -62,7 +63,7 @@ const maxCachedTrafficSamples = 250_000
 // The cache is rebuilt periodically to reconcile deletions and late imports.
 // Re-read the entire 15-minute live window for delayed log writes. A retry
 // completed after the overlap must also supersede the earlier minute's entry.
-func (h *trafficHistory) load(ctx context.Context, groups []string, admin bool, since, now int64) ([]*trafficMinute, error) {
+func (h *trafficHistory) load(ctx context.Context, groups []string, admin bool, since, now int64, attribution model.StatusAttribution) ([]*trafficMinute, error) {
 	h.Lock()
 	defer h.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -73,7 +74,7 @@ func (h *trafficHistory) load(ctx context.Context, groups []string, admin bool, 
 	var history []*trafficMinute
 	var index map[trafficRequest]*trafficMinute
 	refreshed := now
-	if h.db == model.LOG_DB && now >= h.until && now-h.refreshed < 1800 && start >= h.from && h.until >= start && slices.Equal(groups, h.groups) {
+	if h.db == model.LOG_DB && h.attribution == attribution && now >= h.until && now-h.refreshed < 1800 && start >= h.from && h.until >= start && slices.Equal(groups, h.groups) {
 		refresh = max(h.from, h.until-h.until%60-900)
 		start = max(h.from, now-now%60-7*86400)
 		history, index, refreshed = h.minutes, h.index, h.refreshed
@@ -89,7 +90,7 @@ func (h *trafficHistory) load(ctx context.Context, groups []string, admin bool, 
 	}
 	updated := make(map[trafficKey]*trafficMinute)
 	replaced := make(map[*trafficMinute]map[string]bool)
-	err := model.VisitChannelStatusRequests(ctx, groups, refresh, now, admin, func(route model.StatusRoute, at int64, ok bool, first int64, reason, category, id string) {
+	err := attribution.VisitChannelStatusRequests(ctx, groups, refresh, now, admin, func(route model.StatusRoute, at int64, ok bool, first int64, reason, category, id string) {
 		if !ok && category == "" {
 			category = "other"
 		}
@@ -150,6 +151,7 @@ func (h *trafficHistory) load(ctx context.Context, groups []string, admin bool, 
 		}
 	}
 	h.db, h.from, h.until, h.refreshed = model.LOG_DB, start, now, refreshed
+	h.attribution = attribution
 	h.groups = slices.Clone(groups)
 	h.minutes, h.index = minutes, index
 	return minutes, nil
@@ -164,12 +166,12 @@ func (b *statusBucket) merge(total, failed, timed int, sum float64) {
 	}
 }
 
-func (data *channelStatus) aggregateTraffic(ctx context.Context, groups []string, byRoute map[model.StatusRoute]int, admin, usage bool, since, step int64) error {
+func (data *channelStatus) aggregateTraffic(ctx context.Context, groups []string, byRoute map[model.StatusRoute]int, admin, usage bool, since, step int64, attribution model.StatusAttribution) error {
 	history := &publicTraffic
 	if admin {
 		history = &channelTraffic
 	}
-	minutes, err := history.load(ctx, groups, admin, since, data.Now)
+	minutes, err := history.load(ctx, groups, admin, since, data.Now, attribution)
 	if err != nil {
 		return err
 	}

@@ -276,7 +276,8 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 			return
 		}
 	}
-	key, _ := common.Marshal([]any{hours, admin, usage, groups, policy, recentSelection, historyVersion})
+	attribution := model.StatusAttribution(!admin && !usage && common.GetEnvOrDefaultBool("PUBLIC_STATUS_SMART_ATTRIBUTION", true))
+	key, _ := common.Marshal([]any{hours, admin, usage, groups, policy, recentSelection, historyVersion, attribution})
 	value, err, _ := statusLoads.Do(string(key), func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 15*time.Second)
 		defer cancel()
@@ -290,7 +291,7 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 				return cached, nil
 			}
 		}
-		snapshot, err := loadChannelStatus(ctx, groups, admin, usage, count, step, time.Now().Unix(), policy, visible)
+		snapshot, err := loadChannelStatus(ctx, groups, admin, usage, count, step, time.Now().Unix(), policy, visible, attribution)
 		if err == nil && useCache {
 			if data, encodeErr := common.Marshal(snapshot); encodeErr == nil {
 				_ = common.RDB.Set(ctx, cacheKey, data, 25*time.Second).Err()
@@ -337,7 +338,7 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 	}})
 }
 
-func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, count int, step, now int64, policy statusPolicy, visible map[statusPair]bool) (channelStatus, error) {
+func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, count int, step, now int64, policy statusPolicy, visible map[statusPair]bool, attribution model.StatusAttribution) (channelStatus, error) {
 	result := channelStatus{Now: now, Targets: []statusTarget{}, Policy: policy}
 	if len(groups) == 0 {
 		return result, nil
@@ -458,7 +459,7 @@ func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, 
 			}
 		}
 	}
-	if err := result.aggregateTraffic(ctx, groups, byRoute, admin, usage, since, step); err != nil {
+	if err := result.aggregateTraffic(ctx, groups, byRoute, admin, usage, since, step, attribution); err != nil {
 		return result, err
 	}
 	if recent {
@@ -468,7 +469,7 @@ func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, 
 		}
 		for i := range result.Targets {
 			t := &result.Targets[i]
-			outcomes, err := model.RecentStatusRequests(ctx, t.Group, t.Model, channelsByTarget[i], policy.IgnoredErrors, now)
+			outcomes, err := attribution.RecentStatusRequests(ctx, t.Group, t.Model, channelsByTarget[i], policy.IgnoredErrors, now)
 			if err != nil {
 				return result, err
 			}

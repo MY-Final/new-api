@@ -283,7 +283,7 @@ func TestChannelStatusDashboard(t *testing.T) {
 			require.True(t, decodeAPIResponse(t, w).Success)
 			policy, err := readStatusPolicy(t.Context())
 			require.NoError(t, err)
-			view, err := loadChannelStatus(t.Context(), []string{"private"}, false, false, 12, 300, now, policy, nil)
+			view, err := loadChannelStatus(t.Context(), []string{"private"}, false, false, 12, 300, now, policy, nil, true)
 			require.NoError(t, err)
 			require.Len(t, view.Targets, 3)
 			for _, row := range view.Targets {
@@ -383,7 +383,7 @@ func TestChannelStatusDashboard(t *testing.T) {
 			}
 			samples = append(samples, model.Log{Group: "private", ModelName: "gpt-4.1", ChannelId: 1, Type: model.LogTypeError, Other: `{"status_code":502}`, RequestId: "past-100", CreatedAt: old + 140})
 			require.NoError(t, db.CreateInBatches(samples, 25).Error)
-			history, err := loadChannelStatus(t.Context(), []string{"private"}, false, false, 1, 900, now, policy, map[statusPair]bool{{"private", "gpt-4.1"}: true})
+			history, err := loadChannelStatus(t.Context(), []string{"private"}, false, false, 1, 900, now, policy, map[statusPair]bool{{"private", "gpt-4.1"}: true}, true)
 			require.NoError(t, err)
 			require.Len(t, history.Targets, 1)
 			hist := history.Targets[0]
@@ -410,6 +410,42 @@ func TestChannelStatusDashboard(t *testing.T) {
 			var recent channelStatus
 			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &recent))
 			require.Len(t, recent.Targets, 1)
+			t.Run("public-attribution", func(t *testing.T) {
+				encoded, err := common.Marshal(policy)
+				require.NoError(t, err)
+				require.NoError(t, db.Model(&model.Option{Key: model.ChannelStatusPolicyOption}).Update("value", string(encoded)).Error)
+				require.NoError(t, db.Create(&model.Log{Group: "default", ModelName: "gpt-x", ChannelId: 2, Type: model.LogTypeError, CreatedAt: now - 2, RequestId: "probe-input", Other: `{"status_code":400,"error_code":"integer_below_min_value"}`}).Error)
+				for _, mode := range []struct {
+					enabled string
+					count   int
+				}{{"false", 7}, {"true", 6}, {"false", 7}} {
+					t.Setenv("PUBLIC_STATUS_SMART_ATTRIBUTION", mode.enabled)
+					for _, hours := range []string{"recent", "24"} {
+						c, w := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/channel-status?hours="+hours, nil, 101)
+						GetChannelStatus(c)
+						var result channelStatus
+						require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &result))
+						require.Len(t, result.Targets, 1)
+						total := 0
+						for _, bucket := range result.Targets[0].Requests {
+							total += bucket.Total
+						}
+						assert.Equal(t, mode.count, total, "hours=%s enabled=%s", hours, mode.enabled)
+					}
+					c, w := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/channel-status/usage?hours=24", nil, 1)
+					c.Set("role", common.RoleRootUser)
+					GetStatusUsage(c)
+					var diagnostic channelStatus
+					require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &diagnostic))
+					var failures int
+					for _, target := range diagnostic.Targets {
+						if target.Group == "default" && target.Model == "gpt-x" {
+							failures = target.ErrorCounts["other"]
+						}
+					}
+					assert.Equal(t, 2, failures, "administrator usage must retain the input failure")
+				}
+			})
 			points := recent.Targets[0].Requests
 			require.Len(t, points, 20)
 			assert.Equal(t, 5, points[19].Total)

@@ -180,6 +180,10 @@ func statusLogQuery(ctx context.Context, groups []string, since, now int64) *gor
 // RecentStatusRequests returns the latest 100 eligible final outcomes, newest
 // first, with no date cutoff. Read extra pages only for retries and exclusions.
 func RecentStatusRequests(ctx context.Context, group, name string, channels []int, ignored []string, now int64) ([]StatusOutcome, error) {
+	return StatusAttribution(false).RecentStatusRequests(ctx, group, name, channels, ignored, now)
+}
+
+func (attribution StatusAttribution) RecentStatusRequests(ctx context.Context, group, name string, channels []int, ignored []string, now int64) ([]StatusOutcome, error) {
 	const pageSize = 128
 	query := statusLogQuery(ctx, []string{group}, 0, now).Where("model_name = ? AND channel_id IN ?", name, channels).Limit(pageSize)
 	seen := make(map[string]bool, 100)
@@ -197,7 +201,7 @@ func RecentStatusRequests(ctx context.Context, group, name string, channels []in
 				seen[row.RequestId] = true
 			}
 			meta := gjson.Parse(row.Other)
-			category := ChannelStatusCategory(row.Type, meta)
+			category := attribution.Category(row.Type, meta)
 			if slices.Contains(ignored, category) {
 				continue
 			}
@@ -225,6 +229,10 @@ type StatusOutcome struct {
 // VisitChannelStatusRequests streams newest first so each request contributes
 // its final outcome. Admins also see a failed channel when a fallback succeeded.
 func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now int64, byChannel bool, visit func(StatusRoute, int64, bool, int64, string, string, string)) error {
+	return StatusAttribution(false).VisitChannelStatusRequests(ctx, groups, since, now, byChannel, visit)
+}
+
+func (attribution StatusAttribution) VisitChannelStatusRequests(ctx context.Context, groups []string, since, now int64, byChannel bool, visit func(StatusRoute, int64, bool, int64, string, string, string)) error {
 	rows, err := statusLogQuery(ctx, groups, since, now).Rows()
 	if err != nil {
 		return err
@@ -260,7 +268,7 @@ func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now
 			seen[key] = true
 		}
 		meta := gjson.ParseBytes(other)
-		category := ChannelStatusCategory(kind, meta)
+		category := attribution.Category(kind, meta)
 		ok := category == ""
 		var first int64
 		if stream != nil && *stream {
