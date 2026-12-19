@@ -187,6 +187,11 @@ func TestPerfMetricsRoutePermissions(t *testing.T) {
 		{"group-key", groupHealth, "api_key:read", common.RoleCommonUser, http.StatusOK},
 		{"categories-guest", "/api/token/group-categories", "", 0, http.StatusUnauthorized},
 		{"status-guest", "/api/channel-status", "", 0, http.StatusUnauthorized},
+		{"status-read", "/api/channel-status?hours=168", "channel_status:read", common.RoleRootUser, http.StatusOK},
+		{"status-unrelated", "/api/channel-status", "profile:read", common.RoleRootUser, http.StatusForbidden},
+		{"status-admin-read", "/api/channel-status/admin", "channel_status:read", common.RoleRootUser, http.StatusOK},
+		{"visibility-member", "/api/channel-status/visibility", "channel_status:read", common.RoleCommonUser, http.StatusForbidden},
+		{"visibility-guest", "/api/channel-status/visibility", "", 0, http.StatusUnauthorized},
 		{"admin-status-guest", "/api/channel-status/admin", "", 0, http.StatusUnauthorized},
 		{"probe-guest", "/api/channel-status/probes", "", 0, http.StatusUnauthorized},
 		{"categories-profile", "/api/token/group-categories", "profile:read", common.RoleCommonUser, http.StatusForbidden},
@@ -213,6 +218,64 @@ func TestPerfMetricsRoutePermissions(t *testing.T) {
 	}
 }
 
+func TestChannelStatusVisibilityScopes(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.Channel{}))
+	engine := gin.New()
+	SetApiRouter(engine)
+	user := model.User{Username: "status-owner", AffCode: "status-owner", Role: common.RoleRootUser, Group: "default", Status: common.UserStatusEnabled}
+	require.NoError(t, model.DB.Create(&user).Error)
+	_, err := service.NormalizeAccessTokenScopes(user.Id, common.RoleCommonUser, []string{"channel_status:write"})
+	require.ErrorIs(t, err, service.ErrAccessTokenScopeForbidden)
+	const path = "/api/channel-status/visibility"
+	for _, tc := range []struct {
+		scope, method    string
+		expired, revoked bool
+		want             int
+	}{
+		{scope: "channel_status:read", method: http.MethodGet, want: http.StatusOK},
+		{scope: "channel_status:read", method: http.MethodPut, want: http.StatusForbidden},
+		{scope: "channel_status:write", method: http.MethodGet, want: http.StatusForbidden},
+		{scope: "channel:write", method: http.MethodPut, want: http.StatusForbidden},
+		{scope: "channel_status:write", method: http.MethodPut, expired: true, want: http.StatusUnauthorized},
+		{scope: "channel_status:write", method: http.MethodPut, revoked: true, want: http.StatusUnauthorized},
+		{scope: "channel_status:write", method: http.MethodPut, want: http.StatusOK},
+	} {
+		suffix, err := common.GenerateRandomCharsKey(43)
+		require.NoError(t, err)
+		raw := model.AccessTokenPrefix + suffix
+		scopes, err := service.NormalizeAccessTokenScopes(user.Id, user.Role, []string{tc.scope})
+		require.NoError(t, err)
+		grant := model.UserAccessToken{Name: "status", TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
+		if tc.expired {
+			grant.ExpiresAt = time.Now().Unix() - 1
+		}
+		require.NoError(t, grant.SetScopes(scopes))
+		require.NoError(t, model.CreateUserAccessToken(user.Id, &grant, service.AccessTokenMaxPerUser))
+		if tc.revoked {
+			_, err = model.DeleteUserAccessToken(user.Id, grant.Id)
+			require.NoError(t, err)
+		}
+		req := httptest.NewRequest(tc.method, path, strings.NewReader(`{"selected":[]}`))
+		req.Header.Set("Authorization", "Bearer "+raw)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		require.Equal(t, tc.want, w.Code, "%+v", tc)
+		if tc.want == http.StatusOK {
+			require.Contains(t, w.Body.String(), `"success":true`)
+		}
+		var rows []model.Option
+		require.NoError(t, model.DB.Where(&model.Option{Key: model.ChannelStatusVisibilityOption}).Find(&rows).Error)
+		if tc.want == http.StatusOK && tc.method == http.MethodPut {
+			require.Len(t, rows, 1)
+			assert.Equal(t, "[]", rows[0].Value)
+		} else {
+			assert.Empty(t, rows)
+		}
+	}
+}
+
 func TestChannelStatusMemberSession(t *testing.T) {
 	setupRelayRouterTestDB(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.UserSession{}, &model.AuditLog{}, &model.Channel{}, &model.Log{}))
@@ -231,6 +294,8 @@ func TestChannelStatusMemberSession(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/channel-status", http.StatusOK},
 		{http.MethodGet, "/api/channel-status/admin", http.StatusForbidden},
+		{http.MethodGet, "/api/channel-status/visibility", http.StatusForbidden},
+		{http.MethodPut, "/api/channel-status/visibility", http.StatusForbidden},
 		{http.MethodGet, "/api/channel-status/probes", http.StatusForbidden},
 		{http.MethodPut, "/api/channel-status/probes", http.StatusForbidden},
 		{http.MethodPost, "/api/channel-status/probe", http.StatusForbidden},
@@ -260,8 +325,6 @@ func TestForkManagementRoutesRequireSession(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/showcase/admin/plans"},
 		{http.MethodGet, "/api/models/categories"},
-		{http.MethodGet, "/api/channel-status"},
-		{http.MethodGet, "/api/channel-status/admin"},
 		{http.MethodGet, "/api/channel-status/probes"},
 		{http.MethodPut, "/api/channel-status/probes"},
 		{http.MethodPost, "/api/channel-status/probe"},

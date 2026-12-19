@@ -24,8 +24,9 @@ const (
 )
 
 type accessTokenRouteRule struct {
-	kind  accessTokenRuleKind
-	scope string
+	kind          accessTokenRuleKind
+	scope         string
+	explicitGrant bool // Legacy tokens cannot carry a scoped grant.
 }
 
 var (
@@ -93,8 +94,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/public_relay/stats":         accessTokenSessionRule,
 	"GET /api/public_relay/group_models":  accessTokenSessionRule,
 	"GET /api/pricing":                    accessTokenAnyRule,
-	"GET /api/channel-status":             accessTokenSessionRule,
-	"GET /api/channel-status/admin":       accessTokenSessionRule,
+	"GET /api/channel-status":             {kind: accessTokenRuleScope, scope: "channel_status:read", explicitGrant: true},
+	"GET /api/channel-status/admin":       {kind: accessTokenRuleScope, scope: "channel_status:read", explicitGrant: true},
+	"GET /api/channel-status/visibility":  {kind: accessTokenRuleScope, scope: "channel_status:read", explicitGrant: true},
+	"PUT /api/channel-status/visibility":  {kind: accessTokenRuleScope, scope: "channel_status:write", explicitGrant: true},
 	"GET /api/channel-status/probes":      accessTokenSessionRule,
 	"PUT /api/channel-status/probes":      accessTokenSessionRule,
 	"POST /api/channel-status/probe":      accessTokenSessionRule,
