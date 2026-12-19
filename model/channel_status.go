@@ -163,13 +163,19 @@ func ChannelStatusFirstOutputMS(meta gjson.Result) int64 {
 	return meta.Get("frt").Int()
 }
 
-func statusLogQuery(ctx context.Context, groups []string, since, now int64) *gorm.DB {
+func (attribution StatusAttribution) statusLogQuery(ctx context.Context, groups []string, since, now int64) *gorm.DB {
 	order := "created_at DESC, id DESC"
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		order = clickHouseLogOrder("") + ", type ASC"
 	}
+	columns := []string{"group", "model_name", "channel_id", "created_at", "request_id", "type", "is_stream", "other"}
+	if attribution {
+		// Read only a bounded error excerpt for the public classifier. It never
+		// reaches the callback, cached aggregates, or the status response.
+		columns = append(columns, "CASE WHEN logs.type = "+strconv.Itoa(LogTypeError)+" THEN substr(logs.content, 1, 200) ELSE '' END AS content")
+	}
 	return LOG_DB.WithContext(ctx).Model(&Log{}).
-		Select("group", "model_name", "channel_id", "created_at", "request_id", "type", "is_stream", "other").
+		Select(columns).
 		Where(map[string]any{"group": groups, "type": []int{LogTypeConsume, LogTypeError}}).
 		Where("model_name IS NOT NULL AND channel_id IS NOT NULL").
 		Where("created_at BETWEEN ? AND ?", since, now).
@@ -185,7 +191,7 @@ func RecentStatusRequests(ctx context.Context, group, name string, channels []in
 
 func (attribution StatusAttribution) RecentStatusRequests(ctx context.Context, group, name string, channels []int, ignored []string, now int64) ([]StatusOutcome, error) {
 	const pageSize = 128
-	query := statusLogQuery(ctx, []string{group}, 0, now).Where("model_name = ? AND channel_id IN ?", name, channels).Limit(pageSize)
+	query := attribution.statusLogQuery(ctx, []string{group}, 0, now).Where("model_name = ? AND channel_id IN ?", name, channels).Limit(pageSize)
 	seen := make(map[string]bool, 100)
 	result := make([]StatusOutcome, 0, 100)
 	for offset := 0; ; offset += pageSize {
@@ -201,7 +207,7 @@ func (attribution StatusAttribution) RecentStatusRequests(ctx context.Context, g
 				seen[row.RequestId] = true
 			}
 			meta := gjson.Parse(row.Other)
-			category := attribution.Category(row.Type, meta)
+			category := attribution.Category(row.Type, meta, row.Content)
 			if slices.Contains(ignored, category) {
 				continue
 			}
@@ -233,7 +239,7 @@ func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now
 }
 
 func (attribution StatusAttribution) VisitChannelStatusRequests(ctx context.Context, groups []string, since, now int64, byChannel bool, visit func(StatusRoute, int64, bool, int64, string, string, string)) error {
-	rows, err := statusLogQuery(ctx, groups, since, now).Rows()
+	rows, err := attribution.statusLogQuery(ctx, groups, since, now).Rows()
 	if err != nil {
 		return err
 	}
@@ -250,7 +256,12 @@ func (attribution StatusAttribution) VisitChannelStatusRequests(ctx context.Cont
 		var kind int
 		var stream *bool
 		var other []byte
-		if err := rows.Scan(&route.Group, &route.Model, &route.ChannelID, &at, &id, &kind, &stream, &other); err != nil {
+		var content []byte
+		fields := []any{&route.Group, &route.Model, &route.ChannelID, &at, &id, &kind, &stream, &other, &content}
+		if !attribution {
+			fields = fields[:len(fields)-1]
+		}
+		if err := rows.Scan(fields...); err != nil {
 			return err
 		}
 		var requestID string
@@ -268,7 +279,7 @@ func (attribution StatusAttribution) VisitChannelStatusRequests(ctx context.Cont
 			seen[key] = true
 		}
 		meta := gjson.ParseBytes(other)
-		category := attribution.Category(kind, meta)
+		category := attribution.Category(kind, meta, string(content))
 		ok := category == ""
 		var first int64
 		if stream != nil && *stream {

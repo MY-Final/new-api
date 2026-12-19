@@ -415,10 +415,11 @@ func TestChannelStatusDashboard(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, db.Model(&model.Option{Key: model.ChannelStatusPolicyOption}).Update("value", string(encoded)).Error)
 				require.NoError(t, db.Create(&model.Log{Group: "default", ModelName: "gpt-x", ChannelId: 2, Type: model.LogTypeError, CreatedAt: now - 2, RequestId: "probe-input", Other: `{"status_code":400,"error_code":"integer_below_min_value"}`}).Error)
+				require.NoError(t, db.Create(&model.Log{Group: "default", ModelName: "gpt-x", ChannelId: 2, Type: model.LogTypeError, CreatedAt: now - 1, RequestId: "output-minimum", Content: "status_code=400, Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.", Other: `{"status_code":400,"error_code":"unknown_error","error_type":"openai_error","admin_info":{"request_policy":[{"status":400,"error_code":"unknown_error","error_source":"upstream"}]}}`}).Error)
 				for _, mode := range []struct {
 					enabled string
 					count   int
-				}{{"false", 7}, {"true", 6}, {"false", 7}} {
+				}{{"false", 8}, {"true", 6}, {"false", 8}} {
 					t.Setenv("PUBLIC_STATUS_SMART_ATTRIBUTION", mode.enabled)
 					for _, hours := range []string{"recent", "24"} {
 						c, w := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/channel-status?hours="+hours, nil, 101)
@@ -443,7 +444,7 @@ func TestChannelStatusDashboard(t *testing.T) {
 							failures = target.ErrorCounts["other"]
 						}
 					}
-					assert.Equal(t, 2, failures, "administrator usage must retain the input failure")
+					assert.Equal(t, 3, failures, "administrator usage must retain the input failures")
 				}
 			})
 			points := recent.Targets[0].Requests

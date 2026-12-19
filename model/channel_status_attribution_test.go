@@ -27,8 +27,21 @@ func TestPublicStatusAttribution(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			meta := gjson.Parse(tc.raw)
-			assert.Equal(t, tc.want, StatusAttribution(true).Category(LogTypeError, meta))
-			assert.Equal(t, ChannelStatusCategory(LogTypeError, meta), StatusAttribution(false).Category(LogTypeError, meta))
+			assert.Equal(t, tc.want, StatusAttribution(true).Category(LogTypeError, meta, ""))
+			assert.Equal(t, ChannelStatusCategory(LogTypeError, meta), StatusAttribution(false).Category(LogTypeError, meta, ""))
 		})
 	}
+}
+
+func TestPublicStatusOutputMinimum(t *testing.T) {
+	const prefix = "status_code=400, Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got "
+	meta := gjson.Parse(`{"status_code":400,"error_code":"unknown_error","error_type":"openai_error","admin_info":{"request_policy":[{"status":400,"error_code":"unknown_error","error_source":"upstream"}]}}`)
+	for _, value := range []string{"0", "1", "15"} {
+		assert.Equal(t, "client", StatusAttribution(true).Category(LogTypeError, meta, prefix+value+" instead."))
+	}
+	for _, msg := range []string{prefix + "16 instead.", prefix + "1 instead. extra", "Invalid 'max_output_tokens': unsupported parameter", ""} {
+		assert.Equal(t, "other", StatusAttribution(true).Category(LogTypeError, meta, msg))
+	}
+	assert.Equal(t, "other", StatusAttribution(false).Category(LogTypeError, meta, prefix+"1 instead."))
+	assert.Equal(t, "other", StatusAttribution(true).Category(LogTypeError, gjson.Parse(`{"status_code":400,"error_code":"unknown_error","error_type":"openai_error"}`), prefix+"1 instead."))
 }

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -10,7 +11,12 @@ import (
 // classifier used by channel diagnostics and probe scheduling.
 type StatusAttribution bool
 
-func (smart StatusAttribution) Category(kind int, meta gjson.Result) string {
+// Match the complete provider diagnostic, including the documented minimum
+// and a received integer strictly below it. Generic parameter errors can also
+// indicate an incompatible gateway conversion and must stay visible.
+var belowOutputMinimum = regexp.MustCompile(`^status_code=400, Invalid 'max_output_tokens': integer below minimum value\. Expected a value >= 16, but got ([0-9]|1[0-5]) instead\.$`)
+
+func (smart StatusAttribution) Category(kind int, meta gjson.Result, content string) string {
 	base := ChannelStatusCategory(kind, meta)
 	if !smart || kind != LogTypeError || base == "empty" || base == "stream" || base == "timeout" || base == "cancelled" {
 		return base
@@ -53,7 +59,10 @@ func (smart StatusAttribution) Category(kind int, meta gjson.Result) string {
 	if status != 400 && status != 413 && status != 422 {
 		return base
 	}
-	// Do not infer fault from a client name, error message, or a bare 4xx.
+	if status == 400 && code == "unknown_error" && source == "upstream" && meta.Get("error_type").String() == "openai_error" && belowOutputMinimum.MatchString(content) {
+		return "client"
+	}
+	// Do not infer fault from a client name, arbitrary text, or a bare 4xx.
 	// In particular, providers can reject a gateway-injected parameter.
 	switch code {
 	case "invalid_json", "invalid_json_error", "bad_request_body", "read_request_body_failed", "invalid_request_body", "invalid_messages", "invalid_message_format",
