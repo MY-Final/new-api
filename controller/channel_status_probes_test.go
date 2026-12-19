@@ -1,0 +1,231 @@
+package controller
+
+import (
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/glebarez/sqlite"
+	"github.com/go-redis/redis/v8"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+func TestStatusProbeSettings(t *testing.T) {
+	for _, dialect := range []common.DatabaseType{common.DatabaseTypeSQLite, common.DatabaseTypeMySQL, common.DatabaseTypePostgreSQL} {
+		t.Run(string(dialect), func(t *testing.T) {
+			var driver gorm.Dialector
+			versionSQL := "SELECT version()"
+			switch dialect {
+			case common.DatabaseTypeMySQL:
+				dsn := os.Getenv("GROUP_TEST_MYSQL")
+				if dsn == "" {
+					t.Skip("GROUP_TEST_MYSQL not configured")
+				}
+				driver = mysql.Open(dsn)
+			case common.DatabaseTypePostgreSQL:
+				dsn := os.Getenv("GROUP_TEST_POSTGRES")
+				if dsn == "" {
+					t.Skip("GROUP_TEST_POSTGRES not configured")
+				}
+				driver = postgres.Open(dsn)
+			default:
+				driver = sqlite.Open(filepath.Join(t.TempDir(), "probes.db"))
+				versionSQL = "SELECT sqlite_version()"
+			}
+			db, err := gorm.Open(driver, &gorm.Config{})
+			require.NoError(t, err)
+			conn, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
+			var version string
+			require.NoError(t, db.Raw(versionSQL).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+			useLogExportDatabases(t, db, db, dialect, dialect)
+			for _, table := range []any{&model.Option{}, &model.Channel{}, &model.Log{}} {
+				require.False(t, db.Migrator().HasTable(table), "requires an empty test database")
+				require.NoError(t, db.Migrator().CreateTable(table))
+				t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(table)) })
+			}
+			require.NoError(t, db.Create(&model.Option{Key: "Other", Value: "unrelated"}).Error)
+			const path = "/api/channel-status/probes"
+			c, w := newAuthenticatedContext(t, http.MethodGet, path, nil, 1)
+			GetStatusProbeSettings(c)
+			assert.JSONEq(t, `{"enabled":false,"notify":false,"smart":false,"interval_minutes":15,"failure_threshold":3,"targets":[]}`, string(decodeAPIResponse(t, w).Data))
+			target := statusProbeTarget{ChannelID: 1, Model: "gpt-4o-mini"}
+			require.NoError(t, db.Create(&model.Channel{Id: 1, Type: constant.ChannelTypeOpenAI, Key: "private", Models: "gpt-4o-mini,gpt-image-1", Status: common.ChannelStatusEnabled}).Error)
+			require.NoError(t, db.Create(&model.Channel{Id: 4, Type: constant.ChannelTypeNewAPI, Key: "private", Models: "gpt-6.3-astra,claude-sonnet-5-5,deepseek-v4.1-flash,kimi-k3.1-pro,glm-5.4,minimax-m4,gemini-2.5-flash-image", Status: common.ChannelStatusEnabled}).Error)
+			for _, name := range []string{"gpt-6.3-astra", "claude-sonnet-5-5", "deepseek-v4.1-flash", "kimi-k3.1-pro", "glm-5.4", "minimax-m4"} {
+				_, err := (statusProbeTarget{4, name}).channel(t.Context())
+				assert.NoError(t, err, name)
+			}
+			_, err = (statusProbeTarget{4, "gemini-2.5-flash-image"}).channel(t.Context())
+			assert.Error(t, err)
+			settings := statusProbeSettings{Enabled: true, IntervalMinutes: 5, FailureThreshold: 2, Targets: []statusProbeTarget{target}}
+			for _, targets := range [][]statusProbeTarget{nil, {target, target}, {{4, "gpt-6.3-astra"}, {4, "glm-5.4"}}, {{1, "gpt-image-1"}}, {{1, "gpt-4o"}}, {{2, target.Model}}} {
+				invalid := settings
+				invalid.Targets = targets
+				c, w = newAuthenticatedContext(t, http.MethodPut, path, invalid, 1)
+				UpdateStatusProbeSettings(c)
+				assert.False(t, decodeAPIResponse(t, w).Success)
+			}
+			require.Error(t, model.UpdateOption(model.ChannelStatusProbesOption, "{}"))
+			c, w = newAuthenticatedContext(t, http.MethodPost, "/api/channel-status/probe", statusProbeTarget{1, "gpt-image-1"}, 1)
+			RunStatusProbe(c)
+			assert.False(t, decodeAPIResponse(t, w).Success)
+			c, w = newAuthenticatedContext(t, http.MethodPut, path, settings, 1)
+			UpdateStatusProbeSettings(c)
+			require.True(t, decodeAPIResponse(t, w).Success)
+			state, old, err := readStatusProbeState(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, settings, state.Settings)
+			t.Run("smart", func(t *testing.T) {
+				oldErrors, oldConsume := constant.ErrorLogEnabled, common.LogConsumeEnabled
+				t.Cleanup(func() { constant.ErrorLogEnabled, common.LogConsumeEnabled = oldErrors, oldConsume })
+				constant.ErrorLogEnabled, common.LogConsumeEnabled = true, true
+				state.Settings.Smart = true
+				const now int64 = 10000
+				for _, id := range []string{"a", "b", "c", "d", "d", ""} {
+					require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: id, TokenId: 1, Type: model.LogTypeConsume, Other: "{}"}).Error)
+				}
+				for _, entry := range []model.Log{
+					{ChannelId: 2, ModelName: target.Model, CreatedAt: now, RequestId: "wrong-channel", TokenId: 1},
+					{ChannelId: 1, ModelName: "GPT-4O-MINI", CreatedAt: now, RequestId: "wrong-model", TokenId: 1},
+					{ChannelId: 1, ModelName: target.Model, CreatedAt: now - 901, RequestId: "old", TokenId: 1},
+					{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "test", TokenName: "Model test"},
+				} {
+					entry.Type, entry.Other = model.LogTypeConsume, "{}"
+					require.NoError(t, db.Create(&entry).Error)
+				}
+				assert.False(t, state.skipScheduled(t.Context(), 0, now))
+				require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "e", TokenId: 1, Type: model.LogTypeConsume, Other: "{}"}).Error)
+				assert.True(t, state.skipScheduled(t.Context(), 0, now))
+				state.Failures[0] = 1
+				assert.False(t, state.skipScheduled(t.Context(), 0, now))
+				state.Failures[0] = 0
+				constant.ErrorLogEnabled = false
+				assert.False(t, state.skipScheduled(t.Context(), 0, now))
+				constant.ErrorLogEnabled = true
+				require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "e", TokenId: 1, Type: model.LogTypeError, Other: "{}"}).Error)
+				assert.False(t, state.skipScheduled(t.Context(), 0, now))
+			})
+			state.Next = 123456
+			claimed, ok := state.replace(t.Context(), old)
+			require.True(t, ok)
+			state.Next++
+			_, ok = state.replace(t.Context(), old)
+			assert.False(t, ok, "a second master cannot claim the same interval")
+			settings.Enabled = false
+			c, w = newAuthenticatedContext(t, http.MethodPut, path, settings, 1)
+			UpdateStatusProbeSettings(c)
+			require.True(t, decodeAPIResponse(t, w).Success)
+			_, ok = state.replace(t.Context(), claimed)
+			assert.False(t, ok, "an old scheduler cannot undo an admin change")
+			for _, change := range []map[string]any{{"model_mapping": `{"gpt-4o-mini":"gpt-image-1"}`}, {"model_mapping": "", "param_override": `{"max_tokens":10000}`}, {"param_override": "", "status": common.ChannelStatusManuallyDisabled}} {
+				require.NoError(t, db.Model(&model.Channel{}).Where("id = ?", 1).Updates(change).Error)
+				c, w = newAuthenticatedContext(t, http.MethodPost, "/api/channel-status/probe", target, 1)
+				RunStatusProbe(c)
+				assert.False(t, decodeAPIResponse(t, w).Success)
+			}
+			legacy := statusProbeState{Settings: settings, Failures: []int{1, 0, 2}}
+			legacy.Settings.Targets = []statusProbeTarget{{4, "glm-5.4"}, {4, "minimax-m4"}, target}
+			encoded, err := common.Marshal(legacy)
+			require.NoError(t, err)
+			require.NoError(t, db.Model(&model.Option{Key: statusProbeOption}).Update("value", string(encoded)).Error)
+			restored, _, err := readStatusProbeState(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, []statusProbeTarget{{4, "glm-5.4"}, target}, restored.Settings.Targets)
+			assert.Equal(t, []int{1, 2}, restored.Failures)
+		})
+	}
+}
+
+func TestStatusProbeNotifications(t *testing.T) {
+	s := statusProbeState{Settings: statusProbeSettings{FailureThreshold: 2}, Failures: []int{0}}
+	for _, tc := range []struct {
+		ok    bool
+		event string
+	}{{false, ""}, {true, ""}, {false, ""}, {false, "channel.probe_failed"}, {false, ""}, {true, "channel.probe_recovered"}, {true, ""}} {
+		assert.Equal(t, tc.event, s.observe(0, tc.ok))
+	}
+}
+
+func TestStatusProbeIsolatedFromConsumeLogs(t *testing.T) {
+	t.Setenv("TEST_CHANNEL_SQL_DSN", "")
+	userID := setupChannelCreateTest(t)
+	client, err := service.GetHttpClientWithProxySettings("", dto.ChannelSettings{})
+	require.NoError(t, err)
+	previous := client.Transport
+	t.Cleanup(func() { client.Transport = previous })
+	target := statusProbeTarget{ChannelID: 1, Model: "gpt-4o-mini"}
+	ch := &model.Channel{Id: 1, Type: constant.ChannelTypeOpenAI, Key: "private", Models: target.Model, Status: common.ChannelStatusEnabled, BaseURL: common.GetPointer("https://probe.invalid")}
+	client.Transport = emailHTTPTransport(func(r *http.Request) (*http.Response, error) {
+		_, bounded := r.Context().Deadline()
+		assert.True(t, bounded)
+		var req dto.GeneralOpenAIRequest
+		require.NoError(t, common.DecodeJson(r.Body, &req))
+		assert.Equal(t, target.Model, req.Model)
+		assert.Equal(t, common.GetPointer(uint(16)), req.MaxTokens)
+		assert.Equal(t, common.GetPointer(true), req.Stream)
+		body := `data: {"id":"chatcmpl-1","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":"hi"}}]}` + "\n\ndata: [DONE]\n\n"
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	previousTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = previousTimeout })
+	s := target.run(t.Context(), ch, userID)
+	require.True(t, s.OK)
+	var count int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Count(&count).Error)
+	assert.Zero(t, count)
+	client.Transport = emailHTTPTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 401, Body: io.NopCloser(strings.NewReader("private upstream details"))}, nil
+	})
+	s = target.run(t.Context(), ch, userID)
+	assert.False(t, s.OK)
+	assert.Equal(t, "Operation failed", s.Error)
+}
+
+func TestStatusProbeHistory(t *testing.T) {
+	server := miniredis.RunT(t)
+	oldRedis, oldEnabled, oldSamples := common.RDB, common.RedisEnabled, probeHistory.samples
+	common.RDB = redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1})
+	common.RedisEnabled = true
+	probeHistory.samples = nil
+	t.Cleanup(func() {
+		_ = common.RDB.Close()
+		common.RDB, common.RedisEnabled, probeHistory.samples = oldRedis, oldEnabled, oldSamples
+	})
+	now := time.Now().Unix()
+	s := statusProbeSample{ChannelID: 1, Model: "gpt-4o-mini", At: now, OK: true, TtftMs: 23}
+	storeStatusProbe(s)
+	assert.Equal(t, 30*24*time.Hour, server.TTL(probeHistoryKey))
+	rows, err := loadStatusProbes(t.Context(), now)
+	require.NoError(t, err)
+	assert.Equal(t, []statusProbeSample{s}, rows)
+	probeHistory.samples = nil
+	rows, err = loadStatusProbes(t.Context(), now)
+	require.NoError(t, err)
+	assert.Equal(t, []statusProbeSample{s}, rows)
+	server.Close()
+	storeStatusProbe(s)
+	rows, err = loadStatusProbes(t.Context(), now)
+	require.NoError(t, err)
+	assert.Equal(t, []statusProbeSample{s}, rows)
+	rows, err = loadStatusProbes(t.Context(), now+1)
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+}

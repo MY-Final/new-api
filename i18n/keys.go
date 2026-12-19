@@ -132,6 +132,9 @@ const (
 	MsgChannelNotifyEnabledContent   = "channel.notify_enabled_content"
 	MsgChannelNotifyScheduledSubject = "channel.notify_scheduled_subject"
 	MsgChannelTestCompletedSubject   = "channel.test_completed_subject"
+	MsgChannelProbeAlert             = "channel.probe_alert"
+	MsgChannelProbeFailed            = "channel.probe_failed"
+	MsgChannelProbeRecovered         = "channel.probe_recovered"
 	MsgChannelTestCompletedContent   = "channel.test_completed_content"
 	MsgChannelResponseTimeExceeded   = "channel.response_time_exceeded"
 

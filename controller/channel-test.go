@@ -39,6 +39,7 @@ import (
 )
 
 type testResult struct {
+	ttftMs       int64
 	context      *gin.Context
 	localErr     error
 	newAPIError  *types.NewAPIError
@@ -350,17 +351,21 @@ func testChannelWithRequest(ctx context.Context, channel *model.Channel, testUse
 		}
 	}
 
-	//// 创建一个用于日志的 info 副本，移除 ApiKey
-	//logInfo := info
-	//logInfo.ApiKey = ""
-	common.SysLog(common.LogText("testing channel %d with model %s , info %+v ", channel.Id, testModel, info.ToString()))
-
-	priceData, err := helper.ModelPriceHelper(c, info, 0, request.GetTokenCountMeta())
-	if err != nil {
-		return testResult{
-			context:     c,
-			localErr:    err,
-			newAPIError: types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest)),
+	probe := ctx.Value(statusProbeKey{}) == true
+	var priceData hosttypes.PriceData
+	if probe {
+		if testModel != info.OriginModelName || len(info.ParamOverride) != 0 {
+			return testResult{localErr: errors.New("unsupported probe override")}
+		}
+	} else {
+		common.SysLog(common.LogText("testing channel %d with model %s , info %+v ", channel.Id, testModel, info.ToString()))
+		priceData, err = helper.ModelPriceHelper(c, info, 0, request.GetTokenCountMeta())
+		if err != nil {
+			return testResult{
+				context:     c,
+				localErr:    err,
+				newAPIError: types.NewError(err, types.ErrorCodeModelPriceError, types.ErrOptionWithStatusCode(http.StatusBadRequest)),
+			}
 		}
 	}
 
@@ -526,6 +531,10 @@ func testChannelWithRequest(ctx context.Context, channel *model.Channel, testUse
 	if resp != nil {
 		httpResp = resp.(*http.Response)
 		if httpResp.StatusCode != http.StatusOK {
+			if probe {
+				httpResp.Body.Close()
+				return testResult{localErr: errors.New("probe request failed")}
+			}
 			err := service.RelayErrorHandler(c.Request.Context(), httpResp, true)
 			common.SysError(common.LogText(
 				"channel test bad response: channel_id=%d name=%s type=%d model=%s endpoint_type=%s status=%d err=%v",
@@ -586,6 +595,12 @@ func testChannelWithRequest(ctx context.Context, channel *model.Channel, testUse
 			localErr:    bodyErr,
 			newAPIError: types.NewOpenAIError(bodyErr, types.ErrorCodeBadResponseBody, http.StatusInternalServerError),
 		}
+	}
+	if probe {
+		if ss := info.StreamStatus; ss != nil && (!ss.IsNormalEnd() || ss.HasErrors() || ss.ResponseFailed() || ss.EndedWithoutEvent()) {
+			return testResult{localErr: errors.New("probe stream failed")}
+		}
+		return testResult{ttftMs: max(0, info.FirstResponseTime.Sub(info.StartTime).Milliseconds())}
 	}
 	info.SetEstimatePromptTokens(usage.PromptTokens)
 

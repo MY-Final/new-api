@@ -256,8 +256,15 @@ func SyncOptions(frequency int) {
 	}
 }
 
+const ChannelStatusProbesOption = "ChannelStatusProbes"
+
+func isPrivateChannelOption(key string) bool {
+	key = strings.TrimSpace(key)
+	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, ChannelStatusProbesOption)
+}
+
 func validateOptionValue(key string, value string) error {
-	if strings.EqualFold(strings.TrimSpace(key), modelCategoriesOption) {
+	if isPrivateChannelOption(key) {
 		return common.NewMessage("Invalid parameters")
 	}
 	if strings.HasPrefix(key, "turnstile.") {
@@ -521,7 +528,7 @@ func UpdateOptionsBulk(values map[string]string) error {
 
 func updateOptionMap(key string, value string) (err error) {
 	// Channel overrides are private and read directly from the database.
-	if strings.EqualFold(strings.TrimSpace(key), modelCategoriesOption) {
+	if isPrivateChannelOption(key) {
 		return nil
 	}
 	if key == retiredThemeOptionKey || key == legacyAccessTokenRetireAtKey {
