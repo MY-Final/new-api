@@ -51,6 +51,11 @@ func registerChannelRoutes(apiRouter *gin.RouterGroup) {
 
 	for _, route := range channelPermissionRoutes {
 		handlePermissionRoute(channelRoute, route.method, route.path, route.permission, route.handler)
+		// Existing clients use both collection URLs. Do not depend on Gin's
+		// trailing-slash redirect when sibling routes share the channel prefix.
+		if route.path == "/" {
+			handlePermissionRoute(channelRoute, route.method, "", route.permission, route.handler)
+		}
 	}
 }
 
