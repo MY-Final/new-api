@@ -31,11 +31,13 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { checkIsActive } from '@/components/layout/lib/url-utils'
 import { invalidateModelPricing } from '@/features/model-pricing/api'
+import { SidebarModulesCard } from '@/features/profile/components/sidebar-modules-card'
 import {
   parseSidebarModulesAdmin,
   serializeSidebarModulesAdmin,
@@ -83,12 +85,15 @@ function sidebarFor(
   role: number = ROLE.ADMIN
 ) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
+  client.setQueryData(MODEL_PRICING_ISSUES_QUERY_KEY, [])
   client.setQueryData(['status'], {
     SidebarModulesAdmin: admin ? JSON.stringify(admin) : '',
   })
   client.setQueryData(['custom-pages'], customPages)
+  client.setQueryData(['tickets', 'unread', false, 1], 0)
+  client.setQueryData(['tickets', 'unread', true, 1], 0)
   useAuthStore.getState().auth.setUser({
     id: 1,
     username: 'alice',
@@ -196,6 +201,100 @@ describe('security sidebar visibility', () => {
         .flatMap((group) => group.items)
         .some((item) => item.title === 'Security & Access')
     ).toBe(true)
+  })
+})
+
+describe('channel status sidebar entry', () => {
+  it.each([
+    [ROLE.USER, false],
+    [ROLE.ADMIN, false],
+    [ROLE.SUPER_ADMIN, true],
+  ] as const)(
+    'keeps the separate channel health link behind admin read permission for role %s',
+    (role, visible) => {
+      const { result } = sidebarFor(undefined, undefined, true, [], role)
+      const items = result.current.flatMap((group) => group.items)
+      expect(items.some((item) => item.url === '/channel-health')).toBe(visible)
+      expect(items.some((item) => item.url === '/channel-status')).toBe(true)
+    }
+  )
+  it('shows the active Console link for ordinary users with legacy settings', () => {
+    const legacy = { console: { enabled: true, token: true } }
+    const { result } = sidebarFor(legacy, legacy, true, [], ROLE.USER)
+    const items = result.current.find((group) => group.id === 'general')?.items
+    expect(
+      items?.filter((item) => checkIsActive('/channel-status/', item))
+    ).toMatchObject([{ title: 'Channel status', url: '/channel-status' }])
+  })
+
+  it('keeps a saved admin restriction even when the user enables the link', () => {
+    const config = parseSidebarModulesAdmin('{"console":{"token":true}}')
+    expect(config.console.channel_status).toBe(true)
+    config.console.channel_status = false
+    const saved = parseSidebarModulesAdmin(serializeSidebarModulesAdmin(config))
+    const { result } = sidebarFor(saved, { console: { channel_status: true } })
+    const urls = result.current.flatMap((group) =>
+      group.items.map((item) => item.url)
+    )
+    expect(urls).not.toContain('/channel-status')
+    expect(urls).toContain('/keys')
+  })
+
+  it.each([
+    [{ console: { enabled: false } }, undefined],
+    [undefined, { console: { enabled: false } }],
+    [undefined, { console: { channel_status: false } }],
+  ])('hides the entry under disabled settings (%j, %j)', (admin, user) => {
+    const { result } = sidebarFor(admin, user)
+    expect(
+      result.current
+        .flatMap((group) => group.items)
+        .some((item) => item.url === '/channel-status')
+    ).toBe(false)
+  })
+
+  it('saves the personal toggle and immediately updates the sidebar', async () => {
+    const { result } = sidebarFor(undefined, undefined, true, [], ROLE.USER)
+    const client = new QueryClient()
+    client.setQueryData(['status'], { SidebarModulesAdmin: '' })
+    const get = vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: { sidebar_modules: '{"console":{"token":false}}' },
+      },
+    })
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    try {
+      const user = userEvent.setup()
+      render(
+        <QueryClientProvider client={client}>
+          <SidebarModulesCard />
+        </QueryClientProvider>
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole('switch', { name: 'Token Management' })
+        ).not.toBeChecked()
+      )
+      const toggle = screen.getByRole('switch', { name: 'Channel status' })
+      expect(toggle).toBeChecked()
+      await user.click(toggle)
+      await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+      expect(put).toHaveBeenCalledWith('/api/user/self', {
+        sidebar_modules: '{"console":{"token":false,"channel_status":false}}',
+      })
+      expect(
+        result.current
+          .flatMap((group) => group.items)
+          .some((item) => item.url === '/channel-status')
+      ).toBe(false)
+    } finally {
+      get.mockRestore()
+      put.mockRestore()
+      client.clear()
+    }
   })
 })
 

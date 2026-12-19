@@ -197,6 +197,7 @@ describe('top navigation section activity', () => {
       isTopNavLinkActive('/system-settings/site/system-info', '/dashboard')
     ).toBe(true)
     expect(isTopNavLinkActive('/keys', '/dashboard')).toBe(true)
+    expect(isTopNavLinkActive('/channel-status/', '/dashboard')).toBe(true)
     expect(isTopNavLinkActive('/request-processing', '/dashboard')).toBe(true)
   })
 

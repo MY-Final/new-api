@@ -28,6 +28,7 @@ import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 
 import { SearchProvider } from '@/context/search-provider'
+import { MODEL_PRICING_ISSUES_QUERY_KEY } from '@/features/system-settings/models/pricing-issues'
 import { ROLE } from '@/lib/roles'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
@@ -76,11 +77,15 @@ afterEach(() => {
 async function searchEntriesFor(role: number, sidebarModulesAdmin = '') {
   useAuthStore.getState().auth.setUser({ id: 1, username: 'alice', role })
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   })
+  client.setQueryData(MODEL_PRICING_ISSUES_QUERY_KEY, [])
   client.setQueryData(STATUS_QUERY_KEY, {
     SidebarModulesAdmin: sidebarModulesAdmin,
   })
+  client.setQueryData(['custom-pages'], [])
+  client.setQueryData(['tickets', 'unread', false, 1], 0)
+  client.setQueryData(['tickets', 'unread', true, 1], 0)
   const router = createRouter({
     routeTree: createRootRoute({
       component: () => (
@@ -107,6 +112,7 @@ async function searchEntriesFor(role: number, sidebarModulesAdmin = '') {
 test('regular users only find their own console pages in search', async () => {
   const entries = await searchEntriesFor(ROLE.USER)
 
+  expect(entries).toContain('Channel status')
   expect(entries).toEqual(
     expect.arrayContaining(['API Keys', 'Usage Logs', 'Wallet', 'Profile'])
   )
@@ -139,9 +145,13 @@ test('super admins find Request processing in the relay section', async () => {
 test('pages hidden in the sidebar settings stay out of search', async () => {
   const entries = await searchEntriesFor(
     ROLE.USER,
-    JSON.stringify({ personal: { enabled: true, topup: false } })
+    JSON.stringify({
+      console: { channel_status: false },
+      personal: { enabled: true, topup: false },
+    })
   )
 
   expect(entries).not.toContain('Wallet')
+  expect(entries).not.toContain('Channel status')
   expect(entries).toContain('Profile')
 })

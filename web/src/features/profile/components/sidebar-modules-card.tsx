@@ -100,6 +100,11 @@ export function SidebarModulesCard() {
           description: t('API token management'),
         },
         {
+          key: 'channel_status',
+          title: t('Channel status'),
+          description: t('View channel availability.'),
+        },
+        {
           key: 'log',
           title: t('Usage Logs'),
           description: t('API usage records'),
@@ -293,6 +298,7 @@ export function SidebarModulesCard() {
                       </p>
                     </div>
                     <Switch
+                      aria-label={mod.title}
                       checked={config[section.key]?.[mod.key] !== false}
                       onCheckedChange={(v) =>
                         toggleModule(section.key, mod.key, v)

@@ -61,6 +61,8 @@ const consoleRouteSegments = new Set([
   'affiliate-rebates',
   'canvas',
   'canvas-history',
+  'channel-status',
+  'channel-health',
   'channels',
   'chat',
   'chat2link',
