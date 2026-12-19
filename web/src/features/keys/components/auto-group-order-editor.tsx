@@ -34,9 +34,27 @@ import { cn } from '@/lib/utils'
 
 import {
   ApiKeyGroupCombobox,
+  GroupProviderIcons,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
 import { GroupRatioBadge } from './auto-group-visuals'
+import { GroupHealthBar } from './group-health'
+
+function AutoGroupMetrics({ option }: { option: ApiKeyGroupOption }) {
+  return (
+    <>
+      <GroupRatioBadge
+        ratio={option.ratio}
+        originalRatio={option.originalRatio}
+      />
+      {(option.healthLoaded || option.health) && (
+        <span className='min-w-0 flex-[1_1_15rem]'>
+          <GroupHealthBar group={option.label} health={option.health} />
+        </span>
+      )}
+    </>
+  )
+}
 
 type AutoGroupOrderEditorProps = Omit<ComponentProps<'div'>, 'onChange'> & {
   value: string[]
@@ -150,23 +168,32 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
         <ol
           data-slot='global-auto-order'
           aria-label={t('Inherit global Auto order')}
-          className='flex max-h-24 flex-wrap content-start gap-1.5 overflow-y-auto'
+          className='flex max-h-52 flex-wrap content-start gap-1.5 overflow-y-auto'
         >
           {props.globalOptions.map((option, index) => (
-            <li key={option.value} className='flex min-w-0 items-center gap-1'>
+            <li
+              key={option.value}
+              className={cn(
+                'flex min-w-0 items-center gap-1',
+                (option.healthLoaded || option.health) && 'w-full'
+              )}
+            >
               {index > 0 && (
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
                   strokeWidth={2}
                   aria-hidden='true'
                   data-slot='global-auto-order-connector'
-                  className='text-muted-foreground size-3.5 shrink-0'
+                  className={cn(
+                    'text-muted-foreground size-3.5 shrink-0',
+                    (option.healthLoaded || option.health) && 'hidden'
+                  )}
                 />
               )}
               <span
                 data-slot='global-auto-order-chip'
                 title={option.desc}
-                className='bg-muted/30 flex min-w-0 items-center gap-1.5 rounded-md border px-2 py-1'
+                className='bg-muted/30 flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-md border px-2 py-1.5'
               >
                 <span
                   data-slot='global-auto-order-index'
@@ -175,6 +202,7 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
                 >
                   {index + 1}
                 </span>
+                <GroupProviderIcons option={option} />
                 <span
                   data-slot='global-auto-order-name'
                   className='max-w-40 truncate text-xs font-medium'
@@ -189,10 +217,7 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
                     {option.desc}
                   </span>
                 )}
-                <GroupRatioBadge
-                  ratio={option.ratio}
-                  originalRatio={option.originalRatio}
-                />
+                <AutoGroupMetrics option={option} />
               </span>
             </li>
           ))}
@@ -219,16 +244,22 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
           onReorder={(groups) => props.onChange({ groups, mode: 'custom' })}
           className='flex flex-col gap-2'
         >
-          {props.value.map((group, index) => (
-            <AutoGroupOrderItem
-              key={group}
-              group={group}
-              index={index}
-              count={props.value.length}
-              onMove={handleMove}
-              onRemove={handleRemove}
-            />
-          ))}
+          {props.value.map((group, index) => {
+            const option = props.options.find((item) => item.value === group)
+            return (
+              <AutoGroupOrderItem
+                key={group}
+                group={group}
+                leading={<GroupProviderIcons option={option} />}
+                index={index}
+                count={props.value.length}
+                onMove={handleMove}
+                onRemove={handleRemove}
+              >
+                {option && <AutoGroupMetrics option={option} />}
+              </AutoGroupOrderItem>
+            )
+          })}
         </Reorder.Group>
       )}
     </div>

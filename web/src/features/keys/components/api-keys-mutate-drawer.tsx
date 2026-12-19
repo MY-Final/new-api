@@ -393,7 +393,7 @@ export function ApiKeysMutateDrawer({
           ? t('Update the API key by providing necessary info.')
           : t('Add a new API key by providing necessary info.')
       }
-      bodyClassName='py-4'
+      bodyClassName='py-3'
       footerClassName='flex-row justify-end bg-transparent py-3 sm:py-4'
       footer={
         <>
@@ -423,7 +423,7 @@ export function ApiKeysMutateDrawer({
             className={cn(
               'grid items-start gap-3',
               !isUpdate &&
-                'grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_9.25rem]'
+                'grid-cols-[minmax(0,1fr)_6rem] sm:grid-cols-[minmax(0,1fr)_7.5rem]'
             )}
           >
             <FormField
@@ -447,7 +447,7 @@ export function ApiKeysMutateDrawer({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>{t('Quantity')}</FormLabel>
-                    <InputGroup>
+                    <InputGroup className='dark:has-disabled:bg-input/30 has-disabled:bg-transparent has-disabled:opacity-100'>
                       <InputGroupAddon align='inline-start'>
                         <InputGroupButton
                           size='icon-xs'
@@ -590,140 +590,126 @@ export function ApiKeysMutateDrawer({
             />
           )}
 
+          <FormField
+            control={form.control}
+            name='expired_time'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Expiration Time')}</FormLabel>
+                <div className='grid min-w-0 items-center gap-2 sm:grid-cols-2 sm:gap-4'>
+                  <FormControl>
+                    <DateTimePicker
+                      value={field.value ?? undefined}
+                      onChange={(date) => field.onChange(date ?? null)}
+                      placeholder={t('Never expires')}
+                      className='min-w-0 [&_input[type=time]]:w-24'
+                    />
+                  </FormControl>
+                  <div className='flex flex-wrap gap-1 sm:gap-2 sm:[&>button]:h-8 sm:[&>button]:flex-1'>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      className='px-2 text-xs sm:px-3 sm:text-sm'
+                      onClick={() => handleSetExpiry(0, 0, 0)}
+                    >
+                      {t('Never')}
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      className='px-2 text-xs sm:px-3 sm:text-sm'
+                      onClick={() => handleSetExpiry(1, 0, 0)}
+                    >
+                      {t('1 Month')}
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      className='px-2 text-xs sm:px-3 sm:text-sm'
+                      onClick={() => handleSetExpiry(0, 1, 0)}
+                    >
+                      {t('1 Day')}
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      className='px-2 text-xs sm:px-3 sm:text-sm'
+                      onClick={() => handleSetExpiry(0, 0, 1)}
+                    >
+                      {t('1 Hour')}
+                    </Button>
+                  </div>
+                </div>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
           <Collapsible open={quotaOpen} onOpenChange={setQuotaOpen}>
-            <div className='grid items-start gap-4 sm:grid-cols-2'>
+            <div className='flex flex-wrap items-center justify-between gap-2'>
               <FormField
                 control={form.control}
-                name='expired_time'
+                name='unlimited_quota'
                 render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Expiration Time')}</FormLabel>
-                    <div className='grid min-w-0 gap-2'>
-                      <FormControl>
-                        <DateTimePicker
-                          value={field.value ?? undefined}
-                          onChange={(date) => field.onChange(date ?? null)}
-                          placeholder={t('Never expires')}
-                          className='min-w-0 [&_input[type=time]]:w-24'
-                        />
-                      </FormControl>
-                      <div className='flex flex-wrap gap-1'>
-                        <Button
-                          type='button'
-                          variant='outline'
-                          size='sm'
-                          className='px-2 text-xs sm:px-3 sm:text-sm'
-                          onClick={() => handleSetExpiry(0, 0, 0)}
-                        >
-                          {t('Never')}
-                        </Button>
-                        <Button
-                          type='button'
-                          variant='outline'
-                          size='sm'
-                          className='px-2 text-xs sm:px-3 sm:text-sm'
-                          onClick={() => handleSetExpiry(1, 0, 0)}
-                        >
-                          {t('1 Month')}
-                        </Button>
-                        <Button
-                          type='button'
-                          variant='outline'
-                          size='sm'
-                          className='px-2 text-xs sm:px-3 sm:text-sm'
-                          onClick={() => handleSetExpiry(0, 1, 0)}
-                        >
-                          {t('1 Day')}
-                        </Button>
-                        <Button
-                          type='button'
-                          variant='outline'
-                          size='sm'
-                          className='px-2 text-xs sm:px-3 sm:text-sm'
-                          onClick={() => handleSetExpiry(0, 0, 1)}
-                        >
-                          {t('1 Hour')}
-                        </Button>
-                      </div>
-                    </div>
-                    <FormMessage />
+                  <FormItem className='flex flex-row items-center gap-3'>
+                    <FormLabel>{t('Unlimited Quota')}</FormLabel>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
                   </FormItem>
                 )}
               />
-
-              <div className='grid gap-2'>
+              {!unlimitedQuota && (
                 <FormField
                   control={form.control}
-                  name='unlimited_quota'
+                  name='remain_quota_dollars'
                   render={({ field }) => (
-                    <FormItem className='flex flex-row items-center justify-between'>
-                      <FormLabel>{t('Unlimited Quota')}</FormLabel>
+                    <FormItem className='order-last w-full'>
+                      <FormLabel>{quotaLabel}</FormLabel>
                       <FormControl>
-                        <Switch
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
+                        <Input
+                          {...field}
+                          type='number'
+                          step={tokensOnly ? 1 : 0.01}
+                          placeholder={quotaPlaceholder}
+                          onChange={(e) =>
+                            field.onChange(
+                              Number.parseFloat(e.target.value) || 0
+                            )
+                          }
                         />
                       </FormControl>
+                      <FormDescription>
+                        {tokensOnly
+                          ? t('Enter the quota amount in tokens')
+                          : t('Enter the quota amount in {{currency}}', {
+                              currency: currencyLabel,
+                            })}
+                      </FormDescription>
+                      <FormMessage />
                     </FormItem>
                   )}
                 />
-                {unlimitedQuota && (
-                  <p className='text-muted-foreground text-xs'>
-                    {t('Enable unlimited quota for this API key')}
-                  </p>
-                )}
-                {!unlimitedQuota && (
-                  <FormField
-                    control={form.control}
-                    name='remain_quota_dollars'
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>{quotaLabel}</FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            type='number'
-                            step={tokensOnly ? 1 : 0.01}
-                            placeholder={quotaPlaceholder}
-                            onChange={(e) =>
-                              field.onChange(
-                                Number.parseFloat(e.target.value) || 0
-                              )
-                            }
-                          />
-                        </FormControl>
-                        <FormDescription>
-                          {tokensOnly
-                            ? t('Enter the quota amount in tokens')
-                            : t('Enter the quota amount in {{currency}}', {
-                                currency: currencyLabel,
-                              })}
-                        </FormDescription>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                )}
-                <CollapsibleTrigger
-                  render={
-                    <Button
-                      type='button'
-                      size='sm'
-                      variant='outline'
-                      className='justify-self-start'
-                    />
-                  }
-                >
-                  {t('Quota Settings')}
-                  <ChevronDown
-                    aria-hidden='true'
-                    className={cn(
-                      'transition-transform',
-                      quotaOpen && 'rotate-180'
-                    )}
-                  />
-                </CollapsibleTrigger>
-              </div>
+              )}
+              <CollapsibleTrigger
+                render={<Button type='button' size='sm' variant='outline' />}
+              >
+                {t('Quota Settings')}
+                <ChevronDown
+                  aria-hidden='true'
+                  className={cn(
+                    'transition-transform',
+                    quotaOpen && 'rotate-180'
+                  )}
+                />
+              </CollapsibleTrigger>
             </div>
             <CollapsibleContent>
               <div className='flex flex-col gap-4 pt-3'>

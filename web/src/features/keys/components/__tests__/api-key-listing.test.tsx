@@ -407,6 +407,25 @@ async function renderKeysPage(
     if (url === `/api/token/${currentKey.id}`) {
       return { data: { success: true, data: currentKey } }
     }
+    if (url === '/api/token/group-categories') {
+      return {
+        data: {
+          success: true,
+          data: {
+            categories: [
+              {
+                id: 'text',
+                name: 'Text models',
+                icon: 'OpenAI',
+                color: '#224466',
+                sort: 1,
+              },
+            ],
+            groups: { default: ['text'] },
+          },
+        },
+      }
+    }
     if (url === '/api/token/group-health') {
       const samples = Array.from({ length: 10 }, (_, i) => ({
         at: 1700000000 + i,
@@ -502,7 +521,8 @@ it('shares current group history between inherited and explicit keys, with no up
     })
     expect(histories).toHaveLength(2)
     expect(screen.getAllByText('90%')).toHaveLength(2)
-    expect(screen.getAllByTitle('OpenAI')).toHaveLength(2)
+    expect(await screen.findAllByTitle('Text models')).toHaveLength(2)
+    expect(screen.queryByTitle('OpenAI')).toBeNull()
     await userEvent.click(histories[0].children[19])
     expect(await screen.findByText('4 succeeded · 1 failed')).toBeVisible()
     expect(screen.queryByPlaceholderText('Search...')).toBeNull()
@@ -1008,6 +1028,18 @@ it('opens a single scrolling create form with fixed actions from the empty state
     save
   )
   await waitFor(() => expect(save).toBeEnabled())
+  const quantity = editor.getByLabelText('Quantity')
+  expect(quantity).toBeEnabled()
+  expect(quantity.closest('[data-slot="input-group"]')).toHaveClass(
+    'has-disabled:opacity-100'
+  )
+  const expiry = editor.getByRole('button', { name: 'Expiration Time' })
+  expect(expiry.closest('[data-slot="collapsible"]')).toBeNull()
+  expect(
+    editor
+      .getByRole('switch', { name: 'Unlimited Quota' })
+      .closest('[data-slot="collapsible"]')
+  ).toContainElement(editor.getByRole('button', { name: /Quota Settings/ }))
   expect(editor.getByRole('button', { name: 'Decrease' })).toBeDisabled()
   await user.click(editor.getByRole('button', { name: 'Increase' }))
   expect(editor.getByLabelText('Quantity')).toHaveValue(2)

@@ -106,7 +106,7 @@ describe('Group request history', () => {
     at: 1700000000 + i,
     ok: i !== 8,
   }))
-  const measured = [
+  const measured: GroupOption[] = [
     {
       ...options[1],
       health: { samples, ttft_ms: 1240 },
@@ -179,10 +179,73 @@ describe('Group request history', () => {
     fireEvent.input(screen.getByPlaceholderText('Search...'), {
       target: { value: '' },
     })
-    await userEvent.click(screen.getByRole('combobox', { name: 'All Vendors' }))
-    await userEvent.click(await screen.findByText('Google'))
+    await userEvent.click(screen.getByRole('button', { name: 'Google' }))
     expect(screen.getAllByRole('option')).toHaveLength(1)
     expect(screen.getByRole('option')).toHaveTextContent('vip')
+  })
+
+  test('counts actual groups per vendor and keeps automatic routing in All', async () => {
+    const auto = { ...options[0], catalog: measured[0].catalog }
+    render(<Harness initialValue='auto' options={[auto, ...measured]} />)
+    fireEvent.click(getTrigger())
+    const all = screen.getByRole('button', { name: 'All categories' })
+    const vendor = screen.getByRole('button', { name: 'OpenAI' })
+    expect(all).toHaveTextContent('5')
+    expect(vendor).toHaveTextContent('1')
+    vendor.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(vendor).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('option')).toHaveTextContent('default')
+    expect(screen.getByTestId('selected-group')).toHaveTextContent('auto')
+    await userEvent.click(all)
+    expect(all).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByRole('option')).toHaveLength(5)
+  })
+
+  test('orders category cards, counts mixed groups once and respects an empty manual assignment', async () => {
+    const kimi = {
+      id: 'k',
+      name: 'Kimi',
+      icon: 'Moonshot.Color',
+      color: '#225566',
+      sort: 1,
+    }
+    const glm = {
+      id: 'z',
+      name: 'GLM',
+      icon: 'Zhipu.Color',
+      color: '#123456',
+      sort: 2,
+    }
+    render(
+      <Harness
+        initialValue='auto'
+        options={[
+          options[0],
+          { ...measured[0], categories: [glm, kimi] },
+          { ...measured[1], categories: [] },
+          { ...measured[3], categories: [kimi] },
+        ]}
+      />
+    )
+    fireEvent.click(getTrigger())
+    const cards = within(
+      screen.getByRole('group', { name: 'Category' })
+    ).getAllByRole('button')
+    expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual([
+      'All categories',
+      'Kimi',
+      'GLM',
+    ])
+    expect(cards[1]).toHaveTextContent('2')
+    await userEvent.click(cards[2])
+    expect(screen.getByRole('option')).toHaveTextContent('default')
+    expect(screen.getByTestId('selected-group')).toHaveTextContent('auto')
+    await userEvent.click(cards[0])
+    fireEvent.input(screen.getByPlaceholderText('Search...'), {
+      target: { value: 'Kimi' },
+    })
+    expect(screen.getAllByRole('option')).toHaveLength(2)
   })
 })
 

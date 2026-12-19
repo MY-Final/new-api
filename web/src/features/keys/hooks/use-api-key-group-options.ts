@@ -20,6 +20,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { useGroupCategories } from '@/features/model-categories'
 import { getPricing } from '@/features/pricing/api'
 import type { PricingData } from '@/features/pricing/types'
 import { fetchSelfSubscription } from '@/features/subscriptions/api'
@@ -113,6 +114,8 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
   const userId = useAuthStore((state) => state.auth.user?.id)
   // Keep optional telemetry independent of the form's initialization and group permissions.
   const enrich = Boolean(userId) && enabled !== false
+  const { data: categories, isPending: loadingCategories } =
+    useGroupCategories(enrich)
   const health = useQuery({
     queryKey: ['key-group-health', userId],
     queryFn: async () =>
@@ -154,6 +157,7 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
     const groups = groupsQuery.data?.data
     if (!groups) return EMPTY_GROUP_OPTIONS
 
+    const categoriesByGroup = new Map(Object.entries(categories?.groups ?? {}))
     return Object.entries(groups).map(([group, info]) => ({
       value: group,
       label: group,
@@ -161,10 +165,23 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
       ratio: info.ratio,
       originalRatio: info.original_ratio,
       catalog: catalog.data?.get(group),
+      categories: loadingCategories
+        ? []
+        : categories?.categories.filter((category) =>
+            categoriesByGroup.get(group)?.includes(category.id)
+          ),
       health: health.isError ? undefined : health.data?.[group],
       healthLoaded: !health.isError && health.data !== undefined,
     }))
-  }, [groupsQuery.data, t, catalog.data, health.data, health.isError])
+  }, [
+    groupsQuery.data,
+    t,
+    catalog.data,
+    categories,
+    loadingCategories,
+    health.data,
+    health.isError,
+  ])
   const optionsWithSubscriptionRatios = useMemo(
     () =>
       options.map((option) => {

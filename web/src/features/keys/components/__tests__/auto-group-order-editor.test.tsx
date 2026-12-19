@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 
 const { useState } = await import('react')
@@ -58,8 +58,27 @@ await i18n.use(initReactI18next).init({
   },
 })
 
+const vipMetrics = {
+  categories: [
+    { id: 'gpt', name: 'GPT', icon: 'OpenAI', color: '#226666', sort: 1 },
+  ],
+  health: {
+    samples: [
+      { at: 1700000000, ok: true },
+      { at: 1700000001, ok: false },
+    ],
+    ttft_ms: 1240,
+  },
+  catalog: { providers: new Map([['OpenAI', 'OpenAI']]), models: ['gpt-4o'] },
+}
 const globalOptions = [
-  { value: 'vip', label: 'VIP', desc: 'Priority access', ratio: 3 },
+  {
+    value: 'vip',
+    label: 'VIP',
+    desc: 'Priority access',
+    ratio: 3,
+    ...vipMetrics,
+  },
   { value: 'default', label: 'Default', desc: 'Standard access', ratio: 1 },
   { value: 'team', label: 'Team', desc: 'Shared access', ratio: 2 },
 ]
@@ -77,7 +96,7 @@ function Harness(props: { initialGroups?: string[] }) {
         options={[
           { value: 'auto', label: 'auto' },
           { value: 'default', label: 'default', ratio: 1 },
-          { value: 'vip', label: 'vip', ratio: 2 },
+          { value: 'vip', label: 'vip', ratio: 2, ...vipMetrics },
           { value: 'team', label: 'team', ratio: 3 },
         ]}
         globalOptions={globalOptions}
@@ -154,6 +173,25 @@ function getCommandItem(label: string): HTMLElement {
 }
 
 describe('Auto group order editor', () => {
+  test('keeps vendor, rate and measured history with the group after a move and restore', () => {
+    const { container } = render(<Harness />)
+    const editor = within(container)
+    fireEvent.click(findButton(container, 'Move vip up'))
+    const custom = editor.getAllByRole('listitem')[0]
+    expect(within(custom).getByTitle('GPT')).toBeVisible()
+    expect(custom).toHaveTextContent('2x')
+    expect(custom).toHaveTextContent('1.24s')
+    expect(
+      within(custom).getByRole('img', { name: /vip · Last 2 requests · 50%/ })
+    ).toBeVisible()
+    fireEvent.click(findButton(container, 'Restore global Auto'))
+    const global = editor.getAllByRole('listitem')[0]
+    expect(global).toHaveTextContent('3x')
+    expect(global).toHaveTextContent('1.24s')
+    expect(
+      within(global).getByRole('img', { name: /VIP · Last 2 requests · 50%/ })
+    ).toBeVisible()
+  })
   test('enforces the limit and exposes accessible reorder controls', () => {
     const { container } = render(<Harness />)
 
@@ -175,6 +213,20 @@ describe('Auto group order editor', () => {
     })
     expect(within(container).getByTestId('order')).toHaveTextContent(
       'default,vip'
+    )
+  })
+
+  test('filtering Auto candidates preserves the current order until a group is added', () => {
+    const { container } = render(<Harness initialGroups={['default']} />)
+    fireEvent.click(within(container).getByRole('combobox'))
+    fireEvent.click(screen.getByRole('button', { name: 'GPT' }))
+    expect(screen.getByRole('option')).toHaveTextContent('vip')
+    expect(within(container).getByTestId('order')).toHaveTextContent(
+      /^default$/
+    )
+    fireEvent.click(getCommandItem('vip'))
+    expect(within(container).getByTestId('order')).toHaveTextContent(
+      /^default,vip$/
     )
   })
 

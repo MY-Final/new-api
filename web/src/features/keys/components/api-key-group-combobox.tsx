@@ -16,7 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ArrowDownWideNarrow, Check, ChevronsUpDown } from 'lucide-react'
+import {
+  ArrowDownWideNarrow,
+  Check,
+  ChevronsUpDown,
+  LayoutGrid,
+} from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -34,14 +39,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import type { GroupCategory } from '@/features/model-categories'
 import { useMediaQuery } from '@/hooks'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
@@ -62,16 +63,37 @@ export type ApiKeyGroupOption = {
   ratio?: number | string
   health?: GroupHealth
   healthLoaded?: boolean
+  categories?: GroupCategory[]
   catalog?: { providers: Map<string, string>; models: string[] }
 }
 
+function groupCategories(option: ApiKeyGroupOption): GroupCategory[] {
+  if (option.value === 'auto') return []
+  // A successful empty classification is authoritative, including an explicit
+  // channel override with no categories. Fall back only on older servers.
+  if (option.categories) return option.categories
+  return Array.from(option.catalog?.providers ?? [], ([name, icon]) => ({
+    id: name,
+    name,
+    icon,
+    color: '',
+    sort: 0,
+  }))
+}
+
 export function GroupProviderIcons(props: { option?: ApiKeyGroupOption }) {
-  const providers = props.option?.catalog?.providers
-  if (!providers?.size) return null
+  if (!props.option) return null
+  const categories = groupCategories(props.option)
+  if (!categories.length) return null
   return (
     <span className='inline-flex shrink-0 items-center gap-1'>
-      {[...providers].slice(0, 3).map(([name, icon]) => (
-        <span key={name} title={name} className='inline-flex'>
+      {categories.slice(0, 3).map(({ id, name, icon, color }) => (
+        <span
+          key={id}
+          title={name}
+          className='inline-flex'
+          style={{ color: color || undefined }}
+        >
           {getLobeIcon(icon || name, 16)}
         </span>
       ))}
@@ -90,7 +112,7 @@ function GroupDetails(props: {
   return (
     <span className='flex min-w-0 flex-1 flex-col gap-1 text-start'>
       <span className='flex min-w-0 items-center gap-2'>
-        <GroupProviderIcons option={option} />
+        {!auto && <GroupProviderIcons option={option} />}
         <span className='min-w-0 font-medium [overflow-wrap:anywhere] whitespace-normal'>
           {option.label}
         </span>
@@ -141,34 +163,52 @@ type ApiKeyGroupOptionsProps = {
  * table-cell switcher, so Auto styling and ratio badges stay in one place.
  */
 export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
-  const [provider, setProvider] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState('')
   const [ranked, setRanked] = useState(false)
-  const providers = useMemo(
-    () =>
-      [
-        ...new Set(
-          props.options.flatMap((option) => [
-            ...(option.catalog?.providers.keys() ?? []),
-          ])
-        ),
-      ].sort(),
-    [props.options]
+  const categories = useMemo(() => {
+    const counts = new Map<string, GroupCategory & { count: number }>()
+    for (const option of props.options) {
+      for (const category of groupCategories(option)) {
+        const entry = counts.get(category.id)
+        if (entry) entry.count++
+        else counts.set(category.id, { ...category, count: 1 })
+      }
+    }
+    return [...counts.values()].sort(
+      (a, b) => a.sort - b.sort || a.name.localeCompare(b.name, locale)
+    )
+  }, [props.options, locale])
+  const activeCategory = categories.some(
+    (category) => category.id === selectedCategory
   )
+    ? selectedCategory
+    : ''
   const hasHealth = props.options.some(
     (option) => option.health?.samples.length
   )
   const filteredOptions = useMemo(() => {
     const search = props.searchValue.trim().toLowerCase()
     const filtered = props.options.filter((option) => {
-      if (provider && !option.catalog?.providers.has(provider)) return false
+      if (
+        activeCategory &&
+        !groupCategories(option).some(
+          (category) => category.id === activeCategory
+        )
+      ) {
+        return false
+      }
       if (!search) return true
       const ratioText = String(option.ratio ?? '').toLowerCase()
       return (
         option.value.toLowerCase().includes(search) ||
         option.label.toLowerCase().includes(search) ||
         option.desc?.toLowerCase().includes(search) ||
+        option.categories?.some((category) =>
+          category.name.toLowerCase().includes(search)
+        ) ||
         option.catalog?.models.some((model) => model.includes(search)) ||
         [...(option.catalog?.providers.keys() ?? [])].some((name) =>
           name.toLowerCase().includes(search)
@@ -182,7 +222,7 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
       )
     }
     return filtered
-  }, [props.options, props.searchValue, provider, ranked])
+  }, [props.options, props.searchValue, activeCategory, ranked])
 
   return (
     <Command shouldFilter={false} className='max-h-[var(--available-height)]'>
@@ -192,28 +232,6 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
           value={props.searchValue}
           onValueChange={props.onSearchValueChange}
         />
-        {providers.length > 0 && (
-          <Select
-            value={provider}
-            onValueChange={(value) => setProvider(value ?? '')}
-          >
-            <SelectTrigger
-              size='sm'
-              aria-label={t('All Vendors')}
-              className='mt-1 max-w-[36%] border-none text-xs'
-            >
-              <SelectValue>{provider || t('All Vendors')}</SelectValue>
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              <SelectItem value=''>{t('All Vendors')}</SelectItem>
-              {providers.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
         {hasHealth && (
           <Button
             type='button'
@@ -230,6 +248,59 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
           </Button>
         )}
       </div>
+      {categories.length > 0 && (
+        <div
+          role='group'
+          aria-label={t('Category')}
+          className='flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain border-b px-2 py-2'
+        >
+          {[
+            {
+              id: '',
+              name: '',
+              icon: '',
+              color: '',
+              count: props.options.length,
+            },
+            ...categories,
+          ].map(({ id, name, icon, color, count }) => (
+            <Button
+              key={id}
+              type='button'
+              variant='outline'
+              aria-label={name || t('All categories')}
+              title={name || t('All categories')}
+              aria-pressed={activeCategory === id}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.stopPropagation()
+              }}
+              onClick={() => setSelectedCategory(id)}
+              style={
+                color && activeCategory === id
+                  ? { borderColor: color, backgroundColor: `${color}12` }
+                  : undefined
+              }
+              className='group/vendor aria-pressed:border-primary aria-pressed:bg-primary/5 relative h-14 min-w-24 flex-1 flex-col gap-1 rounded-lg px-2 text-xs shadow-none focus-visible:ring-inset'
+            >
+              <span
+                aria-hidden='true'
+                style={{ color: color || undefined }}
+                className='inline-flex items-center justify-center [&_svg]:size-5!'
+              >
+                {name ? (
+                  getLobeIcon(icon || name, 20)
+                ) : (
+                  <LayoutGrid className='size-5' />
+                )}
+              </span>
+              <span className='max-w-full truncate'>{name || t('All')}</span>
+              <span className='bg-muted text-muted-foreground group-aria-pressed/vendor:bg-primary group-aria-pressed/vendor:text-primary-foreground absolute end-1 top-1 min-w-4 rounded-full px-1 text-[10px] leading-4 tabular-nums'>
+                {formatNumber(count, locale)}
+              </span>
+            </Button>
+          ))}
+        </div>
+      )}
       <CommandList className='max-h-[min(420px,50dvh)] min-h-0 overscroll-contain'>
         <CommandEmpty>{t('No group found.')}</CommandEmpty>
         <CommandGroup>
