@@ -162,16 +162,6 @@ function findButton(container: HTMLElement, label: string): HTMLButtonElement {
   return within(container).getByRole('button', { name: label })
 }
 
-function getCommandItem(label: string): HTMLElement {
-  const item = [
-    ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
-  ].find((candidate) => candidate.textContent?.includes(label))
-  if (!item) {
-    throw new Error(`Expected command item containing "${label}"`)
-  }
-  return item
-}
-
 describe('Auto group order editor', () => {
   test('keeps vendor, rate and measured history with the group after a move and restore', () => {
     const { container } = render(<Harness />)
@@ -195,7 +185,7 @@ describe('Auto group order editor', () => {
   test('enforces the limit and exposes accessible reorder controls', () => {
     const { container } = render(<Harness />)
 
-    const addButton = within(container).getByRole('combobox')
+    const addButton = findButton(container, 'Maximum 2 groups selected')
     expect(addButton).toBeDisabled()
     expect(container).toHaveTextContent('2 / 2 groups selected')
     expect(
@@ -218,13 +208,15 @@ describe('Auto group order editor', () => {
 
   test('filtering Auto candidates preserves the current order until a group is added', () => {
     const { container } = render(<Harness initialGroups={['default']} />)
-    fireEvent.click(within(container).getByRole('combobox'))
+    fireEvent.click(findButton(container, 'Add Auto group'))
+    expect(screen.getByRole('button', { name: 'default' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'GPT' }))
-    expect(screen.getByRole('option')).toHaveTextContent('vip')
+    expect(screen.queryByRole('button', { name: 'team' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'vip' }))
     expect(within(container).getByTestId('order')).toHaveTextContent(
       /^default$/
     )
-    fireEvent.click(getCommandItem('vip'))
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm/ }))
     expect(within(container).getByTestId('order')).toHaveTextContent(
       /^default,vip$/
     )
@@ -235,11 +227,12 @@ describe('Auto group order editor', () => {
     fireEvent.click(findButton(container, 'Remove vip'))
 
     expect(within(container).getByTestId('order')).toHaveTextContent('default')
-    const addButton = within(container).getByRole('combobox')
+    const addButton = findButton(container, 'Add Auto group')
     expect(addButton).toBeEnabled()
 
     fireEvent.click(addButton)
-    fireEvent.click(getCommandItem('team'))
+    fireEvent.click(screen.getByRole('button', { name: 'team' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm/ }))
     expect(within(container).getByTestId('order')).toHaveTextContent(
       'default,team'
     )
@@ -394,14 +387,60 @@ describe('Auto group order editor', () => {
   test('adding a group from inheritance explicitly creates a custom order', () => {
     const { container } = render(<InheritanceHarness />)
 
-    fireEvent.click(within(container).getByRole('combobox'))
-    fireEvent.click(getCommandItem('VIP'))
+    fireEvent.click(findButton(container, 'Add Auto group'))
+    fireEvent.click(screen.getByRole('button', { name: 'VIP' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Confirm/ }))
 
     expect(within(container).getByTestId('mode')).toHaveTextContent('custom')
     expect(within(container).getByTestId('order')).toHaveTextContent('vip')
     expect(container.querySelector('[data-slot="global-auto-order"]')).toBe(
       null
     )
+  })
+
+  test('keeps batch selection in click order across searches and sorting, respecting the limit', () => {
+    const { container } = render(<Harness initialGroups={[]} />)
+    fireEvent.click(findButton(container, 'Add Auto group'))
+    const dialog = screen.getByRole('dialog', { name: 'Add Auto group' })
+    expect(within(dialog).getByRole('group', { name: 'Category' })).toHaveClass(
+      'flex-wrap'
+    )
+    expect(findButton(dialog, 'team').parentElement).toHaveClass(
+      'grid-cols-1',
+      'md:grid-cols-2'
+    )
+    fireEvent.click(findButton(dialog, 'team'))
+    const search = within(dialog).getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'gpt-4o' } })
+    expect(within(dialog).queryByRole('button', { name: 'team' })).toBeNull()
+    fireEvent.click(findButton(dialog, 'vip'))
+    fireEvent.change(search, { target: { value: '' } })
+    expect(findButton(dialog, 'default')).toBeDisabled()
+    for (const label of ['Success rate', 'First token', 'Ratio']) {
+      fireEvent.click(findButton(dialog, label))
+      const cards = within(dialog).getAllByRole('button', {
+        name: /^(default|vip|team)$/,
+      })
+      expect(cards[0]).toHaveAccessibleName(
+        label === 'Ratio' ? 'default' : 'vip'
+      )
+    }
+    fireEvent.click(findButton(dialog, 'Remove vip'))
+    expect(findButton(dialog, 'default')).toBeEnabled()
+    fireEvent.click(findButton(dialog, 'default'))
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Confirm/ }))
+    expect(within(container).getByTestId('order')).toHaveTextContent(
+      'team,default'
+    )
+  })
+
+  test('cancelling a draft preserves global inheritance', () => {
+    const { container } = render(<InheritanceHarness />)
+    fireEvent.click(findButton(container, 'Add Auto group'))
+    fireEvent.click(screen.getByRole('button', { name: 'VIP' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(within(container).getByTestId('mode')).toHaveTextContent('inherit')
+    expect(within(container).getByTestId('order')).toBeEmptyDOMElement()
   })
 
   test('removing the last custom group does not silently enable inheritance', () => {

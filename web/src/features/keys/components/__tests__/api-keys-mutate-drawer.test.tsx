@@ -375,13 +375,20 @@ describe('API keys mutate drawer Auto group integration', () => {
     await renderCreateDrawer()
 
     const autoOrderControl = getControlByLabel('Auto group order')
-    const addGroupTrigger = autoOrderControl.querySelector<HTMLButtonElement>(
-      'button[role="combobox"]'
+    fireEvent.click(
+      within(autoOrderControl).getByRole('button', { name: 'Add Auto group' })
     )
-    if (!addGroupTrigger) {
-      throw new Error('Expected Auto group order combobox')
-    }
-    selectComboboxOption(addGroupTrigger, 'Priority access')
+    const picker = within(
+      await screen.findByRole('dialog', { name: 'Add Auto group' })
+    )
+    fireEvent.click(picker.getByRole('button', { name: 'vip' }))
+    fireEvent.click(picker.getByRole('button', { name: /^Confirm/ }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Add Auto group' })
+      ).toBeNull()
+    )
+    expect(createdPayloads).toHaveLength(0)
 
     expect(
       document.querySelector('button[aria-label="Remove vip"]')

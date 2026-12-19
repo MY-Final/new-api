@@ -378,7 +378,7 @@ export function ApiKeysMutateDrawer({
       open={open}
       onOpenChange={onOpenChange}
       contentHeight='100%'
-      contentClassName='h-[600px] gap-0 overflow-y-hidden rounded-[20px] sm:w-[716px] sm:max-w-[calc(100%-2rem)] sm:pt-5'
+      contentClassName='h-[700px] gap-0 overflow-y-hidden rounded-[20px] sm:w-[800px] sm:max-w-[calc(100%-2rem)] sm:pt-5'
       headerClassName='-mx-4 border-b px-4 pb-4 pe-12 sm:-mx-6 sm:px-6 sm:pe-12'
       titleClassName='flex items-center gap-2'
       title={

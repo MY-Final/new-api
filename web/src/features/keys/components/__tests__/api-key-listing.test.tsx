@@ -1012,9 +1012,9 @@ it('opens a single scrolling create form with fixed actions from the empty state
   const dialog = await screen.findByRole('dialog', { name: 'Create API Key' })
   const editor = within(dialog)
   expect(dialog).toHaveClass(
-    'sm:w-[716px]',
+    'sm:w-[800px]',
     'sm:max-w-[calc(100%-2rem)]',
-    'h-[600px]',
+    'h-[700px]',
     'overflow-y-hidden'
   )
   expect(dialog.style.getPropertyValue('--dialog-content-height')).toBe('100%')

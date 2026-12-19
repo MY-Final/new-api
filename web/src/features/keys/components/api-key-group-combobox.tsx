@@ -22,7 +22,7 @@ import {
   ChevronsUpDown,
   LayoutGrid,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -101,7 +101,7 @@ export function GroupProviderIcons(props: { option?: ApiKeyGroupOption }) {
   )
 }
 
-function GroupDetails(props: {
+export function GroupDetails(props: {
   option: ApiKeyGroupOption
   selected?: boolean
   compact?: boolean
@@ -152,11 +152,18 @@ type ApiKeyGroupComboboxProps = {
 
 type ApiKeyGroupOptionsProps = {
   options: ApiKeyGroupOption[]
-  value?: string
-  onSelect: (value: string) => void
   searchValue: string
-  onSearchValueChange: (value: string) => void
-}
+} & (
+  | {
+      value?: string
+      onSelect: (value: string) => void
+      onSearchValueChange: (value: string) => void
+      renderCards?: never
+    }
+  | {
+      renderCards: (options: ApiKeyGroupOption[], category: string) => ReactNode
+    }
+)
 
 /**
  * Searchable group list shared by the dialog combobox and the inline
@@ -168,6 +175,7 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
   const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const [selectedCategory, setSelectedCategory] = useState('')
   const [ranked, setRanked] = useState(false)
+  const batch = !!props.renderCards
   const categories = useMemo(() => {
     const counts = new Map<string, GroupCategory & { count: number }>()
     for (const option of props.options) {
@@ -224,6 +232,80 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
     return filtered
   }, [props.options, props.searchValue, activeCategory, ranked])
 
+  const categoryFilter = categories.length > 0 && (
+    <div
+      role='group'
+      aria-label={t('Category')}
+      className={
+        batch
+          ? 'flex max-h-[min(9rem,22dvh)] shrink-0 flex-wrap gap-1.5 overflow-y-auto p-1'
+          : 'flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain border-b px-2 py-2'
+      }
+    >
+      {[
+        {
+          id: '',
+          name: '',
+          icon: '',
+          color: '',
+          count: props.options.length,
+        },
+        ...categories,
+      ].map(({ id, name, icon, color, count }) => (
+        <Button
+          key={id}
+          type='button'
+          variant='outline'
+          aria-label={name || t('All categories')}
+          title={name || t('All categories')}
+          aria-pressed={activeCategory === id}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.stopPropagation()
+          }}
+          onClick={() => setSelectedCategory(id)}
+          style={
+            color && activeCategory === id
+              ? { borderColor: color, backgroundColor: `${color}12` }
+              : undefined
+          }
+          className={cn(
+            'group/vendor aria-pressed:border-primary aria-pressed:bg-primary/5 relative gap-1 rounded-lg px-2 text-xs shadow-none focus-visible:ring-inset',
+            batch ? 'h-9 max-w-full gap-1.5' : 'h-14 min-w-24 flex-1 flex-col'
+          )}
+        >
+          <span
+            aria-hidden='true'
+            style={{ color: color || undefined }}
+            className='inline-flex items-center justify-center [&_svg]:size-5!'
+          >
+            {name ? (
+              getLobeIcon(icon || name, 20)
+            ) : (
+              <LayoutGrid className='size-5' />
+            )}
+          </span>
+          <span className='max-w-full truncate'>{name || t('All')}</span>
+          <span
+            className={cn(
+              'bg-muted text-muted-foreground group-aria-pressed/vendor:bg-primary group-aria-pressed/vendor:text-primary-foreground min-w-4 rounded-full px-1 text-[10px] leading-4 tabular-nums',
+              !batch && 'absolute end-1 top-1'
+            )}
+          >
+            {formatNumber(count, locale)}
+          </span>
+        </Button>
+      ))}
+    </div>
+  )
+  if (props.renderCards) {
+    return (
+      <>
+        {categoryFilter}
+        {props.renderCards(filteredOptions, activeCategory)}
+        {hasHealth && <GroupHealthLegend expanded />}
+      </>
+    )
+  }
   return (
     <Command shouldFilter={false} className='max-h-[var(--available-height)]'>
       <div className='flex shrink-0 items-center gap-1 pe-1 [&>[data-slot=command-input-wrapper]]:min-w-0 [&>[data-slot=command-input-wrapper]]:flex-1'>
@@ -248,59 +330,7 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
           </Button>
         )}
       </div>
-      {categories.length > 0 && (
-        <div
-          role='group'
-          aria-label={t('Category')}
-          className='flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain border-b px-2 py-2'
-        >
-          {[
-            {
-              id: '',
-              name: '',
-              icon: '',
-              color: '',
-              count: props.options.length,
-            },
-            ...categories,
-          ].map(({ id, name, icon, color, count }) => (
-            <Button
-              key={id}
-              type='button'
-              variant='outline'
-              aria-label={name || t('All categories')}
-              title={name || t('All categories')}
-              aria-pressed={activeCategory === id}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.stopPropagation()
-              }}
-              onClick={() => setSelectedCategory(id)}
-              style={
-                color && activeCategory === id
-                  ? { borderColor: color, backgroundColor: `${color}12` }
-                  : undefined
-              }
-              className='group/vendor aria-pressed:border-primary aria-pressed:bg-primary/5 relative h-14 min-w-24 flex-1 flex-col gap-1 rounded-lg px-2 text-xs shadow-none focus-visible:ring-inset'
-            >
-              <span
-                aria-hidden='true'
-                style={{ color: color || undefined }}
-                className='inline-flex items-center justify-center [&_svg]:size-5!'
-              >
-                {name ? (
-                  getLobeIcon(icon || name, 20)
-                ) : (
-                  <LayoutGrid className='size-5' />
-                )}
-              </span>
-              <span className='max-w-full truncate'>{name || t('All')}</span>
-              <span className='bg-muted text-muted-foreground group-aria-pressed/vendor:bg-primary group-aria-pressed/vendor:text-primary-foreground absolute end-1 top-1 min-w-4 rounded-full px-1 text-[10px] leading-4 tabular-nums'>
-                {formatNumber(count, locale)}
-              </span>
-            </Button>
-          ))}
-        </div>
-      )}
+      {categoryFilter}
       <CommandList className='max-h-[min(420px,50dvh)] min-h-0 overscroll-contain'>
         <CommandEmpty>{t('No group found.')}</CommandEmpty>
         <CommandGroup>
@@ -337,28 +367,45 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
           })}
         </CommandGroup>
       </CommandList>
-      {hasHealth && (
-        <div className='text-muted-foreground shrink-0 border-t px-3 py-2 text-[11px]'>
-          <div className='mb-1 flex flex-wrap gap-x-3 gap-y-1'>
-            <span className='inline-flex items-center gap-1'>
-              <span className='size-2 rounded-xs bg-emerald-600 dark:bg-emerald-500' />
-              {t('Success')}
-            </span>
-            <span className='inline-flex items-center gap-1'>
-              <span className='size-2 rounded-xs bg-amber-500' />
-              {t('Fluctuating')}
-            </span>
-            <span className='inline-flex items-center gap-1'>
-              <span className='size-2 rounded-xs bg-red-500' />
-              {t('Failed')}
-            </span>
-          </div>
-          {t(
-            'Last 100 requests, including failures. Up to 5 per block, newest on the right.'
-          )}
-        </div>
-      )}
+      {hasHealth && <GroupHealthLegend />}
     </Command>
+  )
+}
+
+function GroupHealthLegend(props: { expanded?: boolean }) {
+  const { t } = useTranslation()
+  return (
+    <div
+      className={cn(
+        'text-muted-foreground shrink-0 text-[11px]',
+        props.expanded
+          ? 'hidden flex-wrap items-center gap-x-4 px-1 sm:flex [@media(max-height:560px)]:hidden'
+          : 'border-t px-3 py-2'
+      )}
+    >
+      <div
+        className={cn(
+          'flex flex-wrap gap-x-3 gap-y-1',
+          !props.expanded && 'mb-1'
+        )}
+      >
+        <span className='inline-flex items-center gap-1'>
+          <span className='size-2 rounded-xs bg-emerald-600 dark:bg-emerald-500' />
+          {t('Success')}
+        </span>
+        <span className='inline-flex items-center gap-1'>
+          <span className='size-2 rounded-xs bg-amber-500' />
+          {t('Fluctuating')}
+        </span>
+        <span className='inline-flex items-center gap-1'>
+          <span className='size-2 rounded-xs bg-red-500' />
+          {t('Failed')}
+        </span>
+      </div>
+      {t(
+        'Last 100 requests, including failures. Up to 5 per block, newest on the right.'
+      )}
+    </div>
   )
 }
 

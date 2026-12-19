@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Reorder } from 'motion/react'
-import { useMemo, type ComponentProps } from 'react'
+import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AutoGroupOrderItem } from '@/components/auto-group-order-item'
@@ -33,10 +33,10 @@ import {
 import { cn } from '@/lib/utils'
 
 import {
-  ApiKeyGroupCombobox,
   GroupProviderIcons,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
+import { AutoGroupPicker } from './auto-group-picker'
 import { GroupRatioBadge } from './auto-group-visuals'
 import { GroupHealthBar } from './group-health'
 
@@ -72,23 +72,6 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
   const maxCount =
     Number.isInteger(props.maxCount) && props.maxCount > 0 ? props.maxCount : 5
   const isInheriting = props.mode === 'inherit'
-  const atLimit = props.value.length >= maxCount
-  const candidates = useMemo(
-    () =>
-      props.options.filter(
-        (option) =>
-          option.value !== 'auto' && !props.value.includes(option.value)
-      ),
-    [props.options, props.value]
-  )
-
-  const handleAdd = (group: string) => {
-    if (atLimit || props.value.includes(group)) return
-    props.onChange({
-      groups: [...props.value, group],
-      mode: 'custom',
-    })
-  }
 
   const handleRemove = (group: string) => {
     props.onChange({
@@ -141,16 +124,11 @@ export function AutoGroupOrderEditor(props: AutoGroupOrderEditorProps) {
         </Button>
       </div>
 
-      <ApiKeyGroupCombobox
-        options={candidates}
-        value={undefined}
-        onValueChange={handleAdd}
-        placeholder={
-          atLimit
-            ? t('Maximum {{max}} groups selected', { max: maxCount })
-            : t('Add Auto group')
-        }
-        disabled={atLimit || candidates.length === 0}
+      <AutoGroupPicker
+        options={props.options}
+        existing={props.value}
+        maxCount={maxCount}
+        onConfirm={(groups) => props.onChange({ groups, mode: 'custom' })}
       />
 
       {isInheriting && props.globalOptions.length === 0 && (
