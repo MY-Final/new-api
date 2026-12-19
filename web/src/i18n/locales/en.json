@@ -9684,6 +9684,8 @@
     "Read upstream resource": "Read upstream resource",
     "The upstream may still bill; you cover the loss yourself": "The upstream may still bill; you cover the loss yourself",
     "This price applies once per request, even for multiple images. Multiply by image_count to charge per image.": "This price applies once per request, even for multiple images. Multiply by image_count to charge per image.",
-    "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.": "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay."
+    "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.": "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.",
+    "After saving, users only see selected group and model pairs they can access. New pairs stay hidden until selected.": "After saving, users only see selected group and model pairs they can access. New pairs stay hidden until selected.",
+    "User dashboard visibility": "User dashboard visibility"
   }
 }

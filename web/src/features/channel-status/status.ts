@@ -19,6 +19,13 @@ export function rate(point: Counts, locale: string | undefined) {
   return `${formatNumber(((point.total - point.failed) * 100) / point.total, locale)}%`
 }
 
+export const tones = {
+  healthy: 'text-emerald-700 dark:text-emerald-400',
+  fluctuating: 'text-amber-700 dark:text-amber-400',
+  unhealthy: 'text-red-700 dark:text-red-400',
+  idle: 'text-muted-foreground',
+}
+
 export const colors = {
   healthy: 'bg-emerald-600 dark:bg-emerald-500',
   fluctuating: 'bg-amber-500',
@@ -54,8 +61,6 @@ export function channelLabel(target: Target) {
     .join(' ')
 }
 
-type Section = { name: string; category?: Category; targets: Target[] }
-
 export function partitionTargets(
   targets: Target[],
   search: string,
@@ -65,7 +70,7 @@ export function partitionTargets(
 ) {
   const term = search.trim().toLowerCase()
   const categories = new Map<string, { category: Category; count: number }>()
-  const sections = new Map<string, Section>()
+  const sections = new Map<string, Map<string, Target[]>>()
   const counts = { all: 0, healthy: 0, fluctuating: 0, unhealthy: 0, idle: 0 }
   let matches = 0
   for (const target of targets) {
@@ -91,25 +96,13 @@ export function partitionTargets(
     counts.all++
     counts[current]++
     if (status !== 'all' && status !== current) continue
-    if (view === 'category' && list.length) {
-      for (const category of list) {
-        if (categoryId && category.id !== categoryId) continue
-        const key = `category:${category.id}`
-        const section = sections.get(key) ?? {
-          name: category.name,
-          category,
-          targets: [] as Target[],
-        }
-        section.targets.push(target)
-        sections.set(key, section)
-      }
-      continue
-    }
-    let name = ''
-    if (view === 'model' || view === 'group') name = target[view]
-    const section = sections.get(name) ?? { name, targets: [] as Target[] }
-    section.targets.push(target)
-    sections.set(name, section)
+    const name = view === 'model' ? target.model : ''
+    const cards = sections.get(name) ?? new Map<string, Target[]>()
+    const key = view === 'channel' ? targetKey(target) : target.group
+    const rows = cards.get(key) ?? []
+    rows.push(target)
+    cards.set(key, rows)
+    sections.set(name, cards)
   }
   return {
     counts,
@@ -117,9 +110,6 @@ export function partitionTargets(
     categories: [...categories.values()].sort(
       (a, b) => a.category.sort - b.category.sort
     ),
-    sections: [...sections.entries()].sort(
-      ([, a], [, b]) =>
-        (a.category?.sort ?? Infinity) - (b.category?.sort ?? Infinity)
-    ),
+    sections: [...sections.entries()],
   }
 }

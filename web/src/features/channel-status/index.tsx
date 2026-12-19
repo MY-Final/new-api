@@ -25,17 +25,19 @@ import { formatNumber } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { GroupCard } from './group-card'
 import { canReadChannelHealth } from './permissions'
 import { ProbeControls } from './probe-controls'
 import { colors, partitionTargets, targetKey, type Health } from './status'
 import { CategoryMark, TargetCard, TargetDetails } from './target-card'
 import type { Target, View, WindowHours } from './types'
 import { useHealthLabels } from './use-health-labels'
+import { VisibilityControls } from './visibility-controls'
 
 const emptyTargets: Target[] = []
 const states = ['healthy', 'fluctuating', 'unhealthy', 'idle'] as const
 const filters = ['all', ...states] as const
-const views = ['category', 'group', 'model', 'channel'] as const
+const views = ['group', 'model'] as const
 
 async function loadStatus(hours: WindowHours, admin: boolean) {
   const response = await api.get<{
@@ -58,6 +60,7 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
           recent,
           requests,
           probes,
+          probe_enabled,
           window_ttft_ms,
         }) => ({
           group,
@@ -68,6 +71,7 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
           window_ttft_ms,
           requests,
           probes,
+          probe_enabled,
         })
       ),
     }
@@ -105,7 +109,7 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [status, setStatus] = useState<Health | 'all'>('all')
-  const [view, setView] = useState<View>(admin ? 'channel' : 'category')
+  const [view, setView] = useState<View>(admin ? 'channel' : 'group')
   const [details, setDetails] = useState('')
   const query = useQuery({
     queryKey: [
@@ -138,10 +142,8 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
     idle: t('No samples'),
   }
   const groups = {
-    category: t('Model categories'),
     group: t('By group'),
     model: t('By model'),
-    channel: t('By channel'),
   }
   const windows = {
     1: t('Last hour'),
@@ -240,20 +242,18 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
               />
               {!admin && (
                 <div className='bg-muted flex flex-wrap gap-1 rounded-lg p-0.5'>
-                  {views
-                    .filter((key) => key !== 'channel' || admin)
-                    .map((key) => (
-                      <Button
-                        key={key}
-                        size='sm'
-                        variant='ghost'
-                        className='aria-pressed:bg-background aria-pressed:shadow-xs'
-                        aria-pressed={view === key}
-                        onClick={() => setView(key)}
-                      >
-                        {groups[key]}
-                      </Button>
-                    ))}
+                  {views.map((key) => (
+                    <Button
+                      key={key}
+                      size='sm'
+                      variant='ghost'
+                      className='aria-pressed:bg-background aria-pressed:shadow-xs'
+                      aria-pressed={view === key}
+                      onClick={() => setView(key)}
+                    >
+                      {groups[key]}
+                    </Button>
+                  ))}
                 </div>
               )}
               <Select
@@ -284,6 +284,9 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                 />
                 {t('Refresh')}
               </Button>
+              {admin && hasPermission(user, 'channel', 'write') && (
+                <VisibilityControls />
+              )}
               {admin && props.canProbe && query.isSuccess && (
                 <ProbeControls
                   targets={targets}
@@ -343,35 +346,45 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
             />
           )}
           {query.data &&
-            result.sections.map(([key, section]) => (
+            result.sections.map(([key, cards]) => (
               <section key={key} className='space-y-2 pt-1'>
-                <h3 className='flex items-center gap-2 font-semibold'>
-                  {section.category && (
-                    <CategoryMark category={section.category} />
+                {view !== 'group' && (
+                  <h3 className='flex items-center gap-2 font-semibold'>
+                    <span className='wrap-anywhere'>
+                      {admin ? t('Channels') : key}
+                    </span>
+                    <span className='text-muted-foreground text-xs font-normal'>
+                      {formatNumber(cards.size, locale)}
+                    </span>
+                  </h3>
+                )}
+                <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] items-start gap-3'>
+                  {Array.from(cards, ([id, rows]) =>
+                    admin ? (
+                      <TargetCard
+                        key={id}
+                        target={rows[0]}
+                        now={query.data.now}
+                        period={windows[hours]}
+                        onDetails={setDetails}
+                      />
+                    ) : (
+                      <GroupCard
+                        key={id}
+                        rows={rows}
+                        now={query.data.now}
+                        period={windows[hours]}
+                        onDetails={setDetails}
+                      />
+                    )
                   )}
-                  <span className='wrap-anywhere'>
-                    {admin ? t('Channels') : section.name || t('Uncategorized')}
-                  </span>
-                  <span className='text-muted-foreground text-xs font-normal'>
-                    {formatNumber(section.targets.length, locale)}
-                  </span>
-                </h3>
-                <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-3'>
-                  {section.targets.map((target) => (
-                    <TargetCard
-                      key={targetKey(target)}
-                      target={target}
-                      now={query.data.now}
-                      period={windows[hours]}
-                      onDetails={setDetails}
-                    />
-                  ))}
                 </div>
               </section>
             ))}
           {selected && (
             <TargetDetails
               target={selected}
+              onDetails={setDetails}
               admin={admin}
               targets={targets}
               period={windows[hours]}

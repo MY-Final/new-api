@@ -11,6 +11,7 @@ import type { Target } from '../types'
 const target: Target = {
   channel_id: 14,
   probe_supported: true,
+  probe_models: ['gpt-4o', 'gpt-4.1'],
   channel_name: 'West',
   model: 'gpt-4o',
   group: 'default',
@@ -67,8 +68,10 @@ it('requires a target and counts a shared channel/model only once for the daily 
   expect(save).toBeDisabled()
   await user.click(screen.getByLabelText(/Probe targets/))
   expect(screen.queryByRole('option', { name: /other-model/ })).toBeNull()
-  await user.click(await screen.findByRole('option', { name: /West.*gpt-4o/ }))
+  await user.click(await screen.findByRole('option', { name: /West/ }))
   await user.keyboard('{Escape}')
+  await user.click(screen.getByLabelText(/West.*Test Model/))
+  await user.click(await screen.findByRole('option', { name: 'gpt-4.1' }))
   expect(screen.getByText(/Estimated requests per day: 96/)).toBeVisible()
   await user.click(await screen.findByRole('switch', { name: /Skip probes/ }))
   await user.click(save)
@@ -77,7 +80,7 @@ it('requires a target and counts a shared channel/model only once for the daily 
       ...settings,
       enabled: true,
       smart: true,
-      targets: [{ channel_id: 14, model: 'gpt-4o' }],
+      targets: [{ channel_id: 14, model: 'gpt-4.1' }],
     })
   )
   expect(post).not.toHaveBeenCalled()
@@ -88,7 +91,9 @@ it('requires confirmation for a single request and never enables the schedule', 
   const run = screen.getByRole('button', { name: 'Run now' })
   expect(run).toBeDisabled()
   await user.click(screen.getByLabelText('One-time probe'))
-  await user.click(await screen.findByRole('option', { name: /West.*gpt-4o/ }))
+  await user.click(await screen.findByRole('option', { name: /West/ }))
+  await user.click(screen.getByLabelText('Test Model'))
+  await user.click(await screen.findByRole('option', { name: 'gpt-4.1' }))
   await user.click(run)
   expect(post).not.toHaveBeenCalled()
   await user.click(
@@ -106,7 +111,7 @@ it('requires confirmation for a single request and never enables the schedule', 
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce())
   expect(post).toHaveBeenCalledWith(
     '/api/channel-status/probe',
-    { channel_id: 14, model: 'gpt-4o' },
+    { channel_id: 14, model: 'gpt-4.1' },
     expect.anything()
   )
   expect(put).not.toHaveBeenCalled()

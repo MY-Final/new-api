@@ -22,6 +22,8 @@ export type Target = {
   groups?: string[]
   last_probe?: { at: number; ok: boolean; model: string }
   probe_supported?: boolean
+  probe_models?: string[]
+  probe_enabled?: boolean
   requests: Bucket[]
   probes: Bucket[]
   recent: Bucket
@@ -31,4 +33,4 @@ export type Target = {
 
 export type Category = Target['categories'][number]
 export type WindowHours = 1 | 24 | 168
-export type View = 'model' | 'group' | 'category' | 'channel'
+export type View = 'model' | 'group' | 'channel'

@@ -9684,6 +9684,8 @@
     "Read upstream resource": "读取上游资源",
     "The upstream may still bill; you cover the loss yourself": "上游可能收费，你需要自行承担亏损",
     "This price applies once per request, even for multiple images. Multiply by image_count to charge per image.": "一次请求生成多张图片也只计费一次。如需按张计费，请将价格乘以 image_count。",
-    "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.": "上游什么都没返回时不向用户扣费。上游照样收费的话，由你承担。"
+    "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.": "上游什么都没返回时不向用户扣费。上游照样收费的话，由你承担。",
+    "After saving, users only see selected group and model pairs they can access. New pairs stay hidden until selected.": "保存后，用户只能看到已勾选且有权使用的分组与模型组合。新增组合默认隐藏，勾选后才会展示。",
+    "User dashboard visibility": "用户端展示"
   }
 }

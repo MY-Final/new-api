@@ -32,6 +32,7 @@ const target: Target = {
     { at: now - 3600, total: 8, failed: 1 },
   ],
   probes: [{ at: now - 3600, total: 2, failed: 2 }],
+  probe_enabled: true,
   channel_id: 7,
   channel_name: 'Private channel',
   last_error: 'Upstream timed out',
@@ -80,7 +81,7 @@ it('keeps real request rates separate from probes and excludes private fields fr
     params: { hours: 24 },
   })
   expect(screen.queryByRole('switch', { name: 'Management view' })).toBeNull()
-  expect(card.getByText('75%')).toBeVisible()
+  expect(card.getByText('Fluctuating')).toBeVisible()
   expect(card.getByText('95%')).toBeVisible()
   expect(card.getByText('0%')).toBeVisible()
   expect(card.getByText('850ms')).toBeVisible()
@@ -104,6 +105,9 @@ it('never loads management data on the user page, including for administrators',
   expect(screen.queryByRole('switch', { name: 'Management view' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'By channel' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Probe settings' })).toBeNull()
+  expect(
+    screen.queryByRole('button', { name: 'User dashboard visibility' })
+  ).toBeNull()
   expect(document.body).not.toHaveTextContent('Private channel')
 })
 
@@ -135,6 +139,9 @@ it.each([
     expect(!!screen.queryByRole('button', { name: 'Probe settings' })).toBe(
       permissions.write && permissions.operate
     )
+    expect(
+      !!screen.queryByRole('button', { name: 'User dashboard visibility' })
+    ).toBe(permissions.write)
     await user.click(screen.getByRole('button', { name: 'View details' }))
     expect(await screen.findByRole('dialog')).toHaveTextContent(
       'Upstream timed out'
@@ -142,6 +149,39 @@ it.each([
     await user.keyboard('{Escape}')
   }
 )
+
+it('edits exact group/model pairs and keeps selections outside the search', async () => {
+  const { get, user } = setup({ read: true, write: true }, [target], true)
+  await screen.findByRole('article')
+  const options = [
+    { group: 'A', model: 'one' },
+    { group: 'A', model: 'two' },
+    { group: 'B', model: 'one' },
+  ]
+  get.mockResolvedValueOnce({
+    data: { success: true, data: { options, selected: options } },
+  })
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  await user.click(
+    screen.getByRole('button', { name: 'User dashboard visibility' })
+  )
+  const dialog = within(await screen.findByRole('dialog'))
+  await user.click(await dialog.findByRole('checkbox', { name: 'A' }))
+  expect(dialog.getByRole('checkbox', { name: 'A / one' })).not.toBeChecked()
+  expect(dialog.getByRole('checkbox', { name: 'B / one' })).toBeChecked()
+  await user.type(dialog.getByRole('searchbox'), 'two')
+  await user.click(dialog.getByRole('button', { name: 'Select all' }))
+  await user.clear(dialog.getByRole('searchbox'))
+  expect(dialog.getByRole('checkbox', { name: 'A / two' })).toBeChecked()
+  await user.click(dialog.getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/api/channel-status/visibility', {
+      selected: options.slice(1),
+    })
+  )
+})
 
 it('finds a channel by any of its models and shows the latest probe independently of real requests', async () => {
   const { user } = setup(
@@ -206,6 +246,35 @@ it('allows manual refresh while paused and requests the chosen interval', async 
   )
 })
 
+it('keeps independent model timelines in one group card with only the scheduled probe', async () => {
+  const { user } = setup(undefined, [
+    target,
+    {
+      ...target,
+      model: 'second',
+      probe_enabled: false,
+      categories: [],
+      requests: [{ at: now - 3600, total: 5, failed: 5 }],
+      window_ttft_ms: 420,
+    },
+  ])
+  const card = within(await screen.findByRole('article'))
+  expect(
+    card.getByRole('button', { name: /sample-model · Real requests/ }).children
+  ).toHaveLength(2)
+  expect(
+    card.getByRole('button', { name: /second · Real requests/ }).children
+  ).toHaveLength(1)
+  expect(card.getAllByRole('button', { name: /Active probes/ })).toHaveLength(1)
+  expect(card.getByText('25 requests · 6 failed')).toBeVisible()
+  await user.click(card.getByRole('button', { name: 'second' }))
+  const dialog = within(await screen.findByRole('dialog'))
+  expect(dialog.queryByText(/Active probes/)).toBeNull()
+  expect(dialog.getByText(/420ms/)).toBeVisible()
+  await user.click(dialog.getByRole('button', { name: 'sample-model' }))
+  expect(dialog.getByText(/850ms/)).toBeVisible()
+})
+
 it('counts a multi-category target once and preserves long model names when regrouping', async () => {
   const model = 'model-with-a-long-name-'.repeat(10)
   const { user } = setup(undefined, [
@@ -218,11 +287,11 @@ it('counts a multi-category target once and preserves long model names when regr
       ],
     },
   ])
-  await screen.findByRole('heading', { name: /Code/ })
+  await screen.findByRole('button', { name: /Code/ })
   expect(
     screen.getByRole('button', { name: /Monitored targets/ })
   ).toHaveTextContent('1')
-  expect(screen.getAllByRole('article')).toHaveLength(2)
+  expect(screen.getAllByRole('article')).toHaveLength(1)
   await user.click(screen.getByRole('button', { name: /Code/ }))
   expect(screen.getAllByRole('article')).toHaveLength(1)
   await user.click(screen.getByRole('button', { name: 'By model' }))

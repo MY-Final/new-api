@@ -122,12 +122,13 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
     name: ['enabled', 'interval_minutes', 'targets'],
   })
   const [single, setSingle] = useState<string | null>(null)
+  const [singleModel, setSingleModel] = useState('')
   const [confirm, setConfirm] = useState(false)
   // Each channel gets one representative model, independent of group count.
   const available = useMemo(() => {
     const byKey = new Map<
       string,
-      { value: string; label: string; target: Destination }
+      { value: string; label: string; target: Destination; models: string[] }
     >()
     for (const row of props.targets) {
       if (!row.channel_id || !row.probe_supported) continue
@@ -136,7 +137,8 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
       if (byKey.has(value)) continue
       byKey.set(value, {
         value,
-        label: `#${row.channel_id} ${row.channel_name ?? ''} · ${row.model}`,
+        label: `#${row.channel_id} ${row.channel_name ?? ''}`,
+        models: row.probe_models ?? [row.model],
         target,
       })
     }
@@ -150,6 +152,7 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
     },
     onSuccess: () => {
       props.onClose()
+      props.onRefresh()
       void client.invalidateQueries({ queryKey: ['channel-status-probes'] })
       toast.success(t('Saved successfully'))
     },
@@ -177,7 +180,9 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
     targets.length > 10 ||
     (enabled &&
       (!targets.length ||
-        targets.some((item) => !available.has(targetKey(item)))))
+        targets.some(
+          (item) => !available.get(targetKey(item))?.models.includes(item.model)
+        )))
   return (
     <div className='grid gap-5 p-1'>
       <div className='grid gap-2'>
@@ -190,6 +195,7 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
             value={single}
             onValueChange={(value) => {
               setSingle(value)
+              setSingleModel(available.get(value ?? '')?.target.model ?? '')
               run.reset()
             }}
             disabled={busy}
@@ -198,12 +204,32 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
           <Button
             type='button'
             variant='outline'
-            disabled={!selected || busy}
+            disabled={!selected?.models.includes(singleModel) || busy}
             onClick={() => setConfirm(true)}
           >
             {t('Run now')}
           </Button>
         </div>
+        {selected && (
+          <div className='grid gap-1.5'>
+            <Label htmlFor='single-model'>{t('Test Model')}</Label>
+            <Combobox
+              id='single-model'
+              disabled={busy}
+              options={selected.models.map((value) => ({
+                value,
+                label: value,
+              }))}
+              value={singleModel}
+              onValueChange={(value) => {
+                if (value) {
+                  setSingleModel(value)
+                  run.reset()
+                }
+              }}
+            />
+          </div>
+        )}
         {run.data && (
           <p role='status' className='text-muted-foreground text-xs'>
             {run.data.ok ? t('Probe succeeded') : t('Test failed')}{' '}
@@ -220,7 +246,7 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
         title={t('One-time probe')}
         desc={
           <>
-            {selected?.label}
+            {selected?.label} · {singleModel}
             <br />
             {t(
               'Probes send real requests to the upstream provider and may incur charges.'
@@ -228,7 +254,9 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
           </>
         }
         handleConfirm={() => {
-          if (selected) run.mutate(selected.target)
+          if (selected?.models.includes(singleModel)) {
+            run.mutate({ ...selected.target, model: singleModel })
+          }
         }}
         confirmText={t('Test')}
         isLoading={run.isPending}
@@ -280,14 +308,48 @@ function ProbeForm(props: Props & { settings: Settings; onClose: () => void }) {
                       field.onChange(
                         keys.flatMap(
                           (key) =>
-                            available.get(key)?.target ??
                             previous.get(key) ??
+                            available.get(key)?.target ??
                             []
                         )
                       )
                     }}
                   />
                 </FormControl>
+                {field.value.map((item, index) => {
+                  const channel = available.get(targetKey(item))
+                  if (!channel) return null
+                  const id = `probe-model-${item.channel_id}`
+                  return (
+                    <div
+                      key={id}
+                      className='grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'
+                    >
+                      <Label htmlFor={id} className='min-w-0'>
+                        <span className='truncate' title={channel.label}>
+                          {channel.label}
+                        </span>
+                        <span className='sr-only'>{t('Test Model')}</span>
+                      </Label>
+                      <Combobox
+                        id={id}
+                        disabled={busy}
+                        options={channel.models.map((value) => ({
+                          value,
+                          label: value,
+                        }))}
+                        value={item.model}
+                        onValueChange={(model) => {
+                          if (model) {
+                            form.setValue(`targets.${index}.model`, model, {
+                              shouldDirty: true,
+                            })
+                          }
+                        }}
+                      />
+                    </div>
+                  )
+                })}
                 {invalidSelection && (
                   <p role='alert' className='text-destructive text-xs'>
                     {targets.length > 10

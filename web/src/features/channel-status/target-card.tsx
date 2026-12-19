@@ -19,6 +19,7 @@ import {
   rate,
   targetKey,
   targetHealth,
+  tones,
   totals,
 } from './status'
 import { Counts, Timeline } from './timeline'
@@ -35,13 +36,6 @@ export function CategoryMark(props: { category: Category }) {
       style={{ backgroundColor: category.color }}
     />
   )
-}
-
-const tones = {
-  healthy: 'text-emerald-700 dark:text-emerald-400',
-  fluctuating: 'text-amber-700 dark:text-amber-400',
-  unhealthy: 'text-red-700 dark:text-red-400',
-  idle: 'text-muted-foreground',
 }
 
 export const TargetCard = memo(function TargetCard(props: {
@@ -201,12 +195,16 @@ export function TargetDetails(props: {
   targets: Target[]
   period: string
   admin: boolean
+  onDetails: (key: string) => void
   onClose: () => void
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useHealthLabels()
   const item = props.target
+  const models = props.admin
+    ? []
+    : props.targets.filter((other) => other.group === item.group)
   const alternatives = props.admin
     ? []
     : props.targets.filter(
@@ -230,6 +228,22 @@ export function TargetDetails(props: {
         .join(' · ')}
     >
       <div className='space-y-3 text-sm tabular-nums'>
+        {models.length > 1 && (
+          <div className='flex flex-wrap gap-1.5'>
+            {models.map((row) => (
+              <Button
+                key={row.model}
+                size='sm'
+                variant={row === item ? 'default' : 'outline'}
+                className='max-w-full'
+                aria-pressed={row === item}
+                onClick={() => props.onDetails(targetKey(row))}
+              >
+                <span className='truncate'>{row.model}</span>
+              </Button>
+            ))}
+          </div>
+        )}
         <div className='bg-muted/60 rounded-lg p-3'>
           <h4 className='font-medium'>
             {t('Real requests')} · {t('Last 15 minutes')}
@@ -243,12 +257,14 @@ export function TargetDetails(props: {
             point={{ ...totals(item.requests), ttft_ms: item.window_ttft_ms }}
           />
         </div>
-        <div className='rounded-lg border p-3'>
-          <h4 className='font-medium'>
-            {t('Active probes')} · {props.period}
-          </h4>
-          <Counts point={totals(item.probes)} />
-        </div>
+        {(props.admin || item.probe_enabled) && (
+          <div className='rounded-lg border p-3'>
+            <h4 className='font-medium'>
+              {t('Active probes')} · {props.period}
+            </h4>
+            <Counts point={totals(item.probes)} />
+          </div>
+        )}
         {props.admin && item.last_error && (
           <p className='text-destructive wrap-anywhere'>
             {t('Last error')}:{' '}

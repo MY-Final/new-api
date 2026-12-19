@@ -9684,6 +9684,8 @@
     "Read upstream resource": "Получить ресурс провайдера",
     "The upstream may still bill; you cover the loss yourself": "Upstream-сервер может всё равно взять плату; убыток ложится на вас",
     "This price applies once per request, even for multiple images. Multiply by image_count to charge per image.": "Цена взимается один раз за запрос, даже если создано несколько изображений. Для оплаты за каждое изображение умножьте цену на image_count.",
-    "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.": "Если upstream-сервер ничего не вернул, с пользователя ничего не списывается. Если сервер всё равно берёт плату, платите вы."
+    "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.": "Если upstream-сервер ничего не вернул, с пользователя ничего не списывается. Если сервер всё равно берёт плату, платите вы.",
+    "After saving, users only see selected group and model pairs they can access. New pairs stay hidden until selected.": "После сохранения пользователи увидят только выбранные пары групп и моделей, к которым у них есть доступ. Новые пары скрыты, пока вы их не выберете.",
+    "User dashboard visibility": "Видимость для пользователей"
   }
 }

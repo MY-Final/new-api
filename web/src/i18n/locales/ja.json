@@ -9684,6 +9684,8 @@
     "Read upstream resource": "上流のリソースを取得",
     "The upstream may still bill; you cover the loss yourself": "上流が課金する可能性があり、その損失はご自身の負担になります",
     "This price applies once per request, even for multiple images. Multiply by image_count to charge per image.": "複数の画像を生成しても、1 リクエストにつき 1 回分の料金です。画像ごとに課金するには、価格に image_count を掛けてください。",
-    "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.": "上流が何も返さない場合、ユーザーには課金しません。それでも上流が課金する場合はあなたの負担です。"
+    "Users are not charged when the upstream returns nothing. If the upstream still bills, you pay.": "上流が何も返さない場合、ユーザーには課金しません。それでも上流が課金する場合はあなたの負担です。",
+    "After saving, users only see selected group and model pairs they can access. New pairs stay hidden until selected.": "保存後は、選択したグループとモデルの組み合わせのうち、利用権限のあるものだけが表示されます。新しい組み合わせは選択するまで非表示です。",
+    "User dashboard visibility": "ユーザー画面の表示設定"
   }
 }
