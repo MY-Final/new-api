@@ -190,8 +190,8 @@ beforeEach(() => {
   })
 })
 
-async function mount(view: 'table' | 'card' = 'card', enabled = true) {
-  localStorage.setItem('channels:view-mode', view)
+async function mount(view: 'table' | 'card' | null = 'card', enabled = true) {
+  if (view) localStorage.setItem('channels:view-mode', view)
   const root = createRootRoute()
   const authenticated = createRoute({
     getParentRoute: () => root,
@@ -328,6 +328,15 @@ test('failed save restores the visible order and does not offer undo', async () 
   )
   expect(orderInView()).toEqual(['channel:1', 'channel:2', 'channel:3'])
   expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+})
+
+test('channels open in table view without a saved preference', async () => {
+  await mount(null, false)
+  expect(await screen.findByRole('table')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Table view' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  )
 })
 
 test('card and table views share the saved order', async () => {
