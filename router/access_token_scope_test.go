@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -185,6 +186,9 @@ func TestPerfMetricsRoutePermissions(t *testing.T) {
 		{"group-profile", groupHealth, "profile:read", common.RoleCommonUser, http.StatusForbidden},
 		{"group-key", groupHealth, "api_key:read", common.RoleCommonUser, http.StatusOK},
 		{"categories-guest", "/api/token/group-categories", "", 0, http.StatusUnauthorized},
+		{"status-guest", "/api/channel-status", "", 0, http.StatusUnauthorized},
+		{"admin-status-guest", "/api/channel-status/admin", "", 0, http.StatusUnauthorized},
+		{"probe-guest", "/api/channel-status/probes", "", 0, http.StatusUnauthorized},
 		{"categories-profile", "/api/token/group-categories", "profile:read", common.RoleCommonUser, http.StatusForbidden},
 		{"categories-key", "/api/token/group-categories", "api_key:read", common.RoleCommonUser, http.StatusOK},
 	} {
@@ -209,6 +213,37 @@ func TestPerfMetricsRoutePermissions(t *testing.T) {
 	}
 }
 
+func TestChannelStatusMemberSession(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserSession{}, &model.AuditLog{}, &model.Channel{}, &model.Log{}))
+	user := model.User{Username: "status-member", AffCode: "status-member", Role: common.RoleCommonUser, Group: "default", Status: common.UserStatusEnabled}
+	require.NoError(t, model.DB.Create(&user).Error)
+	now := time.Now().Unix()
+	session := &model.UserSession{SID: "status-member-session", UserID: user.Id, Version: 1, UserAuthVersion: user.AuthVersion, Status: model.UserSessionStatusActive, RefreshHash: "status-test", LoginMethod: "password", LastActiveAt: now, ExpiresAt: now + 3600}
+	require.NoError(t, model.CreateUserSession(session))
+	access, _, err := service.IssueAccessToken(service.AuthIdentity{UserID: user.Id, SessionID: session.SID, UserAuthVersion: user.AuthVersion, SessionVersion: session.Version})
+	require.NoError(t, err)
+	engine := gin.New()
+	SetApiRouter(engine)
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, "/api/channel-status", http.StatusOK},
+		{http.MethodGet, "/api/channel-status/admin", http.StatusForbidden},
+		{http.MethodGet, "/api/channel-status/probes", http.StatusForbidden},
+		{http.MethodPut, "/api/channel-status/probes", http.StatusForbidden},
+		{http.MethodPost, "/api/channel-status/probe", http.StatusForbidden},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("Authorization", "Bearer "+access)
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		assert.Equal(t, tc.want, w.Code, "%s %s", tc.method, tc.path)
+		assert.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+	}
+}
+
 func TestForkManagementRoutesRequireSession(t *testing.T) {
 	setupRelayRouterTestDB(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}))
@@ -225,6 +260,11 @@ func TestForkManagementRoutesRequireSession(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/showcase/admin/plans"},
 		{http.MethodGet, "/api/models/categories"},
+		{http.MethodGet, "/api/channel-status"},
+		{http.MethodGet, "/api/channel-status/admin"},
+		{http.MethodGet, "/api/channel-status/probes"},
+		{http.MethodPut, "/api/channel-status/probes"},
+		{http.MethodPost, "/api/channel-status/probe"},
 		{http.MethodPut, "/api/models/categories"},
 		{http.MethodGet, "/api/showcase/admin/models"},
 		{http.MethodPost, "/api/showcase/admin/plans"},

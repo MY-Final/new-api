@@ -1,0 +1,233 @@
+package controller
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/glebarez/sqlite"
+	"github.com/go-redis/redis/v8"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+func TestChannelStatusDashboard(t *testing.T) {
+	for _, dialect := range []common.DatabaseType{common.DatabaseTypeSQLite, common.DatabaseTypeMySQL, common.DatabaseTypePostgreSQL} {
+		t.Run(string(dialect), func(t *testing.T) {
+			var driver gorm.Dialector
+			versionSQL := "SELECT version()"
+			switch dialect {
+			case common.DatabaseTypeMySQL:
+				dsn := os.Getenv("GROUP_TEST_MYSQL")
+				if dsn == "" {
+					t.Skip("GROUP_TEST_MYSQL not configured")
+				}
+				driver = mysql.Open(dsn)
+			case common.DatabaseTypePostgreSQL:
+				dsn := os.Getenv("GROUP_TEST_POSTGRES")
+				if dsn == "" {
+					t.Skip("GROUP_TEST_POSTGRES not configured")
+				}
+				driver = postgres.Open(dsn)
+			default:
+				driver = sqlite.Open(filepath.Join(t.TempDir(), "status.db"))
+				versionSQL = "SELECT sqlite_version()"
+			}
+			db, err := gorm.Open(driver, &gorm.Config{})
+			require.NoError(t, err)
+			conn, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
+			var version string
+			require.NoError(t, db.Raw(versionSQL).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+			useLogExportDatabases(t, db, db, dialect, dialect)
+			for _, table := range []any{&model.Option{}, &model.Channel{}, &model.Ability{}, &model.UserSubscription{}, &model.Log{}} {
+				require.False(t, db.Migrator().HasTable(table), "requires an empty test database")
+				require.NoError(t, db.Migrator().CreateTable(table))
+				t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(table)) })
+			}
+			configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":2,"private":3,"auto":1}`))
+			for i := 1; i <= 3; i++ {
+				status := common.ChannelStatusEnabled
+				if i == 3 {
+					status = common.ChannelStatusManuallyDisabled
+				}
+				require.NoError(t, db.Create(&model.Channel{Id: i, Name: "internal", Key: "secret", Status: status, Type: constant.ChannelTypeNewAPI, Models: "gpt-4o,gpt-4.1,gpt-x", TestModel: common.GetPointer("gpt-4.1")}).Error)
+			}
+			require.NoError(t, db.Create(&[]model.Ability{
+				{Group: "default", Model: "gpt-x", ChannelId: 1, Enabled: true},
+				{Group: "default", Model: "gpt-x", ChannelId: 2, Enabled: true},
+				{Group: "default", Model: "disabled", ChannelId: 3, Enabled: true},
+				{Group: "vip", Model: "unavailable", ChannelId: 1, Enabled: false},
+				{Group: "private", Model: "gpt-x", ChannelId: 1, Enabled: true},
+				{Group: "private", Model: "gpt-4o", ChannelId: 1, Enabled: true},
+				{Group: "private", Model: "gpt-4.1", ChannelId: 1, Enabled: true},
+				{Group: "auto", Model: "gpt-x", ChannelId: 1, Enabled: true},
+			}).Error)
+			config, err := model.LoadModelCategories(t.Context())
+			require.NoError(t, err)
+			config.Categories[0].Visible = false
+			config.Overrides = map[string][]string{"2": {"claude", "gemini"}}
+			_, err = model.SaveModelCategories(t.Context(), config)
+			require.NoError(t, err)
+			now := time.Now().Unix()
+			probeHistory.Lock()
+			previous := probeHistory.samples
+			probeHistory.samples = []statusProbeSample{
+				{At: now - 20, ChannelID: 1, Model: "gpt-x", Error: "Operation failed"},
+				{At: now - 10, ChannelID: 2, Model: "gpt-x", OK: true, TtftMs: 80},
+			}
+			probeHistory.Unlock()
+			t.Cleanup(func() {
+				probeHistory.Lock()
+				probeHistory.samples = previous
+				probeHistory.Unlock()
+			})
+			logs := []model.Log{
+				{ChannelId: 1, CreatedAt: now - 80, RequestId: "retry", Type: model.LogTypeError},
+				{ChannelId: 2, CreatedAt: now - 80, RequestId: "retry", Type: model.LogTypeConsume, IsStream: true, Other: `{"frt":70,"admin_info":{"timing":{"first_output_received_ms":100}}}`},
+				{ChannelId: 1, CreatedAt: now - 60, Type: model.LogTypeConsume, IsStream: true, Other: `{"frt":200,"stream_status":{"status":"error","end_error":"secret"}}`},
+				{ChannelId: 1, CreatedAt: now - 1200, Type: model.LogTypeError, Content: "secret", IsStream: true, Other: `{"frt":600}`},
+				{ChannelId: 1, CreatedAt: now - 60, Type: model.LogTypeConsume, TokenName: "Model test"},
+				{ChannelId: 3, CreatedAt: now - 60, Type: model.LogTypeConsume},
+				{ChannelId: 1, CreatedAt: now - 4000, Type: model.LogTypeConsume},
+				{ChannelId: 1, CreatedAt: now + 600, Type: model.LogTypeError},
+			}
+			for i := range logs {
+				logs[i].Group, logs[i].ModelName = "default", "gpt-x"
+			}
+			require.NoError(t, db.Create(&logs).Error)
+			const path = "/api/channel-status?hours=1"
+			ctx, w := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, path, nil, 101)
+			common.SetContextKey(ctx, constant.ContextKeyUserSetting, dto.UserSetting{GroupRates: map[string]float64{"default": 0.75}})
+			GetChannelStatus(ctx)
+			response := decodeAPIResponse(t, w)
+			require.True(t, response.Success, response.Message)
+			for _, hidden := range []string{"channel_id", "channel_name", "internal", "secret", "last_error", "patterns", "overrides", "claude", "retry", "Operation failed"} {
+				assert.NotContains(t, string(response.Data), hidden)
+			}
+			var data channelStatus
+			require.NoError(t, common.Unmarshal(response.Data, &data))
+			require.Len(t, data.Targets, 1)
+			target := data.Targets[0]
+			assert.Equal(t, 0.75, target.Ratio)
+			assert.Equal(t, 300.0, target.WindowTtftMs)
+			require.Len(t, target.Categories, 2)
+			assert.Equal(t, "gpt", target.Categories[0].ID)
+			assert.Equal(t, "gemini", target.Categories[1].ID)
+			require.Len(t, target.Requests, 12)
+			require.Len(t, target.Probes, 12)
+			assert.Equal(t, statusBucket{At: data.Now - 300, Total: 2, Failed: 1, TtftMs: 80}, target.Probes[11])
+			total, failed := 0, 0
+			for i, b := range target.Requests {
+				assert.Equal(t, data.Now-3600+int64(i)*300, b.At)
+				assert.Equal(t, b.At, target.Probes[i].At)
+				total += b.Total
+				failed += b.Failed
+			}
+			assert.Equal(t, 3, total)
+			assert.Equal(t, 2, failed)
+			assert.Equal(t, statusBucket{At: data.Now - 900, Total: 2, Failed: 1, TtftMs: 150}, target.Recent)
+			for _, window := range []struct {
+				query string
+				count int
+				step  int64
+			}{{"", 24, 3600}, {"?hours=168", 28, 21600}} {
+				ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/channel-status"+window.query, nil, 101)
+				GetChannelStatus(ctx)
+				var history channelStatus
+				require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &history))
+				require.Len(t, history.Targets, 1)
+				series := history.Targets[0].Requests
+				require.Len(t, series, window.count)
+				total := 0
+				for i, b := range series {
+					assert.Equal(t, history.Now-int64(window.count-i)*window.step, b.At)
+					total += b.Total
+				}
+				assert.Equal(t, 4, total)
+			}
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/channel-status?hours=999", nil, 101)
+			GetChannelStatus(ctx)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, path+"&admin=true", nil, 101)
+			ctx.Set("role", common.RoleCommonUser)
+			GetChannelStatus(ctx)
+			public := decodeAPIResponse(t, w)
+			require.True(t, public.Success)
+			for _, field := range []string{"channel_id", "channel_name", "last_error", "probe_supported", "private"} {
+				assert.NotContains(t, string(public.Data), field)
+			}
+			const adminPath = "/api/channel-status/admin?hours=1"
+			require.NoError(t, db.Create(&model.Log{Group: "private", ModelName: "gpt-4o", ChannelId: 1, CreatedAt: now - 15, Type: model.LogTypeConsume}).Error)
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, adminPath, nil, 101)
+			ctx.Set("role", common.RoleCommonUser)
+			GetAdminChannelStatus(ctx)
+			assert.Equal(t, http.StatusForbidden, w.Code)
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, adminPath, nil, 1)
+			ctx.Set("role", common.RoleRootUser)
+			GetAdminChannelStatus(ctx)
+			response = decodeAPIResponse(t, w)
+			require.True(t, response.Success, response.Message)
+			assert.NotContains(t, string(response.Data), "secret")
+			var admin channelStatus
+			require.NoError(t, common.Unmarshal(response.Data, &admin))
+			require.Len(t, admin.Targets, 2)
+			assert.Equal(t, 1, admin.Targets[0].ChannelID)
+			assert.Equal(t, "internal", admin.Targets[0].ChannelName)
+			assert.Equal(t, "Operation failed", admin.Targets[0].LastError)
+			assert.Equal(t, 1, admin.Targets[0].Probes[11].Failed)
+			require.NotNil(t, admin.Targets[0].LastProbe)
+			assert.False(t, admin.Targets[0].LastProbe.OK)
+			assert.Equal(t, "gpt-4.1", admin.Targets[0].Model)
+			assert.ElementsMatch(t, []string{"gpt-x", "gpt-4.1", "gpt-4o"}, admin.Targets[0].Models)
+			assert.Equal(t, 3, admin.Targets[0].Recent.Total)
+			assert.Equal(t, 2, admin.Targets[0].Recent.Failed, "a successful fallback must not hide the original channel failure")
+			assert.Equal(t, 1, admin.Targets[1].Recent.Total)
+			assert.Equal(t, []string{"default", "private"}, admin.Targets[0].Groups)
+			require.NoError(t, db.Create(&model.Log{Group: "default", ModelName: "gpt-x", ChannelId: 2, CreatedAt: now - 450, Type: model.LogTypeError, Other: `{"status_code":429,"error_code":"secret"}`}).Error)
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, adminPath, nil, 1)
+			ctx.Set("role", common.RoleRootUser)
+			GetAdminChannelStatus(ctx)
+			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &admin))
+			assert.Equal(t, "HTTP 429", admin.Targets[1].LastError)
+
+			server := miniredis.RunT(t)
+			client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+			oldEnabled, oldClient := common.RedisEnabled, common.RDB
+			common.RedisEnabled, common.RDB = true, client
+			t.Cleanup(func() {
+				common.RedisEnabled, common.RDB = oldEnabled, oldClient
+				_ = client.Close()
+			})
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, path, nil, 101)
+			common.SetContextKey(ctx, constant.ContextKeyUserSetting, dto.UserSetting{GroupRates: map[string]float64{"default": 0.75}})
+			GetChannelStatus(ctx)
+			require.True(t, decodeAPIResponse(t, w).Success)
+			require.NoError(t, db.Create(&model.Log{Group: "default", ModelName: "gpt-x", ChannelId: 1, CreatedAt: now - 5, Type: model.LogTypeConsume}).Error)
+			for _, expected := range []int{3, 4} {
+				ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, path, nil, 102)
+				GetChannelStatus(ctx)
+				var cached channelStatus
+				require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &cached))
+				require.Len(t, cached.Targets, 1)
+				assert.Equal(t, 1.0, cached.Targets[0].Ratio)
+				assert.Equal(t, expected, cached.Targets[0].Recent.Total)
+				server.FastForward(30 * time.Second)
+			}
+		})
+	}
+}
