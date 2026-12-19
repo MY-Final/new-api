@@ -257,6 +257,9 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if strings.EqualFold(strings.TrimSpace(key), modelCategoriesOption) {
+		return common.NewMessage("Invalid parameters")
+	}
 	if strings.HasPrefix(key, "turnstile.") {
 		switch key {
 		case "turnstile.login", "turnstile.register", "turnstile.email_verification", "turnstile.password_reset", "turnstile.checkin":
@@ -517,6 +520,10 @@ func UpdateOptionsBulk(values map[string]string) error {
 }
 
 func updateOptionMap(key string, value string) (err error) {
+	// Channel overrides are private and read directly from the database.
+	if strings.EqualFold(strings.TrimSpace(key), modelCategoriesOption) {
+		return nil
+	}
 	if key == retiredThemeOptionKey || key == legacyAccessTokenRetireAtKey {
 		common.OptionMapRWMutex.Lock()
 		delete(common.OptionMap, key)

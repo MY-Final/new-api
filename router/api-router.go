@@ -405,6 +405,7 @@ func SetApiRouter(router *gin.Engine) {
 		registerTicketRoutes(apiRouter)
 		tokenRoute := apiRouter.Group("/token")
 		tokenRoute.GET("/group-health", middleware.DisableCache(), middleware.UserAuth(), controller.GetTokenGroupHealth)
+		tokenRoute.GET("/group-categories", middleware.DisableCache(), middleware.UserAuth(), controller.GetTokenGroupCategories)
 		tokenRoute.Use(middleware.UserAuth())
 		tokenRoute.Use(middleware.TokenOperationAudit())
 		{
@@ -565,6 +566,8 @@ func SetApiRouter(router *gin.Engine) {
 		modelsRoute := apiRouter.Group("/models")
 		modelsRoute.Use(middleware.AdminAuth())
 		{
+			modelsRoute.GET("/categories", middleware.DisableCache(), middleware.RequirePermission(authz.ChannelRead), controller.GetModelCategories)
+			modelsRoute.PUT("/categories", middleware.DisableCache(), middleware.RequirePermission(authz.ChannelWrite), controller.UpdateModelCategories)
 			modelsRoute.GET("/sync_upstream/preview", controller.SyncUpstreamPreview)
 			modelsRoute.POST("/sync_upstream", controller.SyncUpstreamModels)
 			modelsRoute.POST("/delete", controller.BatchDeleteModelMeta)

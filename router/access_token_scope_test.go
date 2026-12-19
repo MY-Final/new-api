@@ -168,7 +168,7 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 
 func TestPerfMetricsRoutePermissions(t *testing.T) {
 	setupRelayRouterTestDB(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.PerfMetric{}, &model.Log{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.PerfMetric{}, &model.Log{}, &model.Option{}, &model.Ability{}, &model.Channel{}, &model.UserSubscription{}))
 	engine := gin.New()
 	SetApiRouter(engine)
 	const dashboard = "/api/data/perf-metrics/summary"
@@ -184,6 +184,9 @@ func TestPerfMetricsRoutePermissions(t *testing.T) {
 		{"group-guest", groupHealth, "", 0, http.StatusUnauthorized},
 		{"group-profile", groupHealth, "profile:read", common.RoleCommonUser, http.StatusForbidden},
 		{"group-key", groupHealth, "api_key:read", common.RoleCommonUser, http.StatusOK},
+		{"categories-guest", "/api/token/group-categories", "", 0, http.StatusUnauthorized},
+		{"categories-profile", "/api/token/group-categories", "profile:read", common.RoleCommonUser, http.StatusForbidden},
+		{"categories-key", "/api/token/group-categories", "api_key:read", common.RoleCommonUser, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -221,6 +224,8 @@ func TestForkManagementRoutesRequireSession(t *testing.T) {
 	SetApiRouter(engine)
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/showcase/admin/plans"},
+		{http.MethodGet, "/api/models/categories"},
+		{http.MethodPut, "/api/models/categories"},
 		{http.MethodGet, "/api/showcase/admin/models"},
 		{http.MethodPost, "/api/showcase/admin/plans"},
 		{http.MethodDelete, "/api/showcase/admin/plans/1"},
