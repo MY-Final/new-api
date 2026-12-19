@@ -67,7 +67,7 @@ func prepareGroupProbe(ch *model.Channel, name string) (*model.Channel, *dto.Gen
 		}
 		return nil, nil, "unsupported_model"
 	}
-	if !target.supported(&model.Channel{Type: ch.Type, Models: mapped}) {
+	if !probeTypeAllowed(ch.Type, mapped) {
 		return nil, nil, "unsupported_channel"
 	}
 

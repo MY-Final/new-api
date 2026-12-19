@@ -152,6 +152,67 @@ func TestGroupProbeCompatible(t *testing.T) {
 	assert.Equal(t, "unsafe_mapping", reason)
 }
 
+func TestSub2APIStatusProbes(t *testing.T) {
+	t.Setenv("TEST_CHANNEL_SQL_DSN", "")
+	t.Setenv("STATUS_PROBE_CHANNEL_TYPES", "1, 59")
+	userID := setupChannelCreateTest(t)
+	client, err := service.GetHttpClientWithProxySettings("", dto.ChannelSettings{})
+	require.NoError(t, err)
+	old, timeout := client.Transport, constant.StreamingTimeout
+	t.Cleanup(func() { client.Transport, constant.StreamingTimeout = old, timeout })
+	constant.StreamingTimeout = 30
+	for _, name := range []string{"gpt-6.2-sol", "gpt-6.3-astra", "grok-4.7"} {
+		t.Run(name, func(t *testing.T) {
+			ch := &model.Channel{Id: 310, Type: constant.ChannelTypeSub2API, Status: common.ChannelStatusEnabled, Models: name, Key: "dummy", BaseURL: common.GetPointer("https://probe.invalid"), Group: "blue"}
+			target := statusProbeTarget{ChannelID: ch.Id, Model: name}
+			require.True(t, target.supported(ch))
+			_, reason := groupProbeCompatible(ch, name)
+			require.Empty(t, reason)
+			calls := 0
+			client.Transport = emailHTTPTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				assert.Equal(t, "/v1/chat/completions", r.URL.Path)
+				assert.Equal(t, "Bearer dummy", r.Header.Get("Authorization"))
+				var req dto.GeneralOpenAIRequest
+				require.NoError(t, common.DecodeJson(r.Body, &req))
+				assert.Equal(t, name, req.Model)
+				assert.Equal(t, common.GetPointer(true), req.Stream)
+				if strings.HasPrefix(name, "gpt-") {
+					assert.Equal(t, common.GetPointer(uint(16)), req.MaxCompletionTokens)
+					assert.Nil(t, req.MaxTokens)
+				} else {
+					assert.Equal(t, common.GetPointer(uint(16)), req.MaxTokens)
+					assert.Nil(t, req.MaxCompletionTokens)
+				}
+				body := `data: {"id":"chatcmpl-1","choices":[{"index":0,"delta":{"content":"hi"}}]}` + "\n\ndata: [DONE]\n\n"
+				return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})
+			require.True(t, target.run(t.Context(), ch, userID).OK)
+			require.True(t, executeGroupProbe(t.Context(), ch, "blue", name, userID).OK)
+			unsafe := *ch
+			unsafe.Setting = common.GetPointer(`{"pass_through_body_enabled":true}`)
+			assert.False(t, target.supported(&unsafe))
+			assert.False(t, executeGroupProbe(t.Context(), &unsafe, "blue", name, userID).OK)
+			unsafe = *ch
+			unsafe.ParamOverride = common.GetPointer(`{"max_completion_tokens":1000}`)
+			assert.False(t, target.supported(&unsafe))
+			assert.False(t, executeGroupProbe(t.Context(), &unsafe, "blue", name, userID).OK)
+			unsafe = *ch
+			unsafe.HeaderOverride = common.GetPointer(`{"Authorization":"override"}`)
+			assert.False(t, target.supported(&unsafe))
+			assert.False(t, executeGroupProbe(t.Context(), &unsafe, "blue", name, userID).OK)
+			t.Setenv("STATUS_PROBE_CHANNEL_TYPES", "1,999")
+			assert.False(t, target.supported(ch))
+			assert.False(t, executeGroupProbe(t.Context(), ch, "blue", name, userID).OK)
+			assert.False(t, probeTypeAllowed(999, name))
+			assert.Equal(t, 2, calls)
+		})
+	}
+	var count int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Count(&count).Error)
+	assert.Zero(t, count)
+}
+
 func TestGroupProbeIsolatedRequest(t *testing.T) {
 	t.Setenv("TEST_CHANNEL_SQL_DSN", "")
 	userID := setupChannelCreateTest(t)

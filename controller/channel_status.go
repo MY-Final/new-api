@@ -370,7 +370,7 @@ func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, 
 	}
 	if admin {
 		var enabled []model.Channel
-		if err := model.DB.WithContext(ctx).Select("id", "type", "models", "test_model", "channel_info", "param_override", "model_mapping").Where("status = ?", common.ChannelStatusEnabled).Find(&enabled).Error; err != nil {
+		if err := model.DB.WithContext(ctx).Select("id", "type", "models", "test_model", "channel_info", "param_override", "model_mapping", "base_url", "setting", "settings", "header_override").Where("status = ?", common.ChannelStatusEnabled).Find(&enabled).Error; err != nil {
 			return result, err
 		}
 		channels = make(map[int]*model.Channel, len(enabled))

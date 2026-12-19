@@ -342,6 +342,21 @@ func testChannelWithRequest(ctx context.Context, channel *model.Channel, testUse
 			newAPIError: types.NewError(fmt.Errorf("unsupported api type: %d", apiType), types.ErrorCodeInvalidApiType),
 		}
 	}
+	probe := ctx.Value(statusProbeKey{}) == true
+	if probe && apiType == constant.APITypeSub2API {
+		// Sub2API embeds the New API wire adapter. Its response wrapper also
+		// fetches billing rates, which a non-billable monitor must not request.
+		apiType = constant.APITypeNewAPI
+		chat, ok := request.(*dto.GeneralOpenAIRequest)
+		if !ok || info.RelayMode != relayconstant.RelayModeChatCompletions || !info.IsStream || service.ShouldChatCompletionsUseResponsesGlobal(info.ChannelId, info.ChannelType, testModel) {
+			return testResult{localErr: errors.New("unsupported Sub2API probe protocol")}
+		}
+		if dto.GetOpenAIChatCapabilities(testModel, "").UseMaxCompletionTokens {
+			chat.MaxTokens, chat.MaxCompletionTokens = nil, common.GetPointer(uint(16))
+		} else {
+			chat.MaxTokens, chat.MaxCompletionTokens = common.GetPointer(uint(16)), nil
+		}
+	}
 	adaptor := relay.GetAdaptor(apiType)
 	if adaptor == nil {
 		return testResult{
@@ -351,7 +366,6 @@ func testChannelWithRequest(ctx context.Context, channel *model.Channel, testUse
 		}
 	}
 
-	probe := ctx.Value(statusProbeKey{}) == true
 	var priceData hosttypes.PriceData
 	if probe {
 		if testModel != info.OriginModelName || len(info.ParamOverride) != 0 {
@@ -517,6 +531,9 @@ func testChannelWithRequest(ctx context.Context, channel *model.Channel, testUse
 		}
 	}
 
+	if probe && channel.Type == constant.ChannelTypeSub2API && !boundedSub2APIProbe(info, jsonData) {
+		return testResult{localErr: errors.New("unsafe Sub2API probe request")}
+	}
 	if probe && customRequest != nil && !boundedGroupProbe(info, testGroup, jsonData) {
 		return testResult{localErr: errors.New("unsafe group probe request")}
 	}

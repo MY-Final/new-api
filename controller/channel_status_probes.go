@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,7 +17,10 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/reasoning"
 	"github.com/gin-gonic/gin"
 	"github.com/tidwall/gjson"
 )
@@ -80,16 +85,56 @@ func (t statusProbeTarget) channel(ctx context.Context) (*model.Channel, error) 
 	return &ch, nil
 }
 
+// STATUS_PROBE_CHANNEL_TYPES narrows the reviewed adapters by numeric ID.
+// An explicit empty or invalid list must never enable unreviewed providers.
+func probeTypeAllowed(kind int, name string) bool {
+	if raw, configured := os.LookupEnv("STATUS_PROBE_CHANNEL_TYPES"); configured {
+		allowed := false
+		for part := range strings.SplitSeq(raw, ",") {
+			if strings.TrimSpace(part) == strconv.Itoa(kind) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return false
+		}
+	}
+	switch kind {
+	case constant.ChannelTypeNewAPI, constant.ChannelTypeOpenAI, constant.ChannelTypeOpenRouter, constant.ChannelTypeSub2API:
+		return true
+	case constant.ChannelTypeAzure:
+		return strings.HasPrefix(name, "gpt-")
+	case constant.ChannelTypeAnthropic:
+		return strings.HasPrefix(name, "claude-")
+	case constant.ChannelTypeGemini:
+		return strings.HasPrefix(name, "gemini-")
+	case constant.ChannelTypeDeepSeek:
+		return strings.HasPrefix(name, "deepseek-")
+	}
+	return false
+}
+
 func (t statusProbeTarget) supported(ch *model.Channel) bool {
 	// Multi-key polling can advance a shared cursor. Parameter overrides can
 	// replace the fixed 16-token request or route it to another model.
-	allowed := ch.Type == constant.ChannelTypeNewAPI || ch.Type == constant.ChannelTypeOpenAI || ch.Type == constant.ChannelTypeOpenRouter ||
-		ch.Type == constant.ChannelTypeAzure && strings.HasPrefix(t.Model, "gpt-") ||
-		ch.Type == constant.ChannelTypeAnthropic && strings.HasPrefix(t.Model, "claude-") ||
-		ch.Type == constant.ChannelTypeGemini && strings.HasPrefix(t.Model, "gemini-") ||
-		ch.Type == constant.ChannelTypeDeepSeek && strings.HasPrefix(t.Model, "deepseek-")
-	if !allowed || !t.valid() || ch.ChannelInfo.IsMultiKey || !slices.Contains(ch.GetModels(), t.Model) || len(ch.GetParamOverride()) != 0 {
+	if !probeTypeAllowed(ch.Type, t.Model) || !t.valid() || ch.ChannelInfo.IsMultiKey || !slices.Contains(ch.GetModels(), t.Model) || len(ch.GetParamOverride()) != 0 {
 		return false
+	}
+	if ch.Type == constant.ChannelTypeSub2API {
+		var settings dto.ChannelSettings
+		var other dto.ChannelOtherSettings
+		var headers, params map[string]any
+		if ch.BaseURL != nil && strings.ContainsAny(*ch.BaseURL, "?#") ||
+			ch.HeaderOverride != nil && *ch.HeaderOverride != "" && (common.UnmarshalJsonStr(*ch.HeaderOverride, &headers) != nil || headers == nil || len(headers) > 0) ||
+			ch.ParamOverride != nil && *ch.ParamOverride != "" && (common.UnmarshalJsonStr(*ch.ParamOverride, &params) != nil || params == nil) ||
+			ch.Setting != nil && *ch.Setting != "" && common.UnmarshalJsonStr(*ch.Setting, &settings) != nil ||
+			ch.OtherSettings != "" && common.UnmarshalJsonStr(ch.OtherSettings, &other) != nil ||
+			settings.PassThroughBodyEnabled || settings.SystemPrompt != "" || len(settings.RequestPlugins) > 0 || other.AdvancedCustom != nil ||
+			strings.Contains(strings.ToLower(t.Model), "codex") || common.IsOpenAIResponseOnlyModel(strings.ToLower(t.Model)) ||
+			reasoning.BaseModelName(t.Model) != t.Model || common.IsImageGenerationModel(t.Model) || service.ShouldChatCompletionsUseResponsesGlobal(ch.Id, ch.Type, t.Model) {
+			return false
+		}
 	}
 	if mapping := ch.GetModelMapping(); mapping != "" {
 		var names map[string]string
@@ -98,6 +143,24 @@ func (t statusProbeTarget) supported(ch *model.Channel) bool {
 		}
 	}
 	return true
+}
+
+func boundedSub2APIProbe(info *relaycommon.RelayInfo, body []byte) bool {
+	data := gjson.ParseBytes(body)
+	if data.Get("model").String() != info.OriginModelName || data.Get("stream").Raw != "true" ||
+		data.Get("messages.#").Int() != 1 || data.Get("messages.0.role").String() != "user" || data.Get("messages.0.content").String() != "hi" {
+		return false
+	}
+	for _, key := range []string{"tools", "parameters", "n", "max_output_tokens"} {
+		if data.Get(key).Exists() {
+			return false
+		}
+	}
+	limit, other := "max_tokens", "max_completion_tokens"
+	if dto.GetOpenAIChatCapabilities(info.OriginModelName, "").UseMaxCompletionTokens {
+		limit, other = other, limit
+	}
+	return data.Get(limit).Raw == "16" && !data.Get(other).Exists()
 }
 
 func readStatusProbeState(ctx context.Context) (statusProbeState, string, error) {
