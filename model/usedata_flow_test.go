@@ -262,7 +262,7 @@ func TestSumUsedQuotaSplitsWalletAndSubscription(t *testing.T) {
 				require.NoError(t, createLog(&logs[i]))
 			}
 
-			stat, err := SumUsedQuota(LogTypeConsume, now-60, now+60, "", "", "", 0, "")
+			stat, err := SumUsedQuota(LogFilter{StartTimestamp: now - 60, EndTimestamp: now + 60})
 			require.NoError(t, err)
 			require.Equal(t, 65, stat.Quota)
 			require.Equal(t, 30, stat.WalletQuota)

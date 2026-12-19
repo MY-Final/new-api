@@ -160,7 +160,6 @@ func assignDisplayLogIds(logs []*Log, startIdx int) {
 
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
-		logs[i].ChannelName = ""
 		logs[i].formatForViewer(logOtherVisibilityUser)
 	}
 	assignDisplayLogIds(logs, startIdx)
@@ -183,6 +182,10 @@ func FormatRootLogs(logs []*Log) {
 }
 
 func (log *Log) formatForViewer(visibility logOtherVisibility) {
+	if visibility == logOtherVisibilityUser {
+		log.ChannelId = 0
+		log.ChannelName = ""
+	}
 	if log.Type == LogTypeError || log.Type == LogTypeRefund {
 		log.Content = common.PublicErrorText(log.Content)
 	}
@@ -330,13 +333,32 @@ func RecordTopupLog(userId int, content *common.Message, callerIp string, paymen
 	}
 }
 
+func withLogUserAgent(c *gin.Context, other *LogOther) *LogOther {
+	if c.Request == nil {
+		return other
+	}
+	agent := strings.TrimSpace(c.Request.UserAgent())
+	if agent == "" {
+		return other
+	}
+	if len(agent) > 512 {
+		runes := []rune(agent)
+		agent = string(runes[:min(len(runes), 512)])
+	}
+	if other == nil {
+		other = NewLogOther()
+	}
+	other.SetPublic("user_agent", agent)
+	return other
+}
+
 func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string, tokenName string, content string, tokenId int, useTimeSeconds int,
 	isStream bool, group string, other *LogOther) {
 	logger.LogInfo(c, common.LogText("record error log: userId=%d, channelId=%d, modelName=%s, tokenName=%s, content=%s", userId, channelId, modelName, tokenName, common.LocalLogPreview(content)))
 	username := c.GetString("username")
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
-	otherStr := other.JSONString()
+	otherStr := withLogUserAgent(c, other).JSONString()
 	// 判断是否需要记录 IP
 	needRecordIp := false
 	if settingMap, err := GetUserSetting(userId, false); err == nil {
@@ -423,7 +445,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	createdAt := common.GetTimestamp()
-	other := params.Other
+	other := withLogUserAgent(c, params.Other)
 	content := other.setContent(params.Content)
 	otherStr := other.JSONString()
 	// 判断是否需要记录 IP
@@ -566,6 +588,7 @@ type LogFilter struct {
 	Group             string
 	RequestId         string
 	UpstreamRequestId string
+	UserAgent         string
 }
 
 func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
@@ -587,6 +610,19 @@ func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 	}
 	if f.UpstreamRequestId != "" {
 		tx = tx.Where("logs.upstream_request_id = ?", f.UpstreamRequestId)
+	}
+	if agent := strings.TrimSpace(f.UserAgent); agent != "" {
+		// Match the inbound header only. SDK names often contain literal underscores.
+		switch common.LogDatabaseType() {
+		case common.DatabaseTypePostgreSQL:
+			tx = tx.Where(`strpos(lower(CASE WHEN logs.other LIKE '%"user_agent"%' THEN logs.other::json ->> 'user_agent' END), lower(?)) > 0`, agent)
+		case common.DatabaseTypeMySQL:
+			tx = tx.Where(`LOCATE(LOWER(?), LOWER(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(logs.other), logs.other, '{}'), '$.user_agent')))) > 0`, agent)
+		case common.DatabaseTypeClickHouse:
+			tx = tx.Where(`positionCaseInsensitiveUTF8(JSONExtractString(logs.other, 'user_agent'), ?) > 0`, agent)
+		default:
+			tx = tx.Where(`instr(lower(CASE WHEN json_valid(logs.other) THEN json_extract(logs.other, '$.user_agent') END), lower(?)) > 0`, agent)
+		}
 	}
 	if f.StartTimestamp != 0 {
 		tx = tx.Where("logs.created_at >= ?", f.StartTimestamp)
@@ -761,7 +797,6 @@ func StreamUserLogs(ctx context.Context, userId int, filter LogFilter, fn func(*
 	return streamLogs(tx, "logs.id desc", func(log *Log) error {
 		count++
 		log.Id = count
-		log.ChannelName = ""
 		log.formatForViewer(logOtherVisibilityUser)
 		return fn(log)
 	})
@@ -800,23 +835,21 @@ type Stat struct {
 	Tpm               int `json:"tpm"`
 }
 
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
-	logs, err := applyExplicitLogTextFilter(LOG_DB, "logs.username", username)
-	if err != nil {
-		return stat, err
-	}
-	return sumUsedQuota(logs, startTimestamp, endTimestamp, modelName, tokenName, channel, group)
+func SumUsedQuota(filter LogFilter) (Stat, error) {
+	return sumUsedQuota(LOG_DB, filter)
 }
 
-func SumUserUsedQuota(userId int, startTimestamp, endTimestamp int64, modelName, tokenName string, channel int, group string) (Stat, error) {
+func SumUserUsedQuota(userId int, filter LogFilter) (Stat, error) {
 	if userId <= 0 {
 		return Stat{}, common.NewMessage("Invalid user ID")
 	}
-	return sumUsedQuota(LOG_DB.Where("logs.user_id = ?", userId), startTimestamp, endTimestamp, modelName, tokenName, channel, group)
+	return sumUsedQuota(LOG_DB.Where("logs.user_id = ?", userId), filter)
 }
 
-func sumUsedQuota(logs *gorm.DB, startTimestamp, endTimestamp int64, modelName, tokenName string, channel int, group string) (stat Stat, err error) {
-	filter := LogFilter{Type: LogTypeConsume, ModelName: modelName, TokenName: tokenName, Channel: channel, Group: group}
+func sumUsedQuota(logs *gorm.DB, filter LogFilter) (stat Stat, err error) {
+	startTimestamp, endTimestamp := filter.StartTimestamp, filter.EndTimestamp
+	filter.StartTimestamp, filter.EndTimestamp = 0, 0
+	filter.Type = LogTypeConsume
 	logs, err = filter.apply(logs.Table("logs"))
 	if err != nil {
 		return stat, err

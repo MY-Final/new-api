@@ -64,6 +64,45 @@ func setupLogAnalysisTestDB(t *testing.T, dialect string) *gorm.DB {
 	return db
 }
 
+func TestLogUserAgentFilter(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := setupLogAnalysisTestDB(t, dialect)
+			if !db.Migrator().HasTable("users") {
+				require.NoError(t, db.Exec("CREATE TABLE users (id INTEGER PRIMARY KEY, email VARCHAR(255))").Error)
+				t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable("users")) })
+			}
+			var version string
+			query := "SELECT version()"
+			if dialect == "sqlite" {
+				query = "SELECT sqlite_version()"
+			}
+			require.NoError(t, db.Raw(query).Scan(&version).Error)
+			t.Log(version)
+			for _, row := range []Log{
+				{UserId: 1, Type: LogTypeConsume, Quota: 7, Other: `{"user_agent":"Codex_cli/1.0"}`},
+				{UserId: 2, Type: LogTypeError, Other: `{"user_agent":"codex_cli/2.0"}`},
+				{UserId: 1, Type: LogTypeConsume, Quota: 3, Other: `{"user_agent":"codex-cli", "model":"codex_cli"}`},
+				{UserId: 1, Type: LogTypeConsume, Other: ""},
+			} {
+				require.NoError(t, createLog(&row))
+			}
+			filter := LogFilter{UserAgent: "DEX_cli"}
+			_, total, err := GetAllLogs(filter, 0, 1)
+			require.NoError(t, err)
+			assert.Equal(t, int64(2), total)
+			rows, total, err := GetUserLogs(1, filter, 0, 10)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			assert.Equal(t, int64(1), total)
+			assert.Contains(t, rows[0].Other, "Codex_cli")
+			stat, err := SumUserUsedQuota(1, filter)
+			require.NoError(t, err)
+			assert.Equal(t, 7, stat.Quota)
+		})
+	}
+}
+
 func seedLogAnalysisRows(t *testing.T, db *gorm.DB) int64 {
 	t.Helper()
 	now := time.Now().Unix()
