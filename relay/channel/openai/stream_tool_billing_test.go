@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"compress/gzip"
 	"context"
 	"io"
 	"net/http"
@@ -314,6 +315,71 @@ func (r *streamFlushRecorder) Flush() {
 	case r.flushed <- r.Body.String():
 	default:
 	}
+}
+
+func TestStreamRequestEncoding(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		format, upstream types.RelayFormat
+		stream           bool
+		encoding, want   string
+	}{
+		{"Claude to Responses", types.RelayFormatClaude, types.RelayFormatOpenAIResponses, true, "", "identity"},
+		{"Gemini to Chat", types.RelayFormatGemini, types.RelayFormatOpenAI, true, "", "identity"},
+		{"native Chat", types.RelayFormatOpenAI, types.RelayFormatOpenAI, true, "", "identity"},
+		{"native Responses", types.RelayFormatOpenAIResponses, types.RelayFormatOpenAIResponses, true, "", "identity"},
+		{"explicit encoding", types.RelayFormatClaude, types.RelayFormatOpenAI, true, "gzip", "gzip"},
+		{"non-stream", types.RelayFormatClaude, types.RelayFormatOpenAI, false, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, _, info := newResponsesChatTestContext(t, "", tc.stream)
+			info.RelayFormat = tc.format
+			info.AppendRequestConversion(tc.upstream)
+			header := make(http.Header)
+			if tc.encoding != "" {
+				header.Set("Accept-Encoding", tc.encoding)
+			}
+			require.NoError(t, (&Adaptor{}).SetupRequestHeader(c, &header, info))
+			assert.Equal(t, tc.want, header.Get("Accept-Encoding"))
+		})
+	}
+}
+
+func TestClaudeStreamReadsOpenAIFirstEventBeforeUpstreamClose(t *testing.T) {
+	const first = "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n"
+	finish := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		var body io.Writer = w
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			// Model a proxy that flushes HTTP but buffers compressed data until close.
+			w.Header().Set("Content-Encoding", "gzip")
+			gz := gzip.NewWriter(w)
+			defer gz.Close()
+			body = gz
+		}
+		_, _ = io.WriteString(body, first)
+		w.(http.Flusher).Flush()
+		<-finish
+	}))
+	defer upstream.Close()
+	defer close(finish)
+	c, _, _, info := newChatCompletionResponseTestContext(t, "", true)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+	info.RelayFormat = types.RelayFormatClaude
+	relaycommon.AppendRequestConversionFromRequest(info, &dto.GeneralOpenAIRequest{})
+	req, err := http.NewRequest(http.MethodPost, upstream.URL+"/v1/chat/completions", nil)
+	require.NoError(t, err)
+	require.NoError(t, (&Adaptor{}).SetupRequestHeader(c, &req.Header, info))
+	client := upstream.Client()
+	client.Timeout = 5 * time.Second
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	buf := make([]byte, len(first))
+	_, err = io.ReadFull(resp.Body, buf)
+	require.NoError(t, err, "first event buffered; transparent gzip: %v", resp.Uncompressed)
+	assert.Equal(t, first, string(buf))
 }
 
 func TestOaiStreamDeliversOutputBeforeNextFrame(t *testing.T) {
