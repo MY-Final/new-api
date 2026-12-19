@@ -977,7 +977,7 @@ it('keeps mobile quota readable and opens complete model and IP restrictions by 
   expect(within(details).getByText('2001:db8::1')).toBeVisible()
 })
 
-it('offers the create drawer from the empty state when there are no keys or active filters', async () => {
+it('opens a single scrolling create form with fixed actions from the empty state', async () => {
   await renderKeysPage(1, {}, {}, [])
   await screen.findByText('No API Keys Found')
 
@@ -989,8 +989,77 @@ it('offers the create drawer from the empty state when there are no keys or acti
   const user = userEvent.setup()
   await user.click(emptyAction)
 
-  const drawer = await screen.findByRole('dialog', { name: 'Create API Key' })
-  expect(within(drawer).getByLabelText('Name')).toBeVisible()
+  const dialog = await screen.findByRole('dialog', { name: 'Create API Key' })
+  const editor = within(dialog)
+  expect(dialog).toHaveClass(
+    'sm:w-[716px]',
+    'sm:max-w-[calc(100%-2rem)]',
+    'h-[600px]',
+    'overflow-y-hidden'
+  )
+  expect(dialog.style.getPropertyValue('--dialog-content-height')).toBe('100%')
+  const body = dialog.querySelector('[data-slot="dialog-body"]')
+  expect(body).toHaveClass('overflow-y-auto')
+  expect(body).toContainElement(editor.getByLabelText('Name'))
+  expect(body).toContainElement(editor.getByLabelText('Quantity'))
+  expect(editor.queryByRole('tablist')).toBeNull()
+  const save = editor.getByRole('button', { name: 'Create API Key' })
+  expect(dialog.querySelector('[data-slot="dialog-footer"]')).toContainElement(
+    save
+  )
+  await waitFor(() => expect(save).toBeEnabled())
+  expect(editor.getByRole('button', { name: 'Decrease' })).toBeDisabled()
+  await user.click(editor.getByRole('button', { name: 'Increase' }))
+  expect(editor.getByLabelText('Quantity')).toHaveValue(2)
+  await user.click(editor.getByRole('button', { name: 'Decrease' }))
+  expect(editor.getByLabelText('Quantity')).toHaveValue(1)
+})
+
+it('reopens quota settings and focuses an invalid rolling limit when saving', async () => {
+  const { post } = await renderKeysPage()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Create API Key' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Create API Key' })
+  const editor = within(dialog)
+  const save = editor.getByRole('button', { name: 'Create API Key' })
+  await waitFor(() => expect(save).toBeEnabled())
+  await user.type(editor.getByLabelText('Name'), 'limits')
+  const toggle = editor.getByRole('button', { name: /Quota Settings/ })
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  toggle.focus()
+  await user.keyboard('{Enter}')
+  await user.type(editor.getByLabelText('5 hours'), '-1')
+  await user.click(toggle)
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await user.click(save)
+  await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'true'))
+  const limit = editor.getByLabelText('5 hours')
+  expect(limit).toHaveAttribute('aria-invalid', 'true')
+  await waitFor(() => expect(limit).toHaveFocus())
+  expect(post).not.toHaveBeenCalled()
+})
+
+it('shows saved metadata while keeping access and quota settings separate when editing', async () => {
+  await renderKeysPage(1, { note: 'internal', max_concurrency: 4 })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Edit' }))
+  const editor = within(
+    await screen.findByRole('dialog', { name: 'Update API Key' })
+  )
+  await waitFor(() =>
+    expect(editor.getByLabelText('Name')).toHaveValue(key.name)
+  )
+  expect(editor.queryByLabelText('Quantity')).toBeNull()
+  expect(editor.getByLabelText('Note')).toHaveValue('internal')
+  expect(editor.getByRole('group', { name: 'Color' })).toBeVisible()
+  const access = editor.getByRole('button', { name: /Advanced Settings/ })
+  expect(access).toHaveAttribute('aria-expanded', 'false')
+  await user.click(access)
+  expect(editor.getByText('Model Limits')).toBeVisible()
+  expect(editor.getByLabelText('IP Whitelist (supports CIDR)')).toBeVisible()
+  expect(editor.queryByLabelText('Concurrency Limit')).toBeNull()
+  await user.click(editor.getByRole('button', { name: /Quota Settings/ }))
+  expect(editor.getByLabelText('Concurrency Limit')).toHaveValue(4)
 })
 
 it('does not offer the empty-state create action while a search filter is active', async () => {
@@ -1056,11 +1125,11 @@ it.each([
     }
     await waitFor(() =>
       expect(
-        within(drawer).getByRole('button', { name: 'Save changes' })
+        within(drawer).getByRole('button', { name: 'Create API Key' })
       ).toBeEnabled()
     )
     await user.click(
-      within(drawer).getByRole('button', { name: 'Save changes' })
+      within(drawer).getByRole('button', { name: 'Create API Key' })
     )
 
     const nextStep = await screen.findByRole('dialog', {

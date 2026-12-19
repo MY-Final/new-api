@@ -152,7 +152,7 @@ async function renderCreateDrawer(): Promise<void> {
   )
   await waitFor(
     () => {
-      const saveButton = findButton('Save changes', false)
+      const saveButton = findButton('Create API Key', false)
       expect(saveButton).toBeEnabled()
     },
     { timeout: 1500 }
@@ -211,7 +211,9 @@ function selectComboboxOption(
   // Scope to the popup this trigger controls; several comboboxes stay mounted
   // at once, so a document-wide query would click another popover's option.
   const popupId = trigger.getAttribute('aria-controls')
-  const popup = popupId ? document.getElementById(popupId) : null
+  const popup = popupId
+    ? document.querySelector<HTMLElement>(`[id="${popupId}"]`)
+    : null
   const option = [
     ...(popup ?? document).querySelectorAll<HTMLElement>(
       '[data-slot="command-item"]'
@@ -262,7 +264,7 @@ describe('API keys mutate drawer Auto group integration', () => {
         )
       }
 
-      fireEvent.click(findButton('Save changes', true))
+      fireEvent.click(findButton('Create API Key', true))
       await waitFor(() => expect(createdPayloads).toHaveLength(1))
       expect(createdPayloads[0]).toMatchObject({
         name: 'metadata',
@@ -355,7 +357,7 @@ describe('API keys mutate drawer Auto group integration', () => {
 
     changeInput(getControlByLabel('Name'), 'batch')
     changeInput(getControlByLabel('Quantity'), '2')
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create API Key', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(2))
 
     expect(createdPayloads.length).toBe(2)
@@ -403,7 +405,7 @@ describe('API keys mutate drawer Auto group integration', () => {
     expect(findButton('Restore global Auto', true).disabled).toBe(false)
 
     changeInput(getControlByLabel('Name'), 'custom')
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create API Key', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.auto_groups).toEqual(['vip'])
   })
@@ -527,7 +529,7 @@ describe('API key expiry across editing sessions', () => {
         screen.getByRole('button', { name: 'Expiration Time' })
       ).toHaveTextContent('Never expires')
       expect(screen.getByLabelText('Time')).toBeDisabled()
-      fireEvent.click(findButton('Save changes', true))
+      fireEvent.click(findButton('Create API Key', true))
       await waitFor(() => expect(payloads).toHaveLength(1))
       expect(payloads[0]?.expired_time).toBe(-1)
     }
@@ -540,7 +542,7 @@ describe('API keys mutate drawer user quota query switch', () => {
     installApiFixtures(createdPayloads)
     await renderCreateDrawer()
 
-    fireEvent.click(findButton('Advanced Settings', true))
+    fireEvent.click(findButton('Quota Settings', true))
     const quotaQuerySwitch = await screen.findByRole('switch', {
       name: 'Allow querying user quota',
     })
@@ -549,7 +551,7 @@ describe('API keys mutate drawer user quota query switch', () => {
     expect(quotaQuerySwitch).not.toBeChecked()
 
     changeInput(getControlByLabel('Name'), 'no-user-quota')
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create API Key', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.allow_user_quota_query).toBe(false)
   })
