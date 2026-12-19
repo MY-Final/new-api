@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useCanEditModelPricing } from '@/features/model-pricing/api'
+import { hasPermission } from '@/lib/admin-permissions'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -39,9 +40,11 @@ export function ModelsPrimaryButtons() {
   const { setOpen, setCurrentRow } = useModels()
   const canPrice = useCanEditModelPricing()
   // The order is a site setting, which only the root user can save.
-  const isRoot = useAuthStore(
-    (state) => state.auth.user?.role === ROLE.SUPER_ADMIN
-  )
+  const user = useAuthStore((state) => state.auth.user)
+  const isRoot = user?.role === ROLE.SUPER_ADMIN
+  const canManageCategories =
+    hasPermission(user, 'channel', 'read') &&
+    hasPermission(user, 'channel', 'write')
 
   const handleCreateModel = () => {
     setCurrentRow(null)
@@ -81,6 +84,15 @@ export function ModelsPrimaryButtons() {
           size='sm'
         >
           {t('Model square order')}
+        </Button>
+      )}
+      {canManageCategories && (
+        <Button
+          variant='outline'
+          size='sm'
+          onClick={() => setOpen('model-categories')}
+        >
+          {t('Category management')}
         </Button>
       )}
       {/* Create Model */}
