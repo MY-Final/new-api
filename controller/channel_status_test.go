@@ -125,6 +125,11 @@ func TestChannelStatusDashboard(t *testing.T) {
 			target := data.Targets[0]
 			assert.Equal(t, 0.75, target.Ratio)
 			assert.Equal(t, 300.0, target.WindowTtftMs)
+			assert.Equal(t, 200.0, target.P50TtftMs)
+			assert.InDelta(t, 560, target.P95TtftMs, 0.001)
+			assert.Equal(t, 3, target.TimingSamples)
+			assert.Empty(t, target.ErrorCounts)
+			assert.Empty(t, target.IgnoredCounts)
 			require.Len(t, target.Categories, 2)
 			assert.Equal(t, "gpt", target.Categories[0].ID)
 			assert.Equal(t, "gemini", target.Categories[1].ID)
@@ -168,7 +173,7 @@ func TestChannelStatusDashboard(t *testing.T) {
 			GetChannelStatus(ctx)
 			public := decodeAPIResponse(t, w)
 			require.True(t, public.Success)
-			for _, field := range []string{"channel_id", "channel_name", "last_error", "probe_supported", "private"} {
+			for _, field := range []string{"channel_id", "channel_name", "last_error", "probe_supported", "private", "error_counts", "ignored_counts", "smart_min_samples", "probe_idle", "ignored_errors", "logging"} {
 				assert.NotContains(t, string(public.Data), field)
 			}
 			const adminPath = "/api/channel-status/admin?hours=1"
@@ -270,12 +275,93 @@ func TestChannelStatusDashboard(t *testing.T) {
 			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, "/api/channel-status/probes", settings, 1)
 			UpdateStatusProbeSettings(ctx)
 			require.True(t, decodeAPIResponse(t, w).Success)
-			view, err := loadChannelStatus(t.Context(), []string{"private"}, false, 12, 300, now)
+			policy, err := readStatusPolicy(t.Context())
+			require.NoError(t, err)
+			view, err := loadChannelStatus(t.Context(), []string{"private"}, false, false, 12, 300, now, policy)
 			require.NoError(t, err)
 			require.Len(t, view.Targets, 3)
 			for _, row := range view.Targets {
 				assert.Equal(t, row.Model == "gpt-4o", row.ProbeEnabled)
 				assert.Empty(t, row.ProbeModels)
+			}
+
+			// The administrator must be able to curate even hidden groups that
+			// are outside the account's own routing scope.
+			require.NoError(t, db.Create(&[]model.Log{
+				{Group: "private", ModelName: "gpt-4o", ChannelId: 1, CreatedAt: now - 650, Type: model.LogTypeError, Other: `{"status_code":400,"error_code":"context_length_exceeded"}`},
+				{Group: "private", ModelName: "gpt-4o", ChannelId: 1, CreatedAt: now - 1800, Type: model.LogTypeError, Other: `{"status_code":503}`, RequestId: "late-retry"},
+				{Group: "private", ModelName: "gpt-4o", ChannelId: 1, CreatedAt: now - 500, Type: model.LogTypeConsume, IsStream: true, Other: `{"frt":200}`},
+			}).Error)
+			const usagePath = "/api/channel-status/usage?hours=168"
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, usagePath, nil, 1)
+			ctx.Set("role", common.RoleRootUser)
+			GetStatusUsage(ctx)
+			var usage channelStatus
+			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &usage))
+			require.Len(t, usage.Targets, 4)
+			var chosen *statusTarget
+			for i := range usage.Targets {
+				if usage.Targets[i].Group == "private" && usage.Targets[i].Model == "gpt-4o" {
+					chosen = &usage.Targets[i]
+				}
+			}
+			require.NotNil(t, chosen)
+			assert.Equal(t, 2, chosen.Recent.Total)
+			require.NotNil(t, chosen.TrafficTotal)
+			assert.Equal(t, 4, *chosen.TrafficTotal)
+			assert.Equal(t, 1, chosen.ErrorCounts["upstream"])
+			assert.Equal(t, 1, chosen.IgnoredCounts["client"])
+			require.NoError(t, db.Create(&model.Log{Group: "private", ModelName: "gpt-4o", ChannelId: 1, CreatedAt: now - 1, Type: model.LogTypeConsume, IsStream: true, Other: `{"frt":400}`, RequestId: "late-retry"}).Error)
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, usagePath, nil, 1)
+			ctx.Set("role", common.RoleRootUser)
+			GetStatusUsage(ctx)
+			var retried channelStatus
+			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &retried))
+			require.Len(t, retried.Targets, 4)
+			for _, row := range retried.Targets {
+				if row.Group == "private" && row.Model == "gpt-4o" {
+					require.NotNil(t, row.TrafficTotal)
+					assert.Equal(t, 4, *row.TrafficTotal)
+					assert.Empty(t, row.ErrorCounts)
+					assert.Equal(t, 3, row.Recent.Total)
+					assert.Zero(t, row.Recent.Failed)
+					assert.Equal(t, 300.0, row.P50TtftMs)
+					assert.Equal(t, 390.0, row.P95TtftMs)
+				}
+			}
+			const policyPath = "/api/channel-status/policy"
+			require.Error(t, model.UpdateOption(model.ChannelStatusPolicyOption, "{}"))
+			policy.ProbeIdle = false
+			policy.IgnoredErrors = []string{}
+			policy.Healthy = 99
+			policy.SlowMS, policy.CriticalMS = 200, 400
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, policyPath, policy, 1)
+			UpdateStatusPolicy(ctx)
+			require.True(t, decodeAPIResponse(t, w).Success)
+			invalid := policy
+			invalid.Critical = invalid.Warning
+			for _, bad := range []any{invalid, map[string]any{"healthy": 100}} {
+				ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, policyPath, bad, 1)
+				UpdateStatusPolicy(ctx)
+				assert.False(t, decodeAPIResponse(t, w).Success)
+			}
+			stored, err := readStatusPolicy(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, policy, stored)
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, usagePath, nil, 1)
+			ctx.Set("role", common.RoleRootUser)
+			GetStatusUsage(ctx)
+			var changed channelStatus
+			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &changed))
+			assert.Equal(t, 99, changed.Policy.Healthy)
+			for _, row := range changed.Targets {
+				if row.Group == "private" && row.Model == "gpt-4o" {
+					assert.Equal(t, 4, row.Recent.Total)
+					assert.Equal(t, 2, row.SlowSamples)
+					assert.Equal(t, 1, row.CriticalSamples)
+					assert.Equal(t, 1, row.ErrorCounts["client"])
+					assert.Empty(t, row.IgnoredCounts)
+				}
 			}
 		})
 	}

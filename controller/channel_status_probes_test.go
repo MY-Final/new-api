@@ -19,6 +19,7 @@ import (
 	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -92,14 +93,43 @@ func TestStatusProbeSettings(t *testing.T) {
 			state, old, err := readStatusProbeState(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, settings, state.Settings)
+			t.Run("outcomes", func(t *testing.T) {
+				logs := []model.Log{
+					{ChannelId: 1, CreatedAt: 100, RequestId: "retry", Type: model.LogTypeError, Other: `{"status_code":502,"error_code":"private"}`},
+					{ChannelId: 2, CreatedAt: 101, RequestId: "retry", Type: model.LogTypeConsume},
+					{ChannelId: 1, CreatedAt: 102, Type: model.LogTypeError, Other: `{"error_code":"private"}`},
+					{ChannelId: 1, CreatedAt: 103, Type: model.LogTypeError, TokenName: "Model showcase"},
+				}
+				for i := range logs {
+					logs[i].Group, logs[i].ModelName = "traffic", target.Model
+				}
+				require.NoError(t, db.Create(&logs).Error)
+				require.NoError(t, db.Model(&logs[2]).Update("request_id", nil).Error)
+				for _, admin := range []bool{false, true} {
+					var got [][3]string
+					err := model.VisitChannelStatusRequests(t.Context(), []string{"traffic"}, 100, 103, admin, func(_ model.StatusRoute, _ int64, ok bool, _ int64, reason, category, id string) {
+						assert.Equal(t, category == "", ok)
+						got = append(got, [3]string{reason, category, id})
+					})
+					require.NoError(t, err)
+					want := [][3]string{{"", "other", ""}, {"", "", "retry"}}
+					if admin {
+						want[0][0] = "Request failed"
+						want = append(want, [3]string{"HTTP 502", "upstream", "retry"})
+					}
+					assert.Equal(t, want, got)
+				}
+			})
 			t.Run("smart", func(t *testing.T) {
 				oldErrors, oldConsume := constant.ErrorLogEnabled, common.LogConsumeEnabled
 				t.Cleanup(func() { constant.ErrorLogEnabled, common.LogConsumeEnabled = oldErrors, oldConsume })
 				constant.ErrorLogEnabled, common.LogConsumeEnabled = true, true
 				state.Settings.Smart = true
 				const now int64 = 10000
+				const fast = `{"admin_info":{"timing":{"elapsed_at_log_ms":120}}}`
+				assert.False(t, state.skipScheduled(t.Context(), 0, now))
 				for _, id := range []string{"a", "b", "c", "d", "d", ""} {
-					require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: id, TokenId: 1, Type: model.LogTypeConsume, Other: "{}"}).Error)
+					require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: id, TokenId: 1, Type: model.LogTypeConsume, Other: fast}).Error)
 				}
 				for _, entry := range []model.Log{
 					{ChannelId: 2, ModelName: target.Model, CreatedAt: now, RequestId: "wrong-channel", TokenId: 1},
@@ -107,11 +137,11 @@ func TestStatusProbeSettings(t *testing.T) {
 					{ChannelId: 1, ModelName: target.Model, CreatedAt: now - 901, RequestId: "old", TokenId: 1},
 					{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "test", TokenName: "Model test"},
 				} {
-					entry.Type, entry.Other = model.LogTypeConsume, "{}"
+					entry.Type, entry.Other = model.LogTypeConsume, fast
 					require.NoError(t, db.Create(&entry).Error)
 				}
 				assert.False(t, state.skipScheduled(t.Context(), 0, now))
-				require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "e", TokenId: 1, Type: model.LogTypeConsume, Other: "{}"}).Error)
+				require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "e", TokenId: 1, Type: model.LogTypeConsume, IsStream: true, Other: `{"stream_status":{"status":"ok"},"frt":250}`}).Error)
 				assert.True(t, state.skipScheduled(t.Context(), 0, now))
 				state.Failures[0] = 1
 				assert.False(t, state.skipScheduled(t.Context(), 0, now))
@@ -119,6 +149,40 @@ func TestStatusProbeSettings(t *testing.T) {
 				constant.ErrorLogEnabled = false
 				assert.False(t, state.skipScheduled(t.Context(), 0, now))
 				constant.ErrorLogEnabled = true
+				require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "ignored", TokenId: 1, Type: model.LogTypeError, Other: `{"error_code":"invalid_request","status_code":400}`}).Error)
+				assert.True(t, state.skipScheduled(t.Context(), 0, now))
+				policy, err := readStatusPolicy(t.Context())
+				require.NoError(t, err)
+				policy.SmartMinSamples, policy.ProbeIdle = 6, false
+				encoded, err := common.Marshal(policy)
+				require.NoError(t, err)
+				require.NoError(t, db.Create(&model.Option{Key: model.ChannelStatusPolicyOption, Value: string(encoded)}).Error)
+				assert.False(t, state.skipScheduled(t.Context(), 0, now), "ignored errors do not count as successes")
+				assert.True(t, state.skipScheduled(t.Context(), 0, now+901))
+				state.Failures[0] = 2
+				assert.False(t, state.skipScheduled(t.Context(), 0, now+901), "recovery must still be checked")
+				state.Failures[0] = 0
+				policy.SmartMinSamples, policy.SlowMS = 5, 500
+				encoded, err = common.Marshal(policy)
+				require.NoError(t, err)
+				require.NoError(t, db.Model(&model.Option{Key: model.ChannelStatusPolicyOption}).Update("value", string(encoded)).Error)
+				assert.True(t, state.skipScheduled(t.Context(), 0, now))
+				for _, tc := range []struct {
+					other string
+					skip  bool
+				}{
+					{`{"stream_status":{"status":"ok"}}`, false},
+					{`{"stream_status":{"status":"ok","response_status":"incomplete"},"frt":120}`, false},
+					{`{"stream_status":{"status":"ok"},"frt":120,"admin_info":{"timing":{"first_output_received_ms":500}}}`, false},
+					{`{"stream_status":{"status":"ok"},"frt":499}`, true},
+				} {
+					entry := model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "f", TokenId: 1, Type: model.LogTypeConsume, IsStream: true, Other: tc.other}
+					require.NoError(t, db.Create(&entry).Error)
+					assert.Equal(t, tc.skip, state.skipScheduled(t.Context(), 0, now), tc.other)
+					require.NoError(t, db.Delete(&entry).Error)
+				}
+				require.NoError(t, db.Delete(&model.Option{Key: model.ChannelStatusPolicyOption}).Error)
+				assert.True(t, state.skipScheduled(t.Context(), 0, now))
 				require.NoError(t, db.Create(&model.Log{ChannelId: 1, ModelName: target.Model, CreatedAt: now, RequestId: "e", TokenId: 1, Type: model.LogTypeError, Other: "{}"}).Error)
 				assert.False(t, state.skipScheduled(t.Context(), 0, now))
 			})
@@ -150,6 +214,32 @@ func TestStatusProbeSettings(t *testing.T) {
 			assert.Equal(t, []statusProbeTarget{{4, "glm-5.4"}, target}, restored.Settings.Targets)
 			assert.Equal(t, []int{1, 2}, restored.Failures)
 		})
+	}
+}
+
+func TestStatusProbeOutcomeCategories(t *testing.T) {
+	for _, tc := range []struct {
+		kind            int
+		other, category string
+	}{
+		{model.LogTypeConsume, `{"stream_status":{"status":"ok","response_status":"completed"}}`, ""},
+		{model.LogTypeConsume, `{"stream_status":{"status":"ok","response_status":"cancelled"}}`, "cancelled"},
+		{model.LogTypeConsume, `{"stream_status":{"status":"error","end_reason":"client_gone"}}`, "cancelled"},
+		{model.LogTypeConsume, `{"stream_status":{"status":"error","end_reason":"timeout"}}`, "timeout"},
+		{model.LogTypeConsume, `{"stream_status":{"response_status":"failed","end_error":"private"}}`, "stream"},
+		{model.LogTypeConsume, `{"empty_failure":true,"stream_status":{"status":"error"}}`, "empty"},
+		{model.LogTypeError, `{"admin_info":{"request_policy":[{"decision":{"reason":"request_cancelled"}}]},"status_code":500}`, "cancelled"},
+		{model.LogTypeError, `{"status_code":400,"error_code":"prompt_blocked"}`, "policy"},
+		{model.LogTypeError, `{"status_code":400}`, "other"},
+		{model.LogTypeError, `{"status_code":400,"error_type":"upstream_error"}`, "upstream"},
+		{model.LogTypeError, `{"status_code":422}`, "client"},
+		{model.LogTypeError, `{"status_code":401}`, "auth"},
+		{model.LogTypeError, `{"status_code":429}`, "rate_limit"},
+		{model.LogTypeError, `{"status_code":504}`, "timeout"},
+		{model.LogTypeError, `{"status_code":502,"error_code":"invalid_request"}`, "upstream"},
+		{model.LogTypeError, `{"error_code":"private timeout details","error_type":"private"}`, "other"},
+	} {
+		assert.Equal(t, tc.category, model.ChannelStatusCategory(tc.kind, gjson.Parse(tc.other)), tc.other)
 	}
 }
 

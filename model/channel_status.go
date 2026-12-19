@@ -82,9 +82,89 @@ func ChannelStatusAbilities(ctx context.Context, groups []string, admin bool) ([
 	return routes, nil
 }
 
+// ChannelStatusCategory returns an empty string for success. Never use free-form
+// messages, stream errors or provider codes as labels, even for administrators.
+func ChannelStatusCategory(kind int, meta gjson.Result) string {
+	if meta.Get("empty_failure").Bool() {
+		return "empty"
+	}
+	stream := meta.Get("stream_status")
+	response := stream.Get("response_status").String()
+	end := stream.Get("end_reason").String()
+	switch {
+	case end == "timeout":
+		return "timeout"
+	case response == "failed":
+		return "stream"
+	case end == "client_gone" || response == "cancelled":
+		return "cancelled"
+	case stream.Get("status").String() == "error" || stream.Get("error_count").Int() > 0:
+		return "stream"
+	case kind == LogTypeConsume:
+		return ""
+	}
+	// Earlier policy decisions can describe a different attempt.
+	events := meta.Get("admin_info.request_policy").Array()
+	if len(events) > 0 && events[len(events)-1].Get("decision.reason").String() == "request_cancelled" {
+		return "cancelled"
+	}
+	code := meta.Get("error_code").String()
+	switch code {
+	case "request_cancelled":
+		return "cancelled"
+	case "empty_response":
+		return "empty"
+	case "channel:response_time_exceeded", "request_timeout", "timeout":
+		return "timeout"
+	case "channel:invalid_key", "channel:no_available_key", "invalid_api_key":
+		return "auth"
+	case "rate_limit_exceeded":
+		return "rate_limit"
+	case "request_rejected", "response_rejected", "sensitive_words_detected", "prompt_blocked", "content_policy_violation", "content_filter":
+		return "policy"
+	}
+	status := meta.Get("status_code").Int()
+	switch status {
+	case 499:
+		return "cancelled"
+	case 408, 504, 524:
+		return "timeout"
+	case 401, 403:
+		return "auth"
+	case 429:
+		return "rate_limit"
+	}
+	if status >= 500 && status <= 599 || strings.HasPrefix(code, "channel:") {
+		return "upstream"
+	}
+	switch code {
+	case "invalid_request", "bad_request_body", "read_request_body_failed", "context_length_exceeded", "invalid_request_error":
+		return "client"
+	case "do_request_failed", "bad_response", "bad_response_body", "read_response_body_failed", "aws_invoke_error", "model_not_found":
+		return "upstream"
+	}
+	if code == "bad_response_status_code" || meta.Get("error_type").String() == "upstream_error" {
+		return "upstream"
+	}
+	// A bare 400 can also be an incompatible upstream adapter or routing
+	// configuration. Only exclude it when the structured code identifies input.
+	if status == 413 || status == 422 {
+		return "client"
+	}
+	return "other"
+}
+
+// ChannelStatusFirstOutputMS prefers the first output over legacy first response timing.
+func ChannelStatusFirstOutputMS(meta gjson.Result) int64 {
+	if first := meta.Get("admin_info.timing.first_output_received_ms").Int(); first > 0 {
+		return first
+	}
+	return meta.Get("frt").Int()
+}
+
 // VisitChannelStatusRequests streams newest first so each request contributes
 // its final outcome. Admins also see a failed channel when a fallback succeeded.
-func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now int64, byChannel bool, visit func(StatusRoute, int64, bool, int64, string)) error {
+func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now int64, byChannel bool, visit func(StatusRoute, int64, bool, int64, string, string, string)) error {
 	order := "created_at DESC, id DESC"
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		order = clickHouseLogOrder("") + ", type ASC"
@@ -115,8 +195,12 @@ func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now
 		if err := rows.Scan(&route.Group, &route.Model, &route.ChannelID, &at, &id, &kind, &stream, &other); err != nil {
 			return err
 		}
-		if id != nil && *id != "" {
-			key := request{route, *id}
+		var requestID string
+		if id != nil {
+			requestID = *id
+		}
+		if requestID != "" {
+			key := request{route, requestID}
 			if !byChannel {
 				key.route.ChannelID = 0
 			}
@@ -126,14 +210,11 @@ func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now
 			seen[key] = true
 		}
 		meta := gjson.ParseBytes(other)
-		ok := kind == LogTypeConsume && !meta.Get("empty_failure").Bool() &&
-			meta.Get("stream_status.status").String() != "error" && meta.Get("stream_status.response_status").String() != "failed"
+		category := ChannelStatusCategory(kind, meta)
+		ok := category == ""
 		var first int64
 		if stream != nil && *stream {
-			first = meta.Get("admin_info.timing.first_output_received_ms").Int()
-			if first <= 0 {
-				first = meta.Get("frt").Int()
-			}
+			first = ChannelStatusFirstOutputMS(meta)
 		}
 		var reason string
 		if byChannel && !ok {
@@ -146,7 +227,7 @@ func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now
 				reason = "Stream error"
 			}
 		}
-		visit(route, at, ok, first, reason)
+		visit(route, at, ok, first, reason, category, requestID)
 	}
 	return rows.Err()
 }

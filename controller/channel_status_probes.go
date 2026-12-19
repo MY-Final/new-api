@@ -306,7 +306,7 @@ func (state *statusProbeState) observe(i int, ok bool) string {
 }
 
 // A retry's success must not conceal an earlier failure. Check the complete
-// window, even after five distinct requests, and probe on incomplete evidence.
+// window, even after reaching the sample threshold, and probe on incomplete evidence.
 func (state statusProbeState) skipScheduled(ctx context.Context, i int, now int64) bool {
 	if !state.Settings.Smart || state.Failures[i] != 0 || !constant.ErrorLogEnabled || !common.LogConsumeEnabled || model.LOG_DB == nil {
 		return false
@@ -314,6 +314,10 @@ func (state statusProbeState) skipScheduled(ctx context.Context, i int, now int6
 	target := state.Settings.Targets[i]
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	policy, err := readStatusPolicy(ctx)
+	if err != nil {
+		return false
+	}
 	rows, err := model.LOG_DB.WithContext(ctx).Model(&model.Log{}).
 		Select("model_name", "request_id", "token_id", "type", "is_stream", "other").
 		Where("channel_id = ? AND model_name = ? AND created_at BETWEEN ? AND ?", target.ChannelID, target.Model, now-900, now).
@@ -324,7 +328,8 @@ func (state statusProbeState) skipScheduled(ctx context.Context, i int, now int6
 		return false
 	}
 	defer rows.Close()
-	seen := make(map[string]bool, 5)
+	seen := make(map[string]bool)
+	idle := true
 	for n := 0; rows.Next(); n++ {
 		var name, id string
 		var tokenID, kind int
@@ -337,21 +342,38 @@ func (state statusProbeState) skipScheduled(ctx context.Context, i int, now int6
 		if name != target.Model {
 			continue
 		}
-		if kind != model.LogTypeConsume || !gjson.ValidBytes(other) {
+		idle = false
+		if !gjson.ValidBytes(other) {
 			return false
 		}
 		meta := gjson.ParseBytes(other)
-		if !meta.IsObject() || meta.Get("empty_failure").Bool() || meta.Get("stream_status.status").String() == "error" || meta.Get("stream_status.response_status").String() == "failed" {
+		if !meta.IsObject() {
 			return false
 		}
-		if stream && meta.Get("stream_status.status").String() != "ok" {
+		if category := model.ChannelStatusCategory(kind, meta); category != "" {
+			if slices.Contains(policy.IgnoredErrors, category) {
+				continue
+			}
 			return false
 		}
-		if id = strings.TrimSpace(id); tokenID > 0 && id != "" && len(seen) < 5 {
+		latency := model.ChannelStatusFirstOutputMS(meta)
+		if stream {
+			response := meta.Get("stream_status.response_status").String()
+			if meta.Get("stream_status.status").String() != "ok" || response != "" && response != "completed" {
+				return false
+			}
+		} else if latency <= 0 {
+			// Non-streaming relays often record only elapsed time at logging.
+			latency = meta.Get("admin_info.timing.elapsed_at_log_ms").Int()
+		}
+		if latency <= 0 || latency >= int64(policy.SlowMS) {
+			return false
+		}
+		if id = strings.TrimSpace(id); tokenID > 0 && id != "" && len(seen) < policy.SmartMinSamples {
 			seen[id] = true
 		}
 	}
-	return len(seen) == 5 && rows.Err() == nil && ctx.Err() == nil
+	return rows.Err() == nil && ctx.Err() == nil && (idle && !policy.ProbeIdle || len(seen) >= policy.SmartMinSamples)
 }
 
 func runScheduledProbes() {

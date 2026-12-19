@@ -276,6 +276,54 @@ func TestChannelStatusVisibilityScopes(t *testing.T) {
 	}
 }
 
+func TestChannelStatusPolicyAndUsageScopes(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.Channel{}, &model.Log{}))
+	require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
+	legacy := "status-legacy-token"
+	user := model.User{Username: "policy-owner", AffCode: "policy-owner", Role: common.RoleRootUser, Group: "default", Status: common.UserStatusEnabled, AccessToken: &legacy}
+	require.NoError(t, model.DB.Create(&user).Error)
+	engine := gin.New()
+	SetApiRouter(engine)
+	const body = `{"healthy":99,"warning":80,"critical":60,"min_samples":2,"slow_ms":1000,"critical_ms":2000,"ignored_errors":[],"smart_min_samples":3,"probe_idle":false}`
+	for _, tc := range []struct {
+		method, path, scope string
+		want                int
+	}{
+		{http.MethodGet, "policy", "", http.StatusForbidden},
+		{http.MethodGet, "usage", "", http.StatusForbidden},
+		{http.MethodPut, "policy", "", http.StatusForbidden},
+		{http.MethodGet, "policy", "channel_status:write", http.StatusForbidden},
+		{http.MethodGet, "usage", "channel:read", http.StatusForbidden},
+		{http.MethodPut, "policy", "channel_status:read", http.StatusForbidden},
+		{http.MethodPut, "policy", "channel:write", http.StatusForbidden},
+		{http.MethodGet, "usage", "channel_status:read", http.StatusOK},
+		{http.MethodPut, "policy", "channel_status:write", http.StatusOK},
+		{http.MethodGet, "policy", "channel_status:read", http.StatusOK},
+	} {
+		raw := legacy
+		if tc.scope != "" {
+			suffix, err := common.GenerateRandomCharsKey(43)
+			require.NoError(t, err)
+			raw = model.AccessTokenPrefix + suffix
+			grant := model.UserAccessToken{Name: "policy", TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
+			require.NoError(t, grant.SetScopes([]string{tc.scope}))
+			require.NoError(t, model.CreateUserAccessToken(user.Id, &grant, service.AccessTokenMaxPerUser))
+		}
+		req := httptest.NewRequest(tc.method, "/api/channel-status/"+tc.path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+raw)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, req)
+		require.Equal(t, tc.want, w.Code, "%+v: %s", tc, w.Body.String())
+		if tc.want == http.StatusForbidden {
+			assert.Contains(t, w.Body.String(), "ACCESS_TOKEN_SCOPE_DENIED")
+		} else {
+			assert.Contains(t, w.Body.String(), `"success":true`)
+		}
+	}
+}
+
 func TestChannelStatusMemberSession(t *testing.T) {
 	setupRelayRouterTestDB(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.UserSession{}, &model.AuditLog{}, &model.Channel{}, &model.Log{}))
@@ -294,6 +342,9 @@ func TestChannelStatusMemberSession(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/channel-status", http.StatusOK},
 		{http.MethodGet, "/api/channel-status/admin", http.StatusForbidden},
+		{http.MethodGet, "/api/channel-status/usage", http.StatusForbidden},
+		{http.MethodGet, "/api/channel-status/policy", http.StatusForbidden},
+		{http.MethodPut, "/api/channel-status/policy", http.StatusForbidden},
 		{http.MethodGet, "/api/channel-status/visibility", http.StatusForbidden},
 		{http.MethodPut, "/api/channel-status/visibility", http.StatusForbidden},
 		{http.MethodGet, "/api/channel-status/probes", http.StatusForbidden},
@@ -318,7 +369,7 @@ func TestForkManagementRoutesRequireSession(t *testing.T) {
 	require.NoError(t, err)
 	raw := model.AccessTokenPrefix + suffix
 	token := model.UserAccessToken{Name: "fork management", TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
-	require.NoError(t, token.SetScopes([]string{"billing:read", "profile:read", "option:write"}))
+	require.NoError(t, token.SetScopes([]string{"billing:read", "profile:read", "option:write", "channel_status:read", "channel_status:write"}))
 	require.NoError(t, model.CreateUserAccessToken(user.Id, &token, service.AccessTokenMaxPerUser))
 	engine := gin.New()
 	SetApiRouter(engine)

@@ -258,10 +258,12 @@ func SyncOptions(frequency int) {
 
 const ChannelStatusProbesOption = "ChannelStatusProbes"
 const ChannelStatusVisibilityOption = "ChannelStatusVisibility"
+const ChannelStatusPolicyOption = "ChannelStatusPolicy"
 
 func isPrivateChannelOption(key string) bool {
 	key = strings.TrimSpace(key)
-	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, ChannelStatusProbesOption) || strings.EqualFold(key, ChannelStatusVisibilityOption)
+	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, ChannelStatusProbesOption) ||
+		strings.EqualFold(key, ChannelStatusVisibilityOption) || strings.EqualFold(key, ChannelStatusPolicyOption)
 }
 
 func validateOptionValue(key string, value string) error {

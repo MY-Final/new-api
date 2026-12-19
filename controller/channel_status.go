@@ -41,39 +41,60 @@ func (b *statusBucket) add(ok bool, first int64) {
 }
 
 type statusTarget struct {
-	Group          string                `json:"group"`
-	Model          string                `json:"model"`
-	Ratio          float64               `json:"ratio"`
-	Categories     []model.CategoryLabel `json:"categories"`
-	ChannelID      int                   `json:"channel_id,omitempty"`
-	ChannelName    string                `json:"channel_name,omitempty"`
-	Models         []string              `json:"models,omitempty"`
-	Groups         []string              `json:"groups,omitempty"`
-	LastProbe      *statusProbeSample    `json:"last_probe,omitempty"`
-	ProbeSupported bool                  `json:"probe_supported,omitempty"`
-	ProbeModels    []string              `json:"probe_models,omitempty"`
-	ProbeEnabled   bool                  `json:"probe_enabled,omitempty"`
-	Requests       []statusBucket        `json:"requests"`
-	Probes         []statusBucket        `json:"probes"`
-	Recent         statusBucket          `json:"recent"`
-	WindowTtftMs   float64               `json:"window_ttft_ms,omitempty"`
-	LastError      string                `json:"last_error,omitempty"`
-	lastErrorAt    int64
+	Group           string                `json:"group"`
+	Model           string                `json:"model"`
+	Ratio           float64               `json:"ratio"`
+	Categories      []model.CategoryLabel `json:"categories"`
+	ChannelID       int                   `json:"channel_id,omitempty"`
+	ChannelName     string                `json:"channel_name,omitempty"`
+	Models          []string              `json:"models,omitempty"`
+	Groups          []string              `json:"groups,omitempty"`
+	LastProbe       *statusProbeSample    `json:"last_probe,omitempty"`
+	ProbeSupported  bool                  `json:"probe_supported,omitempty"`
+	ProbeModels     []string              `json:"probe_models,omitempty"`
+	ProbeEnabled    bool                  `json:"probe_enabled,omitempty"`
+	Requests        []statusBucket        `json:"requests"`
+	Probes          []statusBucket        `json:"probes"`
+	Recent          statusBucket          `json:"recent"`
+	WindowTtftMs    float64               `json:"window_ttft_ms,omitempty"`
+	P50TtftMs       float64               `json:"p50_ttft_ms,omitempty"`
+	P95TtftMs       float64               `json:"p95_ttft_ms,omitempty"`
+	TimingSamples   int                   `json:"timing_samples"`
+	TrafficTotal    *int                  `json:"traffic_total,omitempty"`
+	SlowSamples     int                   `json:"slow_samples,omitempty"`
+	CriticalSamples int                   `json:"critical_samples,omitempty"`
+	ErrorCounts     map[string]int        `json:"error_counts,omitempty"`
+	IgnoredCounts   map[string]int        `json:"ignored_counts,omitempty"`
+	LastError       string                `json:"last_error,omitempty"`
+	lastErrorAt     int64
 }
 
 type channelStatus struct {
 	Now     int64          `json:"now"`
 	Targets []statusTarget `json:"targets"`
+	Policy  statusPolicy   `json:"policy"`
+	Logging *statusLogging `json:"logging,omitempty"`
+}
+
+type statusLogging struct {
+	Consume bool `json:"consume_enabled"`
+	Errors  bool `json:"errors_enabled"`
 }
 
 var statusLoads singleflight.Group
 
 func GetChannelStatus(c *gin.Context) {
-	serveChannelStatus(c, false)
+	serveChannelStatus(c, false, false)
 }
 
 func GetAdminChannelStatus(c *gin.Context) {
-	serveChannelStatus(c, true)
+	serveChannelStatus(c, true, false)
+}
+
+// GetStatusUsage exposes every enabled group/model combination for curation,
+// independent of the operator's personal groups and the public visibility list.
+func GetStatusUsage(c *gin.Context) {
+	serveChannelStatus(c, false, true)
 }
 
 type statusPair struct {
@@ -169,9 +190,9 @@ func UpdateStatusVisibility(c *gin.Context) {
 	common.ApiSuccess(c, nil)
 }
 
-func serveChannelStatus(c *gin.Context, admin bool) {
+func serveChannelStatus(c *gin.Context, admin, usage bool) {
 	id, role := c.GetInt("id"), c.GetInt("role")
-	if id <= 0 || admin && (role < common.RoleAdminUser || !authz.Can(id, role, authz.ChannelRead)) {
+	if id <= 0 || (admin || usage) && (role < common.RoleAdminUser || !authz.Can(id, role, authz.ChannelRead)) {
 		common.ApiErrorStatus(c, http.StatusForbidden, common.NewMessage("No permission to perform this action"))
 		return
 	}
@@ -189,40 +210,58 @@ func serveChannelStatus(c *gin.Context, admin bool) {
 		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
 		return
 	}
+	policy, err := readStatusPolicy(c.Request.Context())
+	if err != nil {
+		common.ApiErrorT(c, "Operation failed")
+		return
+	}
 	userGroup, err := getTokenRequestUserGroup(c)
 	if err != nil {
 		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Database error, please contact the administrator"))
 		return
 	}
 	var usable map[string]string
-	if !admin {
+	var visible map[statusPair]bool
+	var visibleGroups map[string]bool
+	if !admin && !usage {
 		usable = service.GetUserUsableGroupsForUser(userGroup, id)
+		visible, err = statusVisibility(c.Request.Context())
+		if err != nil {
+			common.ApiErrorT(c, "Operation failed")
+			return
+		}
+		if visible != nil {
+			visibleGroups = make(map[string]bool)
+			for pair := range visible {
+				visibleGroups[pair.Group] = true
+			}
+		}
 	}
 	var groups []string
 	for group := range ratio_setting.GetGroupRatioCopy() {
 		_, allowed := usable[group]
-		if group != "" && group != "auto" && (admin || allowed) {
+		if group != "" && group != "auto" && (admin || usage || allowed && (visibleGroups == nil || visibleGroups[group])) {
 			groups = append(groups, group)
 		}
 	}
 	slices.Sort(groups)
 	// Share only the view for an identical scope. Personal rates are applied
 	// to a private copy after the concurrent readers have finished loading.
-	key, _ := common.Marshal([]any{hours, admin, groups})
+	key, _ := common.Marshal([]any{hours, admin, usage, groups, policy})
 	value, err, _ := statusLoads.Do(string(key), func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 15*time.Second)
 		defer cancel()
 		// Only cache the user view, before applying personal rates. An admin
 		// refreshing after a manual probe must see its result immediately.
-		useCache := !admin && common.RedisEnabled && common.RDB != nil
-		cacheKey := "channel-status:v1:" + string(key)
+		useCache := !admin && !usage && common.RedisEnabled && common.RDB != nil
+		cacheKey := "channel-status:v2:" + string(key)
 		if useCache {
 			var cached channelStatus
 			if raw, err := common.RDB.Get(ctx, cacheKey).Bytes(); err == nil && common.Unmarshal(raw, &cached) == nil && cached.Targets != nil {
 				return cached, nil
 			}
 		}
-		snapshot, err := loadChannelStatus(ctx, groups, admin, count, step, time.Now().Unix())
+		snapshot, err := loadChannelStatus(ctx, groups, admin, usage, count, step, time.Now().Unix(), policy)
 		if err == nil && useCache {
 			if data, encodeErr := common.Marshal(snapshot); encodeErr == nil {
 				_ = common.RDB.Set(ctx, cacheKey, data, 25*time.Second).Err()
@@ -236,18 +275,14 @@ func serveChannelStatus(c *gin.Context, admin bool) {
 	}
 	data := value.(channelStatus)
 	data.Targets = slices.Clone(data.Targets)
+	if admin || usage {
+		data.Logging = &statusLogging{Consume: common.LogConsumeEnabled, Errors: constant.ErrorLogEnabled}
+	}
 	// Apply the current selection even to snapshots cached before an admin edit.
-	if !admin {
-		visible, err := statusVisibility(c.Request.Context())
-		if err != nil {
-			common.ApiErrorT(c, "Operation failed")
-			return
-		}
-		if visible != nil {
-			data.Targets = slices.DeleteFunc(data.Targets, func(target statusTarget) bool {
-				return !visible[statusPair{target.Group, target.Model}]
-			})
-		}
+	if visible != nil {
+		data.Targets = slices.DeleteFunc(data.Targets, func(target statusTarget) bool {
+			return !visible[statusPair{target.Group, target.Model}]
+		})
 	}
 	settings, _ := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
 	for i := range data.Targets {
@@ -258,11 +293,19 @@ func serveChannelStatus(c *gin.Context, admin bool) {
 		}
 		t.Ratio = rate
 	}
-	common.ApiSuccess(c, data)
+	if admin || usage {
+		common.ApiSuccess(c, data)
+		return
+	}
+	// Keep probe strategy and operator-only error rules out of the user API.
+	common.ApiSuccess(c, gin.H{"now": data.Now, "targets": data.Targets, "policy": gin.H{
+		"healthy": policy.Healthy, "warning": policy.Warning, "critical": policy.Critical,
+		"min_samples": policy.MinSamples, "slow_ms": policy.SlowMS, "critical_ms": policy.CriticalMS,
+	}})
 }
 
-func loadChannelStatus(ctx context.Context, groups []string, admin bool, count int, step, now int64) (channelStatus, error) {
-	result := channelStatus{Now: now, Targets: []statusTarget{}}
+func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, count int, step, now int64, policy statusPolicy) (channelStatus, error) {
+	result := channelStatus{Now: now, Targets: []statusTarget{}, Policy: policy}
 	if len(groups) == 0 {
 		return result, nil
 	}
@@ -279,9 +322,12 @@ func loadChannelStatus(ctx context.Context, groups []string, admin bool, count i
 	byRoute := map[model.StatusRoute]int{}
 	byChannel := make(map[int]int)
 	var channels map[int]*model.Channel
-	state, _, err := readStatusProbeState(ctx)
-	if err != nil {
-		return result, err
+	var state statusProbeState
+	if !usage {
+		state, _, err = readStatusProbeState(ctx)
+		if err != nil {
+			return result, err
+		}
 	}
 	selected := make(map[int]string)
 	for _, target := range state.Settings.Targets {
@@ -314,10 +360,15 @@ func loadChannelStatus(ctx context.Context, groups []string, admin bool, count i
 				t.ChannelID, t.ChannelName = r.ChannelID, r.ChannelName
 				t.Model = ""
 			}
+			if admin || usage {
+				t.TrafficTotal = new(int)
+			}
 			for j := range count {
 				t.Requests[j].At = since + int64(j)*step
 			}
-			t.Probes = slices.Clone(t.Requests)
+			if !usage {
+				t.Probes = slices.Clone(t.Requests)
+			}
 			result.Targets = append(result.Targets, t)
 		}
 		t := &result.Targets[i]
@@ -335,7 +386,7 @@ func loadChannelStatus(ctx context.Context, groups []string, admin bool, count i
 			}
 		}
 		byRoute[r.StatusRoute] = i
-		if !admin {
+		if !admin && !usage {
 			if state.Settings.Enabled && selected[r.ChannelID] == r.Model {
 				t.ProbeEnabled = true
 			}
@@ -370,33 +421,11 @@ func loadChannelStatus(ctx context.Context, groups []string, admin bool, count i
 			}
 		}
 	}
-	err = model.VisitChannelStatusRequests(ctx, groups, since, now, admin, func(route model.StatusRoute, at int64, ok bool, first int64, reason string) {
-		i, exists := byRoute[route]
-		if !exists {
-			return
-		}
-		t := &result.Targets[i]
-		t.Requests[min(int((at-since)/step), count-1)].add(ok, first)
-		if at >= t.Recent.At {
-			t.Recent.add(ok, first)
-		}
-		if admin && !ok && at > t.lastErrorAt {
-			t.LastError, t.lastErrorAt = reason, at
-		}
-	})
-	if err != nil {
+	if err := result.aggregateTraffic(ctx, groups, byRoute, admin, usage, since, step); err != nil {
 		return result, err
 	}
-	for i := range result.Targets {
-		t := &result.Targets[i]
-		var n int
-		for _, bucket := range t.Requests {
-			t.WindowTtftMs += bucket.TtftMs * float64(bucket.timings)
-			n += bucket.timings
-		}
-		if n > 0 {
-			t.WindowTtftMs /= float64(n)
-		}
+	if usage {
+		return result, nil
 	}
 	probes, err := loadStatusProbes(ctx, since)
 	if err != nil {
