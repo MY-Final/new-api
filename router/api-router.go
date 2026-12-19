@@ -404,6 +404,7 @@ func SetApiRouter(router *gin.Engine) {
 		registerAuthzRoutes(apiRouter)
 		registerTicketRoutes(apiRouter)
 		tokenRoute := apiRouter.Group("/token")
+		tokenRoute.GET("/group-health", middleware.DisableCache(), middleware.UserAuth(), controller.GetTokenGroupHealth)
 		tokenRoute.Use(middleware.UserAuth())
 		tokenRoute.Use(middleware.TokenOperationAudit())
 		{

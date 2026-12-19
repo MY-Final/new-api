@@ -31,6 +31,15 @@ func GetPerfMetricsSummary(c *gin.Context) {
 	getPerfMetricsSummary(c, usablePerfMetricGroups(c))
 }
 
+func GetTokenGroupHealth(c *gin.Context) {
+	result, err := perfmetrics.RecentGroupHealth(c.Request.Context(), usablePerfMetricGroups(c))
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, err)
+		return
+	}
+	common.ApiSuccess(c, result)
+}
+
 func GetDashboardPerfMetricsSummary(c *gin.Context) {
 	getPerfMetricsSummary(c, append(lo.Keys(ratio_setting.GetGroupRatioCopy()), "auto"))
 }

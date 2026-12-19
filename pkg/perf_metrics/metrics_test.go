@@ -3,6 +3,7 @@ package perfmetrics
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,10 +13,95 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/glebarez/sqlite"
+	"github.com/go-redis/redis/v8"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
+
+func TestGroupHealthFromLogs(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			var driver gorm.Dialector
+			versionQuery := "SELECT version()"
+			switch dialect {
+			case "mysql":
+				dsn := os.Getenv("GROUP_TEST_MYSQL")
+				if dsn == "" {
+					t.Skip("isolated MySQL DSN not configured")
+				}
+				driver = mysql.Open(dsn)
+			case "postgres":
+				dsn := os.Getenv("GROUP_TEST_POSTGRES")
+				if dsn == "" {
+					t.Skip("isolated PostgreSQL DSN not configured")
+				}
+				driver = postgres.Open(dsn)
+			default:
+				driver = sqlite.Open(filepath.Join(t.TempDir(), "health.db"))
+				versionQuery = "SELECT sqlite_version()"
+			}
+			db, err := gorm.Open(driver, &gorm.Config{})
+			require.NoError(t, err)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+			var version string
+			require.NoError(t, db.Raw(versionQuery).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+			require.False(t, db.Migrator().HasTable(&model.Log{}), "only use an empty test database")
+			require.NoError(t, db.Migrator().CreateTable(&model.Log{}))
+			t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(&model.Log{})) })
+			oldDB, oldRedis, oldClient := model.LOG_DB, common.RedisEnabled, common.RDB
+			t.Cleanup(func() { model.LOG_DB, common.RedisEnabled, common.RDB = oldDB, oldRedis, oldClient })
+			model.LOG_DB, common.RedisEnabled = db, false
+			logs := make([]model.Log, 0, 110)
+			for i := range 100 {
+				logs = append(logs, model.Log{Group: "a", CreatedAt: 1700000000 + int64(i), Type: model.LogTypeConsume, RequestId: fmt.Sprint(i)})
+			}
+			logs = append(logs,
+				model.Log{Group: "a", CreatedAt: 1700000100, Type: model.LogTypeError, RequestId: "retry"},
+				model.Log{Group: "a", CreatedAt: 1700000100, Type: model.LogTypeConsume, RequestId: "retry", IsStream: true, Other: `{"frt":100,"admin_info":{"timing":{"first_output_received_ms":200}}}`},
+				model.Log{Group: "a", CreatedAt: 1700000101, Type: model.LogTypeError, RequestId: "bad-input", Other: `{"status_code":400}`},
+				model.Log{Group: "a", CreatedAt: 1700000102, Type: model.LogTypeConsume, IsStream: true, Other: `{"frt":80,"stream_status":{"status":"error"}}`},
+				model.Log{Group: "a", CreatedAt: 1700000103, Type: model.LogTypeError},
+				model.Log{Group: "a", CreatedAt: 1700000104, Type: model.LogTypeManage},
+				model.Log{Group: "A", CreatedAt: 1700000105, Type: model.LogTypeConsume},
+			)
+			require.NoError(t, db.CreateInBatches(logs, 20).Error)
+			groups := []string{"a", "empty", "auto"}
+			got, err := RecentGroupHealth(t.Context(), groups)
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			require.Len(t, got["a"].Samples, 100)
+			assert.Equal(t, int64(1700000004), got["a"].Samples[0].At)
+			assert.Equal(t, []GroupHealthSample{{1700000100, true}, {1700000101, false}, {1700000102, false}, {1700000103, false}}, got["a"].Samples[96:])
+			require.NotNil(t, got["a"].TtftMs)
+			assert.Equal(t, 140.0, *got["a"].TtftMs)
+			server := miniredis.RunT(t)
+			client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+			t.Cleanup(func() { _ = client.Close() })
+			common.RedisEnabled, common.RDB = true, client
+			cold, err := RecentGroupHealth(t.Context(), groups)
+			require.NoError(t, err)
+			assert.Equal(t, got, cold)
+			require.NoError(t, db.Create(&model.Log{Group: "a", CreatedAt: 1700000106, Type: model.LogTypeError}).Error)
+			warm, err := RecentGroupHealth(t.Context(), groups)
+			require.NoError(t, err)
+			assert.Equal(t, got, warm)
+			server.FastForward(30 * time.Second)
+			fresh, err := RecentGroupHealth(t.Context(), groups)
+			require.NoError(t, err)
+			require.Len(t, fresh["a"].Samples, 100)
+			assert.Equal(t, GroupHealthSample{1700000106, false}, fresh["a"].Samples[99])
+		})
+	}
+}
 
 func TestClassifyRelayOutcome(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())

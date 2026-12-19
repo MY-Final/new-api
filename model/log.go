@@ -111,6 +111,47 @@ func clickHouseLogOrder(prefix string) string {
 	return prefix + "created_at desc, " + prefix + "request_id desc"
 }
 
+// RecentGroupRequests reads the final logged outcome of each request in this
+// group. A retry can produce several error rows followed by a consumption row.
+func RecentGroupRequests(ctx context.Context, group string) ([]Log, error) {
+	const limit = 100
+	order := "created_at DESC, id DESC"
+	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
+		// ClickHouse has no incremental log ID. Prefer the final consumption
+		// over a retry error with the same second and request ID.
+		order = clickHouseLogOrder("") + ", type ASC"
+	}
+	query := LOG_DB.WithContext(ctx).Model(&Log{}).
+		Select("created_at", "type", "request_id", "group", "is_stream", "other").
+		Where(map[string]any{"group": group, "type": []int{LogTypeConsume, LogTypeError}}).
+		Order(order).Limit(limit)
+	seen := make(map[string]bool, limit)
+	var result []Log
+	for offset := 0; len(result) < limit; offset += limit {
+		var rows []Log
+		if err := query.Session(&gorm.Session{}).Offset(offset).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			// Some MySQL collations match group names case-insensitively.
+			if row.Group != group || seen[row.RequestId] {
+				continue
+			}
+			if row.RequestId != "" {
+				seen[row.RequestId] = true
+			}
+			result = append(result, row)
+			if len(result) == limit {
+				break
+			}
+		}
+		if len(rows) < limit {
+			break
+		}
+	}
+	return result, nil
+}
+
 func assignDisplayLogIds(logs []*Log, startIdx int) {
 	for i := range logs {
 		logs[i].Id = startIdx + i + 1

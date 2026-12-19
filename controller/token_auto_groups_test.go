@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -231,4 +232,25 @@ func TestGetTokenAutoGroupsReturnsFullFilteredGlobalOrderAndLimit(t *testing.T) 
 	require.NoError(t, common.Unmarshal(response.Data, &data))
 	assert.Equal(t, []string{"vip", "default"}, data.Groups)
 	assert.Equal(t, 1, data.MaxCount)
+}
+
+func TestTokenGroupHealthOnlyReturnsSelectableGroups(t *testing.T) {
+	configureTokenAutoGroupsTest(t, "1", `["default"]`)
+	user := setupTokenAutoGroupsControllerTest(t)
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1,"private-health":1}`))
+	require.NoError(t, model.LOG_DB.AutoMigrate(&model.Log{}))
+	for _, group := range []string{"vip", "private-health", "auto"} {
+		require.NoError(t, model.LOG_DB.Create(&model.Log{ModelName: "internal-test-model", Group: group, Type: model.LogTypeError, CreatedAt: 1700000000}).Error)
+	}
+	ctx, recorder := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/token/group-health?group=private-health", nil, user.Id)
+	GetTokenGroupHealth(ctx)
+	response := decodeAPIResponse(t, recorder)
+	require.True(t, response.Success)
+	var data map[string]perfmetrics.GroupHealth
+	require.NoError(t, common.Unmarshal(response.Data, &data))
+	require.NotEmpty(t, data["vip"].Samples)
+	assert.False(t, data["vip"].Samples[0].OK)
+	assert.NotContains(t, data, "private-health")
+	assert.NotContains(t, data, "auto")
+	assert.NotContains(t, string(response.Data), "internal-test-model")
 }

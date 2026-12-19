@@ -166,22 +166,27 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 	}
 }
 
-func TestDashboardPerfMetricsRequiresAdminReadAccess(t *testing.T) {
+func TestPerfMetricsRoutePermissions(t *testing.T) {
 	setupRelayRouterTestDB(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.PerfMetric{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.PerfMetric{}, &model.Log{}))
 	engine := gin.New()
 	SetApiRouter(engine)
+	const dashboard = "/api/data/perf-metrics/summary"
+	const groupHealth = "/api/token/group-health"
 	for _, tc := range []struct {
-		name, scope string
-		role, want  int
+		name, path, scope string
+		role, want        int
 	}{
-		{"guest", "", 0, http.StatusUnauthorized},
-		{"member", "log:read", common.RoleCommonUser, http.StatusForbidden},
-		{"admin-profile", "profile:read", common.RoleAdminUser, http.StatusForbidden},
-		{"admin-log", "log:read", common.RoleAdminUser, http.StatusOK},
+		{"guest", dashboard, "", 0, http.StatusUnauthorized},
+		{"member", dashboard, "log:read", common.RoleCommonUser, http.StatusForbidden},
+		{"admin-profile", dashboard, "profile:read", common.RoleAdminUser, http.StatusForbidden},
+		{"admin-log", dashboard, "log:read", common.RoleAdminUser, http.StatusOK},
+		{"group-guest", groupHealth, "", 0, http.StatusUnauthorized},
+		{"group-profile", groupHealth, "profile:read", common.RoleCommonUser, http.StatusForbidden},
+		{"group-key", groupHealth, "api_key:read", common.RoleCommonUser, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, "/api/data/perf-metrics/summary", nil)
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
 			if tc.role != 0 {
 				user := model.User{Username: tc.name, AffCode: tc.name, Role: tc.role, Group: "default", Status: common.UserStatusEnabled}
 				require.NoError(t, model.DB.Create(&user).Error)
