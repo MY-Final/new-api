@@ -9728,6 +9728,7 @@
     "Cleanup range": "Cleanup range",
     "Older than {{period}}": "Older than {{period}}",
     "{{days}} days": "{{days}} days",
-    "First-token latency": "First-token latency"
+    "First-token latency": "First-token latency",
+    "Real requests are preserved.": "Real requests are preserved."
   }
 }

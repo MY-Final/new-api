@@ -9728,6 +9728,7 @@
     "Cleanup range": "清理范围",
     "Older than {{period}}": "{{period}}前的记录",
     "{{days}} days": "{{days}} 天",
-    "First-token latency": "首字延迟"
+    "First-token latency": "首字延迟",
+    "Real requests are preserved.": "真实请求记录会保留。"
   }
 }

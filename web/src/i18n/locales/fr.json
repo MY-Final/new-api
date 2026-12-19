@@ -9728,6 +9728,7 @@
     "Cleanup range": "Période à supprimer",
     "Older than {{period}}": "Plus de {{period}}",
     "{{days}} days": "{{days}} jours",
-    "First-token latency": "Délai du premier jeton"
+    "First-token latency": "Délai du premier jeton",
+    "Real requests are preserved.": "Les requêtes réelles sont conservées."
   }
 }

@@ -9728,6 +9728,7 @@
     "Cleanup range": "Период очистки",
     "Older than {{period}}": "Старше {{period}}",
     "{{days}} days": "{{days}} дн.",
-    "First-token latency": "До первого токена"
+    "First-token latency": "До первого токена",
+    "Real requests are preserved.": "Реальные запросы сохранятся."
   }
 }

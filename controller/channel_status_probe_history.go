@@ -204,6 +204,22 @@ func readProbeHistory(ctx context.Context, since int64, cleanup bool) (int, []st
 	return p.Days, samples, ctx.Err()
 }
 
+var probeCleanupAges = []int{1, 3, 7, 15}
+
+type probeHistorySummary struct {
+	Count    int   `json:"count"`
+	LatestAt int64 `json:"latest_at"`
+	Failed   int   `json:"failed"`
+}
+
+func (summary *probeHistorySummary) add(s statusProbeSample) {
+	summary.Count++
+	summary.LatestAt = max(summary.LatestAt, s.At)
+	if !s.OK {
+		summary.Failed++
+	}
+}
+
 func GetStatusProbeHistory(c *gin.Context) {
 	days, samples, err := readProbeHistory(c.Request.Context(), 0, false)
 	if err != nil {
@@ -212,10 +228,10 @@ func GetStatusProbeHistory(c *gin.Context) {
 	}
 	type entry struct {
 		statusProbeTarget
-		Count    int   `json:"count"`
-		LatestAt int64 `json:"latest_at"`
-		Failed   int   `json:"failed"`
+		probeHistorySummary
+		Older map[int]*probeHistorySummary `json:"older"`
 	}
+	asOf := time.Now()
 	index := make(map[statusProbeTarget]int)
 	entries := make([]entry, 0)
 	for _, s := range samples {
@@ -227,18 +243,23 @@ func GetStatusProbeHistory(c *gin.Context) {
 		if !ok {
 			i = len(entries)
 			index[t] = i
-			entries = append(entries, entry{statusProbeTarget: t})
+			entries = append(entries, entry{statusProbeTarget: t, Older: make(map[int]*probeHistorySummary)})
 		}
-		entries[i].Count++
-		entries[i].LatestAt = max(entries[i].LatestAt, s.At)
-		if !s.OK {
-			entries[i].Failed++
+		entries[i].add(s)
+		for _, age := range probeCleanupAges {
+			if s.At >= asOf.Add(-time.Duration(age)*probeDay).Unix() {
+				break
+			}
+			if entries[i].Older[age] == nil {
+				entries[i].Older[age] = &probeHistorySummary{}
+			}
+			entries[i].Older[age].add(s)
 		}
 	}
 	slices.SortFunc(entries, func(a, b entry) int {
 		return cmp.Or(cmp.Compare(a.ChannelID, b.ChannelID), cmp.Compare(a.Model, b.Model))
 	})
-	common.ApiSuccess(c, gin.H{"retention_days": days, "entries": entries})
+	common.ApiSuccess(c, gin.H{"retention_days": days, "entries": entries, "as_of": asOf.Unix()})
 }
 
 func UpdateStatusProbeRetention(c *gin.Context) {
@@ -258,17 +279,27 @@ func ClearStatusProbeHistory(c *gin.Context) {
 		ChannelID *int    `json:"channel_id"`
 		Model     *string `json:"model"`
 		Older     *int    `json:"older_than_days"`
+		AsOf      *int64  `json:"as_of"`
 		Reset     *bool   `json:"reset_failures"`
 		Confirm   bool    `json:"confirm"`
 	}
 	if common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, 1024), &req) != nil || !req.Confirm || req.ChannelID == nil || *req.ChannelID < 0 || req.Model == nil || req.Older == nil || req.Reset == nil ||
-		!slices.Contains([]int{0, 1, 3, 7, 15}, *req.Older) || *req.Model != "" && !(statusProbeTarget{1, *req.Model}).valid() {
+		*req.Older != 0 && !slices.Contains(probeCleanupAges, *req.Older) || *req.Model != "" && !(statusProbeTarget{1, *req.Model}).valid() {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
 	r := probeRemoval{statusProbeTarget: statusProbeTarget{*req.ChannelID, *req.Model}}
+	// Keep the preview cutoff fixed while the operator reviews the confirmation.
+	asOf := time.Now()
+	if req.AsOf != nil {
+		if *req.Older == 0 || *req.AsOf <= int64(*req.Older)*86400 || *req.AsOf > asOf.Unix() {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		asOf = time.Unix(*req.AsOf, 0)
+	}
 	if *req.Older > 0 {
-		r.Before = time.Now().Add(-time.Duration(*req.Older) * probeDay).Unix()
+		r.Before = asOf.Add(-time.Duration(*req.Older) * probeDay).Unix()
 	}
 	changeProbeHistory(c, 0, r, *req.Reset)
 }

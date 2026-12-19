@@ -31,10 +31,28 @@ const settings = {
 }
 
 const history = {
+  as_of: 600000,
   retention_days: 7,
   entries: [
-    { channel_id: 14, model: 'gpt-4o', count: 15, failed: 3, latest_at: 123 },
-    { channel_id: 55, model: 'archived', count: 7, failed: 1, latest_at: 456 },
+    {
+      channel_id: 14,
+      model: 'gpt-4o',
+      count: 15,
+      failed: 3,
+      latest_at: 600000,
+      older: { 1: { count: 2, failed: 1, latest_at: 450000 } },
+    },
+    {
+      channel_id: 55,
+      model: 'archived',
+      count: 7,
+      failed: 1,
+      latest_at: 600000,
+      older: {
+        1: { count: 3, failed: 1, latest_at: 400000 },
+        3: { count: 1, failed: 0, latest_at: 200000 },
+      },
+    },
   ],
 }
 
@@ -179,7 +197,10 @@ it('saves confirmed retention without deleting history and reloads counts', asyn
   await user.click(screen.getByRole('button', { name: 'Save' }))
   expect(put).not.toHaveBeenCalled()
   get.mockResolvedValueOnce({
-    data: { success: true, data: { retention_days: 3, entries: [] } },
+    data: {
+      success: true,
+      data: { as_of: 600001, retention_days: 3, entries: [] },
+    },
   })
   await user.click(
     within(await screen.findByRole('alertdialog')).getByRole('button', {
@@ -196,14 +217,33 @@ it('saves confirmed retention without deleting history and reloads counts', asyn
   expect(refresh).toHaveBeenCalledOnce()
 })
 
+it('defaults to all time and disables deletion when no probes match the cleanup range', async () => {
+  const { user, remove } = await setup('Probe history')
+  const range = await screen.findByRole('button', { name: /Cleanup range/ })
+  expect(range).toHaveTextContent('All time')
+  await user.click(range)
+  await user.click(
+    await screen.findByRole('option', { name: 'Older than 1 day' })
+  )
+  expect(screen.getByText(/Older than 1 day · Requests: 5/)).toBeVisible()
+  expect(screen.getByText(/Requests: 2 · Failed: 1/)).toBeVisible()
+  await user.click(range)
+  await user.click(
+    await screen.findByRole('option', { name: 'Older than 7 days' })
+  )
+  expect(screen.getByText(/Older than 7 days · Requests: 0/)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Delete history' })).toBeDisabled()
+  expect(remove).not.toHaveBeenCalled()
+})
+
 it.each([
-  [0, '', 0, false],
-  [55, 'archived', 3, true],
-  [0, 'gpt-4o', 15, false],
-  [14, '', 1, false],
+  [0, '', 0, false, 22],
+  [55, 'archived', 3, true, 1],
+  [0, 'gpt-4o', 1, false, 2],
+  [14, '', 1, false, 2],
 ] as const)(
   'confirms history cleanup for channel %i and model "%s" with independent reset',
-  async (channel, model, age, reset) => {
+  async (channel, model, age, reset, count) => {
     const { user, remove, refresh } = await setup('Probe history')
     if (channel) {
       await user.click(await screen.findByRole('button', { name: /^Channel/ }))
@@ -215,13 +255,14 @@ it.each([
       await user.click(await screen.findByRole('button', { name: /^Model/ }))
       await user.click(await screen.findByRole('option', { name: model }))
     }
-    await user.click(
-      await screen.findByRole('button', { name: /Cleanup range/ })
-    )
     const ageLabel = age
       ? `Older than ${age} day${age === 1 ? '' : 's'}`
       : 'All time'
-    await user.click(await screen.findByRole('option', { name: ageLabel }))
+    const range = await screen.findByRole('button', { name: /Cleanup range/ })
+    if (age) {
+      await user.click(range)
+      await user.click(await screen.findByRole('option', { name: ageLabel }))
+    }
     const toggle = screen.getByRole('switch', { name: /Reset incident/ })
     expect(toggle).not.toBeChecked()
     if (reset) await user.click(toggle)
@@ -237,12 +278,16 @@ it.each([
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent(model || 'All models')
     expect(dialog).toHaveTextContent(channel ? `#${channel}` : 'All channels')
+    expect(dialog).toHaveTextContent(ageLabel)
+    expect(dialog).toHaveTextContent(`Requests: ${count}`)
+    expect(dialog).toHaveTextContent('Real requests are preserved.')
     await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
     expect(remove).toHaveBeenCalledWith('/api/channel-status/history', {
       data: {
         channel_id: channel,
         model,
         older_than_days: age,
+        ...(age && { as_of: history.as_of }),
         reset_failures: reset,
         confirm: true,
       },
@@ -251,28 +296,32 @@ it.each([
   }
 )
 
-it('preserves the cleanup selection without refreshing when the server rejects deletion', async () => {
-  const { user, remove, refresh } = await setup('Probe history')
-  remove.mockResolvedValueOnce({
-    data: { success: false, message: 'Deletion rejected' },
-  })
-  await user.click(await screen.findByRole('button', { name: /^Channel/ }))
-  await user.click(await screen.findByRole('option', { name: '#55' }))
-  const cleanup = screen.getByRole('button', { name: 'Delete history' })
-  await user.click(cleanup)
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', {
-      name: 'Delete',
-    })
-  )
-  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
-  expect(screen.getByRole('button', { name: /^Channel/ })).toHaveTextContent(
-    '#55'
-  )
-  expect(screen.getByText(/Requests: 7 · Failed: 1/)).toBeVisible()
-  expect(cleanup).toBeEnabled()
-  expect(refresh).not.toHaveBeenCalled()
-})
+it.each([
+  { success: false, message: 'Deletion rejected' },
+  '<html>Unavailable</html>',
+])(
+  'preserves the cleanup selection without refreshing when deletion returns %j',
+  async (data) => {
+    const { user, remove, refresh } = await setup('Probe history')
+    remove.mockResolvedValueOnce({ data })
+    await user.click(await screen.findByRole('button', { name: /^Channel/ }))
+    await user.click(await screen.findByRole('option', { name: '#55' }))
+    const cleanup = screen.getByRole('button', { name: 'Delete history' })
+    await user.click(cleanup)
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Delete',
+      })
+    )
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(screen.getByRole('button', { name: /^Channel/ })).toHaveTextContent(
+      '#55'
+    )
+    expect(screen.getByText(/Requests: 7 · Failed: 1/)).toBeVisible()
+    expect(cleanup).toBeEnabled()
+    expect(refresh).not.toHaveBeenCalled()
+  }
+)
 
 it('requires a target and counts a shared channel/model only once for the daily estimate', async () => {
   const { user, put, post } = await setup()

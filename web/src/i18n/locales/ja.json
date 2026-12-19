@@ -9728,6 +9728,7 @@
     "Cleanup range": "削除対象の期間",
     "Older than {{period}}": "{{period}} より前",
     "{{days}} days": "{{days}} 日",
-    "First-token latency": "初回トークン時間"
+    "First-token latency": "初回トークン時間",
+    "Real requests are preserved.": "実リクエストは保持されます。"
   }
 }

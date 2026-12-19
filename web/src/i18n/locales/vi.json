@@ -9728,6 +9728,7 @@
     "Cleanup range": "Phạm vi dọn dẹp",
     "Older than {{period}}": "Cũ hơn {{period}}",
     "{{days}} days": "{{days}} ngày",
-    "First-token latency": "Độ trễ token đầu"
+    "First-token latency": "Độ trễ token đầu",
+    "Real requests are preserved.": "Yêu cầu thực vẫn được giữ lại."
   }
 }

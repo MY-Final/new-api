@@ -214,6 +214,7 @@ func TestStatusProbeSettings(t *testing.T) {
 			assert.Equal(t, []statusProbeTarget{{4, "glm-5.4"}, target}, restored.Settings.Targets)
 			assert.Equal(t, []int{1, 2}, restored.Failures)
 			t.Run("history", func(t *testing.T) {
+				const path = "/api/channel-status/history"
 				server := setupProbeHistoryRedis(t)
 				require.Error(t, model.UpdateOption(model.ChannelStatusProbeHistoryOption, "{}"))
 				var logs int64
@@ -232,6 +233,12 @@ func TestStatusProbeSettings(t *testing.T) {
 				assert.Equal(t, int64(2), gjson.GetBytes(data, "entries.0.count").Int())
 				assert.Equal(t, int64(1), gjson.GetBytes(data, "entries.0.failed").Int())
 				assert.Equal(t, now, gjson.GetBytes(data, "entries.0.latest_at").Int())
+				assert.Equal(t, int64(1), gjson.GetBytes(data, "entries.0.older.1.count").Int())
+				assert.Equal(t, int64(1), gjson.GetBytes(data, "entries.0.older.1.failed").Int())
+				assert.Equal(t, old.At, gjson.GetBytes(data, "entries.0.older.1.latest_at").Int())
+				assert.False(t, gjson.GetBytes(data, "entries.0.older.7").Exists())
+				asOf := gjson.GetBytes(data, "as_of").Int()
+				require.GreaterOrEqual(t, asOf, now)
 				body := map[string]any{"channel_id": 1, "model": target.Model, "older_than_days": 1, "reset_failures": true, "confirm": true}
 				for key, value := range body {
 					delete(body, key)
@@ -240,9 +247,20 @@ func TestStatusProbeSettings(t *testing.T) {
 					assert.False(t, decodeAPIResponse(t, w).Success, key)
 					body[key] = value
 				}
+				body["as_of"] = asOf + 86400
+				c, w = newAuthenticatedContext(t, http.MethodDelete, path, body, 1)
+				ClearStatusProbeHistory(c)
+				require.False(t, decodeAPIResponse(t, w).Success)
+				body["as_of"] = asOf
+				body["confirm"] = false
+				c, w = newAuthenticatedContext(t, http.MethodDelete, path, body, 1)
+				ClearStatusProbeHistory(c)
+				require.False(t, decodeAPIResponse(t, w).Success)
+				body["confirm"] = true
 				c, w = newAuthenticatedContext(t, http.MethodDelete, path, body, 1)
 				ClearStatusProbeHistory(c)
 				require.True(t, decodeAPIResponse(t, w).Success)
+				delete(body, "as_of")
 				after, _, err := readStatusProbeState(t.Context())
 				require.NoError(t, err)
 				assert.Equal(t, []int{1, 0}, after.Failures)
@@ -410,6 +428,22 @@ func TestStatusProbeHistory(t *testing.T) {
 	rows, err = loadStatusProbes(t.Context(), now)
 	require.NoError(t, err)
 	assert.Equal(t, []statusProbeSample{s}, rows)
+	// At confirmation both samples are older than one day, but only the one
+	// strictly before the preview cutoff was selected.
+	boundary := s
+	boundary.At = now - 2*86400
+	older := boundary
+	older.At--
+	storeStatusProbe(boundary)
+	storeStatusProbe(older)
+	c, w := newAuthenticatedContext(t, http.MethodDelete, "/api/channel-status/history", map[string]any{
+		"channel_id": 0, "model": "", "older_than_days": 1, "as_of": now - 86400, "reset_failures": false, "confirm": true,
+	}, 1)
+	ClearStatusProbeHistory(c)
+	require.True(t, decodeAPIResponse(t, w).Success)
+	rows, err = loadStatusProbes(t.Context(), 0)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []statusProbeSample{s, boundary}, rows)
 	server.Close()
 	storeStatusProbe(s)
 	rows, err = loadStatusProbes(t.Context(), now)

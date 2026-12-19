@@ -26,15 +26,19 @@ import type { Target } from './types'
 
 const path = '/api/channel-status/history'
 const retention = [1, 3, 7, 15, 30]
+const summarySchema = z.object({
+  count: z.number(),
+  failed: z.number(),
+  latest_at: z.number(),
+})
 const historySchema = z.object({
+  as_of: z.number().int().positive(),
   retention_days: z.number(),
   entries: z.array(
-    z.object({
+    summarySchema.extend({
       channel_id: z.number(),
       model: z.string(),
-      count: z.number(),
-      failed: z.number(),
-      latest_at: z.number(),
+      older: z.record(z.string(), summarySchema),
     })
   ),
 })
@@ -47,6 +51,7 @@ export function ProbeHistoryControls(props: Props) {
   const query = useQuery({
     queryKey: ['channel-status-history', userId],
     enabled: open,
+    staleTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: async () =>
@@ -87,7 +92,7 @@ function HistoryManager(
   const [days, setDays] = useState(props.history.retention_days)
   const [channel, setChannel] = useState(0)
   const [model, setModel] = useState('')
-  const [age, setAge] = useState(7)
+  const [age, setAge] = useState(0)
   const [reset, setReset] = useState(false)
   const [action, setAction] = useState<'save' | 'delete' | null>(null)
   const channels = new Map<number, string>([[0, t('All channels')]])
@@ -105,11 +110,18 @@ function HistoryManager(
     }
     if (entry.model) models.add(entry.model)
   }
-  const entries = props.history.entries.filter(
-    (entry) =>
-      (!channel || channel === entry.channel_id) &&
-      (!model || model === entry.model)
+  const entries = props.history.entries.flatMap((entry) => {
+    if (channel && channel !== entry.channel_id) return []
+    if (model && model !== entry.model) return []
+    if (!age) return [entry]
+    const summary = entry.older[age]
+    return summary ? [{ ...entry, ...summary }] : []
+  })
+  const count = formatNumber(
+    entries.reduce((sum, item) => sum + item.count, 0),
+    locale
   )
+  const canDelete = entries.length > 0 || reset
   const dayLabel = (value: number) => {
     if (value === 0) return t('All time')
     if (value === 1) return t('1 day')
@@ -133,11 +145,14 @@ function HistoryManager(
                 channel_id: channel,
                 model,
                 older_than_days: age,
+                ...(age && { as_of: props.history.as_of }),
                 reset_failures: reset,
                 confirm: true,
               },
             })
-      requireServerSuccess(response.data)
+      if (requireServerSuccess(response.data)?.success !== true) {
+        throw new Error(t('Operation failed'))
+      }
     },
     onSuccess: (_, operation) => {
       toast.success(
@@ -214,7 +229,10 @@ function HistoryManager(
           }))}
           requiredChoice={{
             value: String(age),
-            onChange: (value) => setAge(Number(value)),
+            onChange: (value) => {
+              setAge(Number(value))
+              setReset(false)
+            },
           }}
         />
       </div>
@@ -231,7 +249,7 @@ function HistoryManager(
         </div>
         <Button
           variant='destructive'
-          disabled={mutation.isPending || (!entries.length && !reset)}
+          disabled={mutation.isPending || !canDelete}
           onClick={() => setAction('delete')}
         >
           {t('Delete history')}
@@ -239,11 +257,7 @@ function HistoryManager(
       </div>
       <section className='grid min-w-0 gap-2'>
         <h3 className='font-medium'>
-          {t('All time')} · {t('Requests')}:{' '}
-          {formatNumber(
-            entries.reduce((sum, item) => sum + item.count, 0),
-            locale
-          )}
+          {ageLabel(age)} · {t('Requests')}: {count}
         </h3>
         {!entries.length && <EmptyState className='min-h-32' />}
         <ul className='divide-y'>
@@ -273,6 +287,7 @@ function HistoryManager(
           if (!open && !mutation.isPending) setAction(null)
         }}
         isLoading={mutation.isPending}
+        disabled={!saving && !canDelete}
         destructive={!saving}
         title={saving ? t('Probe history retention') : t('Delete history')}
         confirmText={saving ? t('Save') : t('Delete')}
@@ -290,7 +305,10 @@ function HistoryManager(
                 <p>
                   {channels.get(channel)} · {model || t('All models')}
                 </p>
-                <p>{ageLabel(age)}</p>
+                <p>
+                  {ageLabel(age)} · {t('Requests')}: {count}
+                </p>
+                <p>{t('Real requests are preserved.')}</p>
                 {reset && (
                   <p>{t('Reset incident counters for matching targets')}</p>
                 )}
@@ -300,7 +318,9 @@ function HistoryManager(
           </div>
         }
         handleConfirm={() => {
-          if (action) mutation.mutate(action)
+          if (action && !mutation.isPending && (saving || canDelete)) {
+            mutation.mutate(action)
+          }
         }}
       />
     </div>
