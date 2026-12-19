@@ -9729,6 +9729,25 @@
     "Older than {{period}}": "Plus de {{period}}",
     "{{days}} days": "{{days}} jours",
     "First-token latency": "Délai du premier jeton",
-    "Real requests are preserved.": "Les requêtes réelles sont conservées."
+    "Channel monitoring": "Suivi des canaux",
+    "Group monitoring": "Suivi des groupes",
+    "Schedule group probes": "Planifier les sondes des groupes",
+    "Choose one model per group, up to 10 groups. New or changed pairs need confirmation before they run.": "Choisissez un modèle par groupe, pour 10 groupes au maximum. Confirmez chaque ajout ou modification avant exécution.",
+    "Clear group probe history": "Effacer l’historique des sondes de groupe",
+    "Confirmed": "Confirmé",
+    "Next probe": "Prochaine sonde",
+    "No available key": "Aucune clé disponible",
+    "Only group probe history will be deleted. Channel history and real requests are preserved.": "Seul l’historique des sondes de groupe sera supprimé. Les sondes de canal et les requêtes réelles seront conservées.",
+    "Real requests are preserved.": "Les requêtes réelles sont conservées.",
+    "Sync with user dashboard": "Synchroniser avec la vue utilisateur",
+    "Unsafe headers": "En-têtes non pris en charge",
+    "Unsafe model mapping": "Correspondance de modèle non sécurisée",
+    "Unsafe parameter override": "Paramètres remplacés non sécurisés",
+    "Unsafe settings": "Configuration incompatible",
+    "Unsupported channel": "Canal non pris en charge",
+    "Unsupported model": "Modèle non pris en charge",
+    "With sync enabled, only confirmed pairs visible on the user dashboard run.": "Avec la synchronisation, seules les paires confirmées visibles dans la vue utilisateur sont testées.",
+    "Daily group probe attempts (UTC)": "Limite quotidienne, nouvelles tentatives incluses (UTC)",
+    "Group probe budget exhausted.": "Limite quotidienne de sondes atteinte."
   }
 }

@@ -276,6 +276,9 @@ func LockChannelStatusProbes(tx *gorm.DB) (string, error) {
 
 func isPrivateChannelOption(key string) bool {
 	key = strings.TrimSpace(key)
+	if strings.EqualFold(key, "GroupProbeState") {
+		return true
+	}
 	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, ChannelStatusProbesOption) ||
 		strings.EqualFold(key, ChannelStatusVisibilityOption) || strings.EqualFold(key, ChannelStatusPolicyOption) ||
 		strings.EqualFold(key, ChannelStatusProbeHistoryOption)

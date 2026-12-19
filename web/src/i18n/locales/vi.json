@@ -9729,6 +9729,25 @@
     "Older than {{period}}": "Cũ hơn {{period}}",
     "{{days}} days": "{{days}} ngày",
     "First-token latency": "Độ trễ token đầu",
-    "Real requests are preserved.": "Yêu cầu thực vẫn được giữ lại."
+    "Channel monitoring": "Giám sát kênh",
+    "Group monitoring": "Giám sát nhóm",
+    "Schedule group probes": "Lên lịch kiểm tra nhóm",
+    "Choose one model per group, up to 10 groups. New or changed pairs need confirmation before they run.": "Chọn một mô hình mỗi nhóm, tối đa 10 nhóm. Xác nhận các cặp mới hoặc đã thay đổi trước khi chạy.",
+    "Clear group probe history": "Xóa lịch sử kiểm tra nhóm",
+    "Confirmed": "Đã xác nhận",
+    "Next probe": "Lần kiểm tra tiếp theo",
+    "No available key": "Không có khóa khả dụng",
+    "Only group probe history will be deleted. Channel history and real requests are preserved.": "Chỉ xóa lịch sử kiểm tra nhóm. Lịch sử kênh và yêu cầu thực vẫn được giữ lại.",
+    "Real requests are preserved.": "Yêu cầu thực vẫn được giữ lại.",
+    "Sync with user dashboard": "Đồng bộ với bảng điều khiển người dùng",
+    "Unsafe headers": "Tiêu đề không an toàn",
+    "Unsafe model mapping": "Ánh xạ mô hình không an toàn",
+    "Unsafe parameter override": "Ghi đè tham số không an toàn",
+    "Unsafe settings": "Cấu hình không an toàn",
+    "Unsupported channel": "Kênh không được hỗ trợ",
+    "Unsupported model": "Mô hình không được hỗ trợ",
+    "With sync enabled, only confirmed pairs visible on the user dashboard run.": "Khi đồng bộ, chỉ kiểm tra các cặp đã xác nhận và còn hiển thị cho người dùng.",
+    "Daily group probe attempts (UTC)": "Giới hạn mỗi ngày kể cả thử lại (UTC)",
+    "Group probe budget exhausted.": "Đã đạt giới hạn kiểm tra nhóm hôm nay."
   }
 }

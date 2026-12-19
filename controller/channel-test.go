@@ -517,6 +517,9 @@ func testChannelWithRequest(ctx context.Context, channel *model.Channel, testUse
 		}
 	}
 
+	if probe && customRequest != nil && !boundedGroupProbe(info, testGroup, jsonData) {
+		return testResult{localErr: errors.New("unsafe group probe request")}
+	}
 	requestBody := bytes.NewBuffer(jsonData)
 	c.Request.Body = io.NopCloser(bytes.NewBuffer(jsonData))
 	resp, err := adaptor.DoRequest(c, info, requestBody)

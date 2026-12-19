@@ -9729,6 +9729,25 @@
     "Older than {{period}}": "{{period}} より前",
     "{{days}} days": "{{days}} 日",
     "First-token latency": "初回トークン時間",
-    "Real requests are preserved.": "実リクエストは保持されます。"
+    "Channel monitoring": "チャネル監視",
+    "Group monitoring": "グループ監視",
+    "Schedule group probes": "グループの定期チェックを設定",
+    "Choose one model per group, up to 10 groups. New or changed pairs need confirmation before they run.": "最大 10 グループ、各 1 モデル。追加または変更した組み合わせは確認後にチェックされます。",
+    "Clear group probe history": "グループチェック履歴を消去",
+    "Confirmed": "確認済み",
+    "Next probe": "次のチェック",
+    "No available key": "利用可能なキーなし",
+    "Only group probe history will be deleted. Channel history and real requests are preserved.": "グループチェック履歴のみを削除します。チャネル履歴と実リクエストは保持されます。",
+    "Real requests are preserved.": "実リクエストは保持されます。",
+    "Sync with user dashboard": "ユーザー画面と同期",
+    "Unsafe headers": "非対応のヘッダー",
+    "Unsafe model mapping": "安全にチェックできないモデル変換",
+    "Unsafe parameter override": "非対応のパラメーター上書き",
+    "Unsafe settings": "非対応の設定",
+    "Unsupported channel": "非対応のチャネル",
+    "Unsupported model": "非対応のモデル",
+    "With sync enabled, only confirmed pairs visible on the user dashboard run.": "同期中は、確認済みでユーザー画面に表示される組み合わせのみをチェックします。",
+    "Daily group probe attempts (UTC)": "1 日の上限（UTC、再試行を含む）",
+    "Group probe budget exhausted.": "本日のグループチェック上限に達しました。"
   }
 }

@@ -9729,6 +9729,25 @@
     "Older than {{period}}": "Старше {{period}}",
     "{{days}} days": "{{days}} дн.",
     "First-token latency": "До первого токена",
-    "Real requests are preserved.": "Реальные запросы сохранятся."
+    "Channel monitoring": "Мониторинг каналов",
+    "Group monitoring": "Мониторинг групп",
+    "Schedule group probes": "Расписание проверок групп",
+    "Choose one model per group, up to 10 groups. New or changed pairs need confirmation before they run.": "Выберите одну модель на группу, до 10 групп. Новые и изменённые пары требуют подтверждения.",
+    "Clear group probe history": "Очистить историю проверок групп",
+    "Confirmed": "Подтверждено",
+    "Next probe": "Следующая проверка",
+    "No available key": "Нет доступных ключей",
+    "Only group probe history will be deleted. Channel history and real requests are preserved.": "Будет удалена только история проверок групп. Проверки каналов и реальные запросы сохранятся.",
+    "Real requests are preserved.": "Реальные запросы сохранятся.",
+    "Sync with user dashboard": "Синхронизировать с панелью пользователя",
+    "Unsafe headers": "Небезопасные заголовки",
+    "Unsafe model mapping": "Небезопасное сопоставление моделей",
+    "Unsafe parameter override": "Небезопасное переопределение параметров",
+    "Unsafe settings": "Несовместимые настройки",
+    "Unsupported channel": "Канал не поддерживается",
+    "Unsupported model": "Модель не поддерживается",
+    "With sync enabled, only confirmed pairs visible on the user dashboard run.": "При синхронизации проверяются только подтверждённые пары, видимые пользователям.",
+    "Daily group probe attempts (UTC)": "Лимит запросов в сутки с повторами (UTC)",
+    "Group probe budget exhausted.": "Достигнут дневной лимит проверок групп."
   }
 }

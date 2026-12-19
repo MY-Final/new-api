@@ -110,6 +110,8 @@ channel.notify_enabled_subject: "管道「{{.Name}}」（#{{.Id}}）已被啟用
 channel.notify_enabled_content: "管道「{{.Name}}」（#{{.Id}}）已被啟用"
 channel.test_completed_subject: "管道測試完成"
 channel.probe_alert: "渠道狀態通知"
+channel.group_probe_failed: "群組 {{.Group}} 的 {{.Model}} 已連續 {{.Failures}} 次探測失敗。"
+channel.group_probe_recovered: "群組 {{.Group}} 的 {{.Model}} 已恢復正常回應。"
 channel.probe_failed: "渠道 #{{.Id}} 的 {{.Model}} 已連續 {{.Failures}} 次探測失敗。"
 channel.probe_recovered: "渠道 #{{.Id}} 的 {{.Model}} 已恢復正常回應。"
 channel.test_completed_content: "所有管道測試已完成"

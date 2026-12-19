@@ -43,6 +43,11 @@ func accessTokenScopeRule(scope string) accessTokenRouteRule {
 // Casbin-guarded routes declare themselves through
 // DeclareAccessTokenPermissionRoute when they are registered.
 var accessTokenRouteRules = map[string]accessTokenRouteRule{
+	"GET /api/channel-status/group-probes":        {kind: accessTokenRuleScope, scope: "channel_status:read", explicitGrant: true},
+	"PUT /api/channel-status/group-probes":        {kind: accessTokenRuleScope, scope: "channel_status:group_probe_schedule", explicitGrant: true},
+	"POST /api/channel-status/group-probes/run":   {kind: accessTokenRuleScope, scope: "channel_status:probe", explicitGrant: true},
+	"POST /api/channel-status/group-probes/clear": {kind: accessTokenRuleScope, scope: "channel_status:history", explicitGrant: true},
+
 	"POST /api/console-images": accessTokenSessionRule,
 	// Support conversations contain private customer data and require a dashboard session.
 	"GET /api/tickets":                                   accessTokenSessionRule,

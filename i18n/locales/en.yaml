@@ -109,6 +109,8 @@ channel.notify_enabled_subject: "Channel \"{{.Name}}\" (#{{.Id}}) has been enabl
 channel.notify_enabled_content: "Channel \"{{.Name}}\" (#{{.Id}}) has been enabled"
 channel.test_completed_subject: "Channel test completed"
 channel.probe_alert: "Channel status alert"
+channel.group_probe_failed: "Group {{.Group}} failed {{.Failures}} consecutive probes for {{.Model}}."
+channel.group_probe_recovered: "Group {{.Group}} is responding to probes for {{.Model}} again."
 channel.probe_failed: "Channel #{{.Id}} failed {{.Failures}} consecutive probes for {{.Model}}."
 channel.probe_recovered: "Channel #{{.Id}} is responding to probes for {{.Model}} again."
 channel.test_completed_content: "All channel tests have completed"

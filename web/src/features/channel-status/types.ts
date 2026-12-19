@@ -25,6 +25,7 @@ export type Target = {
   probe_supported?: boolean
   probe_models?: string[]
   probe_enabled?: boolean
+  group_check?: { at: number; ok: boolean; ttft_ms?: number }
   requests: Bucket[]
   probes: Bucket[]
   recent: Bucket

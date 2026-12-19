@@ -480,6 +480,7 @@ it('fills only matching empty blocks and excludes probe samples in real-only mod
       ...target,
       requests: [target.requests[0], { at: now - 3600, total: 0, failed: 0 }],
       probes: [...target.probes, { at: now - 7200, total: 2, failed: 2 }],
+      group_check: { at: now - 200, ok: false },
     },
     {
       ...target,
@@ -493,6 +494,7 @@ it('fills only matching empty blocks and excludes probe samples in real-only mod
   })
   expect(screen.getByText('12 requests · 0 failed')).toBeVisible()
   expect(screen.getByText('Probes fill gaps only')).toBeVisible()
+  expect(screen.getByText('Probe failed')).toBeVisible()
   await user.hover(timeline.children[0])
   expect(await screen.findByRole('tooltip')).toHaveTextContent('Real requests')
   expect(screen.getByRole('tooltip')).toHaveTextContent('12 succeeded')
@@ -507,6 +509,7 @@ it('fills only matching empty blocks and excludes probe samples in real-only mod
   await user.hover(timeline.children[1])
   expect(await screen.findByRole('tooltip')).toHaveTextContent('No samples')
   expect(screen.queryByText('Probes fill gaps only')).toBeNull()
+  expect(screen.queryByText('Probe failed')).toBeNull()
 })
 
 it('requests the latest samples and uses actual block endpoints with a stale marker', async () => {

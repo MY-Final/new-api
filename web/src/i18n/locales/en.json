@@ -9729,6 +9729,25 @@
     "Older than {{period}}": "Older than {{period}}",
     "{{days}} days": "{{days}} days",
     "First-token latency": "First-token latency",
-    "Real requests are preserved.": "Real requests are preserved."
+    "Channel monitoring": "Channel monitoring",
+    "Group monitoring": "Group monitoring",
+    "Schedule group probes": "Schedule group probes",
+    "Choose one model per group, up to 10 groups. New or changed pairs need confirmation before they run.": "Choose one model per group, up to 10 groups. New or changed pairs need confirmation before they run.",
+    "Clear group probe history": "Clear group probe history",
+    "Confirmed": "Confirmed",
+    "Next probe": "Next probe",
+    "No available key": "No available key",
+    "Only group probe history will be deleted. Channel history and real requests are preserved.": "Only group probe history will be deleted. Channel history and real requests are preserved.",
+    "Real requests are preserved.": "Real requests are preserved.",
+    "Sync with user dashboard": "Sync with user dashboard",
+    "Unsafe headers": "Unsafe headers",
+    "Unsafe model mapping": "Unsafe model mapping",
+    "Unsafe parameter override": "Unsafe parameter override",
+    "Unsafe settings": "Unsafe settings",
+    "Unsupported channel": "Unsupported channel",
+    "Unsupported model": "Unsupported model",
+    "With sync enabled, only confirmed pairs visible on the user dashboard run.": "With sync enabled, only confirmed pairs visible on the user dashboard run.",
+    "Daily group probe attempts (UTC)": "Daily group probe attempts (UTC)",
+    "Group probe budget exhausted.": "Group probe budget exhausted."
   }
 }

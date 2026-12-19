@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 
 import { GroupMultiplierBadge } from '@/components/group-badge'
 import { Button } from '@/components/ui/button'
+import { formatLatency } from '@/features/performance-metrics/lib/format'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -121,6 +122,27 @@ export function GroupCard(props: {
                     now={props.now}
                   />
                   <LastRequest at={row.last_request_at} now={props.now} />
+                  {props.combined && row.group_check && (
+                    <div className='text-muted-foreground flex flex-wrap items-center gap-x-1 text-sm'>
+                      {t('Last checked')}
+                      <time
+                        dateTime={dayjs.unix(row.group_check.at).toISOString()}
+                      >
+                        {dayjs.unix(row.group_check.at).format('MM-DD HH:mm')}
+                      </time>
+                      <span
+                        className={
+                          row.group_check.ok ? tones.healthy : tones.unhealthy
+                        }
+                      >
+                        {row.group_check.ok
+                          ? t('Probe succeeded')
+                          : t('Probe failed')}
+                      </span>
+                      {row.group_check.ttft_ms &&
+                        formatLatency(row.group_check.ttft_ms)}
+                    </div>
+                  )}
                 </div>
               </div>
             )

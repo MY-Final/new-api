@@ -415,6 +415,49 @@ func TestChannelStatusDashboard(t *testing.T) {
 			assert.Equal(t, 5, points[19].Total)
 			assert.Equal(t, 1, points[18].Total)
 			assert.Zero(t, points[17].Total)
+			t.Run("group-probes", func(t *testing.T) {
+				t.Setenv("GROUP_PROBES_ENABLED", "true")
+				const path = "/api/channel-status/group-probes"
+				state, raw, err := readGroupProbes(t.Context())
+				require.NoError(t, err)
+				assert.Empty(t, raw)
+				assert.False(t, state.Settings.Enabled)
+				require.Error(t, model.UpdateOption(groupProbeKey, "{}"))
+				pair := statusPair{"private", "gpt-4o"}
+				s := state.Settings
+				s.Enabled = true
+				s.Targets = []statusPair{pair}
+				for _, tc := range []struct{ sync, confirm, success bool }{{true, true, false}, {false, false, false}, {false, true, true}} {
+					s.Sync = tc.sync
+					c, w := newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, path, gin.H{"settings": s, "confirm": tc.confirm}, 1)
+					UpdateGroupProbes(c)
+					require.Equal(t, tc.success, decodeAPIResponse(t, w).Success)
+				}
+				state, _, err = readGroupProbes(t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, s, state.Settings)
+				assert.Greater(t, state.Next, now)
+				_, err = reserveGroupAttempt(t.Context(), state.Generation, false)
+				require.NoError(t, err)
+				c, w := newTokenAutoGroupsAuthenticatedContext(t, http.MethodPost, path+"/clear", gin.H{"confirm": true}, 1)
+				ClearGroupProbes(c)
+				require.True(t, decodeAPIResponse(t, w).Success)
+				after, _, err := readGroupProbes(t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, 1, after.Used)
+				assert.Equal(t, s, after.Settings)
+				assert.Equal(t, state.HistoryVersion+1, after.HistoryVersion)
+				s.Enabled = false
+				c, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, path, gin.H{"settings": s, "confirm": true}, 1)
+				UpdateGroupProbes(c)
+				require.True(t, decodeAPIResponse(t, w).Success)
+				_, err = reserveGroupAttempt(t.Context(), state.Generation, false)
+				assert.ErrorIs(t, err, errGroupProbeConflict)
+				t.Setenv("GROUP_PROBES_ENABLED", "false")
+				c, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, path, nil, 1)
+				GetGroupProbes(c)
+				assert.Equal(t, http.StatusNotFound, w.Code)
+			})
 		})
 	}
 }

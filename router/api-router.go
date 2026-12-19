@@ -87,6 +87,7 @@ func SetApiRouter(router *gin.Engine) {
 		statusAdmin.GET("/visibility", controller.GetStatusVisibility)
 		statusAdmin.PUT("/visibility", middleware.RequirePermission(authz.ChannelWrite), middleware.UserCriticalRateLimit("status-visibility"), controller.UpdateStatusVisibility)
 		probeRoute := statusAdmin.Group("", middleware.RequirePermission(authz.ChannelOperate), middleware.RequirePermission(authz.ChannelWrite))
+		registerGroupProbes(statusAdmin, probeRoute)
 		probeRoute.GET("/probes", controller.GetStatusProbeSettings)
 		probeRoute.PUT("/probes", middleware.UserCriticalRateLimit("status-probe-settings"), controller.UpdateStatusProbeSettings)
 		probeRoute.POST("/probe", middleware.UserCriticalRateLimit("status-probe"), controller.RunStatusProbe)

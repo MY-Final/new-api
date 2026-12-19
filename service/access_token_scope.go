@@ -56,6 +56,7 @@ var accessTokenStaticResources = []AccessTokenResource{
 	{Resource: "channel_status", LabelKey: "Channel status", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View channel availability."),
 		accessTokenEdit("User dashboard visibility"),
+		{Action: "group_probe_schedule", LabelKey: "Schedule group probes", DescriptionKey: "Probes send real requests to the upstream provider and may incur charges."},
 		{Action: "history", LabelKey: "Manage probe history", DescriptionKey: "Clear probe records, change retention and reset failure counters."},
 		{Action: "probe", LabelKey: "Run batch probes", DescriptionKey: "Probes send real requests to the upstream provider and may incur charges."},
 	}},

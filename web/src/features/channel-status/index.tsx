@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { LayoutGrid, RefreshCw } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableFacetedFilter } from '@/components/data-table'
@@ -38,6 +38,7 @@ import type { Target, View, WindowHours } from './types'
 import { useHealthLabels } from './use-health-labels'
 import { VisibilityControls } from './visibility-controls'
 
+const GroupProbes = lazy(() => import('./group-probes'))
 const emptyTargets: Target[] = []
 const states = [
   'healthy',
@@ -54,6 +55,7 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
     success: boolean
     data: {
       now: number
+      group_probes_enabled?: boolean
       targets: Target[]
       policy?: Policy
       logging?: { consume_enabled: boolean; errors_enabled: boolean }
@@ -79,6 +81,7 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
           requests,
           probes,
           probe_enabled,
+          group_check,
           window_ttft_ms,
           p50_ttft_ms,
           p95_ttft_ms,
@@ -97,6 +100,7 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
           requests,
           probes,
           probe_enabled,
+          group_check,
         })
       ),
     }
@@ -139,6 +143,7 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
   const [status, setStatus] = useState<Health | 'all'>('all')
   const [view, setView] = useState<View>(admin ? 'channel' : 'group')
   const [details, setDetails] = useState('')
+  const [showGroups, setShowGroups] = useState(false)
   const query = useQuery({
     queryKey: [
       admin ? 'admin-channel-health' : 'channel-status',
@@ -212,12 +217,47 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
     setStatus('all')
     setHideEmpty(false)
   }
+  const monitoringSwitch = admin &&
+    query.isSuccess &&
+    'group_probes_enabled' in query.data &&
+    query.data.group_probes_enabled === true && (
+      <div className='bg-muted mb-4 inline-flex flex-wrap gap-1 rounded-lg p-0.5'>
+        {[false, true].map((groups) => (
+          <Button
+            key={String(groups)}
+            variant='ghost'
+            size='sm'
+            className='aria-pressed:bg-background text-sm aria-pressed:shadow-xs'
+            aria-pressed={showGroups === groups}
+            onClick={() => setShowGroups(groups)}
+          >
+            {groups ? t('Group monitoring') : t('Channel monitoring')}
+          </Button>
+        ))}
+      </div>
+    )
+  if (monitoringSwitch && showGroups) {
+    return (
+      <SectionPageLayout>
+        <SectionPageLayout.Title>
+          {t('Channel health checks')}
+        </SectionPageLayout.Title>
+        <SectionPageLayout.Content>
+          {monitoringSwitch}
+          <Suspense fallback={<LoadingState />}>
+            <GroupProbes canProbe={props.canProbe} />
+          </Suspense>
+        </SectionPageLayout.Content>
+      </SectionPageLayout>
+    )
+  }
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>
         {admin ? t('Channel health checks') : t('Channel status')}
       </SectionPageLayout.Title>
       <SectionPageLayout.Content>
+        {monitoringSwitch}
         <div className='space-y-4 pb-4'>
           <div className='flex flex-wrap items-center justify-between gap-3'>
             <p className='text-muted-foreground flex-1 basis-60 text-sm'>

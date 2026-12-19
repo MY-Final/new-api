@@ -42,6 +42,7 @@ func (b *statusBucket) add(ok bool, first int64) {
 }
 
 type statusTarget struct {
+	GroupCheck      *groupProbeSummary    `json:"group_check,omitempty"`
 	LastRequestAt   int64                 `json:"last_request_at,omitempty"`
 	Group           string                `json:"group"`
 	Model           string                `json:"model"`
@@ -72,10 +73,11 @@ type statusTarget struct {
 }
 
 type channelStatus struct {
-	Now     int64          `json:"now"`
-	Targets []statusTarget `json:"targets"`
-	Policy  statusPolicy   `json:"policy"`
-	Logging *statusLogging `json:"logging,omitempty"`
+	GroupProbesEnabled bool           `json:"group_probes_enabled,omitempty"`
+	Now                int64          `json:"now"`
+	Targets            []statusTarget `json:"targets"`
+	Policy             statusPolicy   `json:"policy"`
+	Logging            *statusLogging `json:"logging,omitempty"`
 }
 
 type statusLogging struct {
@@ -302,6 +304,7 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 	}
 	data := value.(channelStatus)
 	data.Targets = slices.Clone(data.Targets)
+	data.GroupProbesEnabled = admin && groupProbesAvailable()
 	if admin || usage {
 		data.Logging = &statusLogging{Consume: common.LogConsumeEnabled, Errors: constant.ErrorLogEnabled}
 	}
@@ -312,6 +315,9 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 		})
 	}
 	settings, _ := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
+	if !admin && !usage && hours != "recent" && groupProbesAvailable() {
+		data.applyGroupProbes(c.Request.Context(), step)
+	}
 	for i := range data.Targets {
 		t := &data.Targets[i]
 		rate, ok := settings.GroupRates[t.Group]

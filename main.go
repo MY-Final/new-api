@@ -197,6 +197,7 @@ func main() {
 	controller.RegisterScheduledSystemTasks()
 	service.StartSystemTaskRunner()
 	controller.StartStatusProbes()
+	controller.StartGroupProbes()
 	go model.RetryAuditLogs()
 
 	if os.Getenv("BATCH_UPDATE_ENABLED") == "true" {

@@ -9729,6 +9729,25 @@
     "Older than {{period}}": "{{period}}前的记录",
     "{{days}} days": "{{days}} 天",
     "First-token latency": "首字延迟",
-    "Real requests are preserved.": "真实请求记录会保留。"
+    "Channel monitoring": "渠道监控",
+    "Group monitoring": "分组监控",
+    "Schedule group probes": "管理分组定时探测",
+    "Choose one model per group, up to 10 groups. New or changed pairs need confirmation before they run.": "每组选择一个模型，最多 10 组。新增或更换模型后需保存并确认才会探测。",
+    "Clear group probe history": "清空分组探测历史",
+    "Confirmed": "已确认",
+    "Next probe": "下次探测",
+    "No available key": "无可用密钥",
+    "Only group probe history will be deleted. Channel history and real requests are preserved.": "仅删除分组探测历史。渠道探测历史和真实请求记录会保留。",
+    "Real requests are preserved.": "真实请求记录会保留。",
+    "Sync with user dashboard": "跟随用户端展示名单",
+    "Unsafe headers": "请求头覆盖不适合探测",
+    "Unsafe model mapping": "模型映射无法安全探测",
+    "Unsafe parameter override": "参数覆盖无法安全探测",
+    "Unsafe settings": "渠道配置不适合探测",
+    "Unsupported channel": "暂不支持此渠道",
+    "Unsupported model": "暂不支持此模型",
+    "With sync enabled, only confirmed pairs visible on the user dashboard run.": "开启同步后，只探测已确认且仍在用户端展示的组合。",
+    "Daily group probe attempts (UTC)": "每日分组探测请求上限（UTC，含重试）",
+    "Group probe budget exhausted.": "今日分组探测请求已达上限。"
   }
 }

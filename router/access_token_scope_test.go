@@ -285,7 +285,7 @@ func TestChannelStatusPolicyAndUsageScopes(t *testing.T) {
 	require.NoError(t, model.DB.Create(&user).Error)
 	engine := gin.New()
 	SetApiRouter(engine)
-	probeScopes := []string{"channel_status:probe", "channel_status:history"}
+	probeScopes := []string{"channel_status:probe", "channel_status:history", "channel_status:group_probe_schedule"}
 	_, err := service.NormalizeAccessTokenScopes(user.Id, user.Role, probeScopes)
 	require.NoError(t, err)
 	_, err = service.NormalizeAccessTokenScopes(user.Id, common.RoleCommonUser, probeScopes)
@@ -303,6 +303,11 @@ func TestChannelStatusPolicyAndUsageScopes(t *testing.T) {
 		{http.MethodPut, "policy", "channel_status:read", http.StatusForbidden},
 		{http.MethodPut, "policy", "channel:write", http.StatusForbidden},
 		{http.MethodGet, "usage", "channel_status:read", http.StatusOK},
+		{http.MethodGet, "group-probes", "channel_status:read", http.StatusOK},
+		{http.MethodPut, "group-probes", "channel_status:write", http.StatusForbidden},
+		{http.MethodPost, "group-probes/run", "channel_status:group_probe_schedule", http.StatusForbidden},
+		{http.MethodPost, "group-probes/clear", "channel_status:probe", http.StatusForbidden},
+		{http.MethodPut, "group-probes", "", http.StatusForbidden},
 		{http.MethodGet, "history", "channel_status:read", http.StatusOK},
 		{http.MethodGet, "history", "channel_status:write", http.StatusForbidden},
 		{http.MethodPost, "probe/batch", "channel_status:write", http.StatusForbidden},
@@ -370,6 +375,10 @@ func TestChannelStatusMemberSession(t *testing.T) {
 		{http.MethodGet, "/api/channel-status", http.StatusOK},
 		{http.MethodGet, "/api/channel-status?hours=recent", http.StatusOK},
 		{http.MethodGet, "/api/channel-status/history", http.StatusForbidden},
+		{http.MethodGet, "/api/channel-status/group-probes", http.StatusForbidden},
+		{http.MethodPut, "/api/channel-status/group-probes", http.StatusForbidden},
+		{http.MethodPost, "/api/channel-status/group-probes/run", http.StatusForbidden},
+		{http.MethodPost, "/api/channel-status/group-probes/clear", http.StatusForbidden},
 		{http.MethodDelete, "/api/channel-status/history", http.StatusForbidden},
 		{http.MethodPut, "/api/channel-status/history/retention", http.StatusForbidden},
 		{http.MethodPost, "/api/channel-status/probe/batch", http.StatusForbidden},
