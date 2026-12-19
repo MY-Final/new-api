@@ -119,6 +119,7 @@ import {
 import { parseUpstreamUpdateMeta } from '../lib/upstream-update-utils'
 import type { Channel } from '../types'
 import { ChannelBalanceDetails } from './channel-balance-details'
+import { ChannelCategoriesCell } from './channel-categories-cell'
 import { ChannelRowActionsLayoutContext } from './channel-row-actions-context'
 import { TaskPluginChannelBadge } from './channel-type-badge'
 import { useChannels } from './channels-provider'
@@ -1339,6 +1340,14 @@ export function useChannelsColumns(
           )
         },
         size: 200,
+        enableSorting: false,
+      },
+
+      {
+        id: 'modelCategories',
+        header: t('Model categories'),
+        cell: ({ row }) => <ChannelCategoriesCell channel={row.original} />,
+        size: 210,
         enableSorting: false,
       },
 

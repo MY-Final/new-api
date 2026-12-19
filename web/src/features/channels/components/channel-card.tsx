@@ -156,6 +156,8 @@ function ChannelCardComponent({
           </div>
         </StatusBadgeTypeContext.Provider>
 
+        {!isTagRow && renderCell('modelCategories')}
+
         {/* Groups retain their compact, full-width footer. */}
         <div className='min-w-0'>
           {groups.length > 0 ? (

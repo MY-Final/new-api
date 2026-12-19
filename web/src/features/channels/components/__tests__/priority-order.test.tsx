@@ -148,6 +148,14 @@ beforeEach(() => {
       if (url === '/api/group/') {
         return { data: { success: true, data: ['default'] } }
       }
+      if (url === '/api/models/categories') {
+        return {
+          data: {
+            success: true,
+            data: { revision: '1', categories: [], overrides: {} },
+          },
+        }
+      }
       return { data: { success: true, data: [] } }
     }
   )
