@@ -12,10 +12,21 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { colors, health, rate } from './status'
+import type { Policy } from './lib/policy'
+import { colors, health, rate, tones } from './status'
 import type { Bucket } from './types'
 
+export function Latency(props: { ms?: number; policy: Policy }) {
+  const ms = props.ms ?? 0
+  let tone = tones.idle
+  if (ms >= props.policy.critical_ms) tone = tones.unhealthy
+  else if (ms >= props.policy.slow_ms) tone = tones.fluctuating
+  else if (ms > 0) tone = tones.healthy
+  return <span className={tone}>{formatLatency(ms)}</span>
+}
+
 export function Counts(props: {
+  policy: Policy
   point: Pick<Bucket, 'total' | 'failed' | 'ttft_ms'>
 }) {
   const { t, i18n } = useTranslation()
@@ -29,13 +40,21 @@ export function Counts(props: {
         failed: formatNumber(point.failed, locale),
       })}{' '}
       · {rate(point, locale)}
-      {point.ttft_ms != null &&
-        ` · ${t('First token')} ${formatLatency(point.ttft_ms)}`}
+      {point.total < props.policy.min_samples &&
+        ` · ${t('Insufficient samples')}`}
+      {point.ttft_ms != null && (
+        <>
+          {' '}
+          · {t('First token')}{' '}
+          <Latency ms={point.ttft_ms} policy={props.policy} />
+        </>
+      )}
     </span>
   )
 }
 
 export function Timeline(props: {
+  policy: Policy
   label: string
   series: Bucket[]
   now: number
@@ -96,7 +115,7 @@ export function Timeline(props: {
             <span
               className={cn(
                 'pointer-events-none h-4 w-full rounded-[3px]',
-                colors[health(bucket)],
+                colors[health(bucket, props.policy)],
                 open &&
                   index === i &&
                   'ring-foreground/50 ring-2 ring-offset-1 ring-offset-card'
@@ -116,7 +135,7 @@ export function Timeline(props: {
           {props.label} · {dayjs.unix(point.at).format('MM-DD HH:mm')} –{' '}
           {dayjs.unix(end).format('MM-DD HH:mm')}
         </span>
-        <Counts point={point} />
+        <Counts point={point} policy={props.policy} />
       </TooltipContent>
     </Tooltip>
   )

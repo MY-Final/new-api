@@ -14,6 +14,7 @@ import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { AdminChannelHealth, ChannelStatus } from '..'
+import { defaultPolicy } from '../lib/policy'
 import type { Target } from '../types'
 
 const originalAuth = useAuthStore.getState().auth
@@ -27,6 +28,13 @@ const target: Target = {
   ],
   recent: { at: now - 900, total: 4, failed: 1, ttft_ms: 710 },
   window_ttft_ms: 850,
+  p50_ttft_ms: 620,
+  p95_ttft_ms: 10000,
+  timing_samples: 18,
+  slow_samples: 4,
+  critical_samples: 1,
+  error_counts: { timeout: 1 },
+  ignored_counts: { client: 3, cancelled: 2 },
   requests: [
     { at: now - 7200, total: 12, failed: 0 },
     { at: now - 3600, total: 8, failed: 1 },
@@ -41,7 +49,8 @@ let client: QueryClient
 function setup(
   channel?: Record<string, boolean>,
   targets = [target],
-  adminPage = false
+  adminPage = false,
+  policy = defaultPolicy
 ) {
   const user = userEvent.setup()
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -56,9 +65,17 @@ function setup(
       },
     },
   })
-  const get = vi
-    .spyOn(api, 'get')
-    .mockResolvedValue({ data: { success: true, data: { now, targets } } })
+  const get = vi.spyOn(api, 'get').mockResolvedValue({
+    data: {
+      success: true,
+      data: {
+        now,
+        targets,
+        policy,
+        logging: { consume_enabled: true, errors_enabled: false },
+      },
+    },
+  })
   render(
     <QueryClientProvider client={client}>
       {adminPage ? <AdminChannelHealth /> : <ChannelStatus />}
@@ -82,16 +99,25 @@ it('keeps real request rates separate from probes and excludes private fields fr
   })
   expect(screen.queryByRole('switch', { name: 'Management view' })).toBeNull()
   expect(card.getByText('Fluctuating')).toBeVisible()
+  expect(
+    screen.queryByRole('button', { name: /Insufficient samples/ })
+  ).toBeNull()
+  expect(screen.getByText('90% – < 98%')).toBeVisible()
   expect(card.getByText('95%')).toBeVisible()
   expect(card.getByText('0%')).toBeVisible()
-  expect(card.getByText('850ms')).toBeVisible()
+  expect(card.getByText('620ms')).toBeVisible()
+  expect(card.queryByText('850ms')).toBeNull()
   await user.click(card.getByRole('button', { name: 'View details' }))
   const dialog = await screen.findByRole('dialog')
   expect(dialog).toHaveTextContent('0 succeeded · 2 failed')
   expect(dialog).toHaveTextContent('710ms')
   expect(dialog).toHaveTextContent('19 succeeded · 1 failed · 95%')
   expect(dialog).toHaveTextContent('850ms')
+  expect(dialog).toHaveTextContent('Timing samples: 18')
+  expect(within(dialog).getByText('10.00s')).toHaveClass('text-red-700')
+  expect(dialog).not.toHaveTextContent('Excluded errors')
   expect(document.body).not.toHaveTextContent('Private channel')
+  expect(document.body).not.toHaveTextContent('ERROR_LOG_ENABLED')
   expect(document.body).not.toHaveTextContent('Upstream timed out')
 })
 
@@ -105,6 +131,9 @@ it('never loads management data on the user page, including for administrators',
   expect(screen.queryByRole('switch', { name: 'Management view' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'By channel' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Probe settings' })).toBeNull()
+  expect(
+    screen.queryByRole('button', { name: 'Monitoring settings' })
+  ).toBeNull()
   expect(
     screen.queryByRole('button', { name: 'User dashboard visibility' })
   ).toBeNull()
@@ -136,19 +165,85 @@ it.each([
     })
     expect(screen.queryByRole('button', { name: 'By model' })).toBeNull()
     expect(document.body).toHaveTextContent('Private channel')
+    expect(document.body).toHaveTextContent('ERROR_LOG_ENABLED')
     expect(!!screen.queryByRole('button', { name: 'Probe settings' })).toBe(
       permissions.write && permissions.operate
     )
     expect(
       !!screen.queryByRole('button', { name: 'User dashboard visibility' })
     ).toBe(permissions.write)
+    expect(
+      !!screen.queryByRole('button', { name: 'Monitoring settings' })
+    ).toBe(permissions.write)
     await user.click(screen.getByRole('button', { name: 'View details' }))
     expect(await screen.findByRole('dialog')).toHaveTextContent(
       'Upstream timed out'
     )
+    expect(screen.getByRole('dialog')).toHaveTextContent('Excluded errors · 5')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Client3Cancelled2')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Timeout1')
+    expect(screen.getByRole('dialog')).toHaveTextContent(/≥ 3(?:\.00)?s: 4/)
     await user.keyboard('{Escape}')
   }
 )
+
+it('applies server sample limits, distinguishes idle groups and colors latency independently', async () => {
+  const { user } = setup(
+    undefined,
+    [
+      { ...target, p50_ttft_ms: 620 },
+      {
+        ...target,
+        group: 'idle',
+        recent: { at: now, total: 0, failed: 0 },
+        p50_ttft_ms: undefined,
+      },
+    ],
+    false,
+    { ...defaultPolicy, min_samples: 5, healthy: 95, slow_ms: 620 }
+  )
+  await screen.findByText('standard')
+  await user.click(screen.getByRole('button', { name: /Insufficient samples/ }))
+  const card = within(screen.getByRole('article'))
+  expect(card.getByText('95%')).toHaveClass('text-emerald-700')
+  expect(card.getByText('620ms')).toHaveClass('text-orange-700')
+  await user.click(screen.getByRole('button', { name: /No samples/ }))
+  expect(within(screen.getByRole('article')).getByText('—')).toBeVisible()
+})
+
+it('validates ordered thresholds and saves only permitted exclusions and probe settings', async () => {
+  const { user, get } = setup({ read: true, write: true }, [target], true)
+  await screen.findByRole('article')
+  get.mockResolvedValueOnce({ data: { success: true, data: defaultPolicy } })
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValueOnce({ data: { success: false } })
+    .mockResolvedValueOnce({ data: { success: true } })
+  await user.click(screen.getByRole('button', { name: 'Monitoring settings' }))
+  const panel = within(await screen.findByRole('dialog'))
+  const warning = await panel.findByRole('spinbutton', { name: /Warning/ })
+  expect(get).toHaveBeenLastCalledWith('/api/channel-status/policy')
+  await user.clear(warning)
+  await user.type(warning, '98')
+  const save = panel.getByRole('button', { name: 'Save' })
+  await user.click(save)
+  expect(warning).toHaveAttribute('aria-invalid', 'true')
+  expect(put).not.toHaveBeenCalled()
+  await user.clear(warning)
+  await user.type(warning, '91')
+  await user.click(panel.getByRole('checkbox', { name: 'Client' }))
+  await user.click(panel.getByRole('checkbox', { name: 'Probe idle channels' }))
+  await user.click(save)
+  expect(await panel.findByText('Failed to save')).toBeVisible()
+  await user.click(save)
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(put).toHaveBeenLastCalledWith('/api/channel-status/policy', {
+    ...defaultPolicy,
+    warning: 91,
+    ignored_errors: ['cancelled', 'policy'],
+    probe_idle: false,
+  })
+})
 
 it('edits exact group/model pairs and keeps selections outside the search', async () => {
   const { get, user } = setup({ read: true, write: true }, [target], true)
@@ -167,8 +262,22 @@ it('edits exact group/model pairs and keeps selections outside the search', asyn
   await user.click(
     screen.getByRole('button', { name: 'User dashboard visibility' })
   )
-  const dialog = within(await screen.findByRole('dialog'))
+  const panel = await screen.findByRole('dialog')
+  expect(panel).toHaveClass(
+    'sm:w-[960px]',
+    'h-[720px]',
+    'sm:max-w-[calc(100%-2rem)]'
+  )
+  const dialog = within(panel)
   await user.click(await dialog.findByRole('checkbox', { name: 'A' }))
+  expect(dialog.getByRole('searchbox').parentElement).toHaveClass(
+    'sticky',
+    'top-0'
+  )
+  const option = dialog.getByRole('checkbox', { name: 'A / one' })
+  expect(option).toHaveClass('size-4')
+  expect(option.closest('label')).toHaveClass('text-sm')
+  expect(option.closest('label')?.parentElement).toHaveClass('sm:grid-cols-2')
   expect(dialog.getByRole('checkbox', { name: 'A / one' })).not.toBeChecked()
   expect(dialog.getByRole('checkbox', { name: 'B / one' })).toBeChecked()
   await user.type(dialog.getByRole('searchbox'), 'two')
@@ -237,8 +346,15 @@ it('allows manual refresh while paused and requests the chosen interval', async 
   expect(toggle).not.toBeChecked()
   await user.click(screen.getByRole('button', { name: 'Refresh' }))
   expect(get).toHaveBeenCalledTimes(2)
-  await user.click(screen.getByRole('combobox', { name: 'Time range' }))
+  const range = screen.getByRole('button', {
+    name: /Time range.*Last 24 hours/,
+  })
+  await user.click(range)
+  await user.type(await screen.findByPlaceholderText('Time range'), '7')
+  expect(screen.queryByRole('option', { name: 'Last hour' })).toBeNull()
   await user.click(await screen.findByRole('option', { name: 'Last 7 days' }))
+  expect(range).toHaveTextContent('Last 7 days')
+  expect(range).toHaveAttribute('aria-expanded', 'false')
   await waitFor(() =>
     expect(get).toHaveBeenLastCalledWith('/api/channel-status', {
       params: { hours: 168 },
@@ -275,6 +391,41 @@ it('keeps independent model timelines in one group card with only the scheduled 
   expect(dialog.getByText(/850ms/)).toBeVisible()
 })
 
+it('aligns group cards, orders by category and counts each matching group once', async () => {
+  const code = { id: 'code', name: 'Code', sort: 0, icon: '', color: '#333' }
+  const { user } = setup(undefined, [
+    { ...target, group: 'alpha' },
+    { ...target, group: 'mixed', model: 'first', categories: [code] },
+    { ...target, group: 'mixed', model: 'second', categories: [code] },
+    { ...target, group: 'mixed', model: 'third' },
+    { ...target, group: 'mixed', model: 'fourth', categories: [code] },
+  ])
+  const cards = await screen.findAllByRole('article')
+  expect(cards).toHaveLength(2)
+  expect(cards[0].parentElement).toHaveClass('items-stretch')
+  const mixed = within(cards[0])
+  expect(mixed.getByRole('heading', { name: 'mixed' })).toBeVisible()
+  expect(mixed.getByRole('group', { name: 'Models' })).toHaveClass(
+    'overflow-y-auto'
+  )
+  expect(mixed.getByRole('button', { name: 'fourth' })).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: /All categories/ })
+  ).toHaveTextContent('2')
+  expect(
+    screen.getByRole('button', { name: /Monitored targets/ })
+  ).toHaveTextContent('2')
+  const filter = screen.getByRole('button', { name: /Code/ })
+  expect(filter).toHaveTextContent('1')
+  await user.click(filter)
+  expect(filter).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: 'third' })).toBeNull()
+  expect(screen.getAllByRole('button', { name: /Real requests/ })).toHaveLength(
+    3
+  )
+})
+
 it('counts a multi-category target once and preserves long model names when regrouping', async () => {
   const model = 'model-with-a-long-name-'.repeat(10)
   const { user } = setup(undefined, [
@@ -304,7 +455,7 @@ it('counts a multi-category target once and preserves long model names when regr
     screen.getByRole('heading', { name: /model-with-a-long-name/ })
   ).toHaveTextContent(model)
   expect(screen.getByRole('article').parentElement).toHaveClass(
-    'grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))]'
+    'grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))]'
   )
 })
 

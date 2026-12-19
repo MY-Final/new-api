@@ -1,22 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { RefreshCw } from 'lucide-react'
+import { LayoutGrid, RefreshCw } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { DataTableFacetedFilter } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { toIntlLocale } from '@/i18n/languages'
 import { hasPermission } from '@/lib/admin-permissions'
@@ -26,7 +20,9 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 import { GroupCard } from './group-card'
+import { defaultPolicy, type Policy } from './lib/policy'
 import { canReadChannelHealth } from './permissions'
+import { PolicyControls } from './policy-controls'
 import { ProbeControls } from './probe-controls'
 import { colors, partitionTargets, targetKey, type Health } from './status'
 import { CategoryMark, TargetCard, TargetDetails } from './target-card'
@@ -35,14 +31,25 @@ import { useHealthLabels } from './use-health-labels'
 import { VisibilityControls } from './visibility-controls'
 
 const emptyTargets: Target[] = []
-const states = ['healthy', 'fluctuating', 'unhealthy', 'idle'] as const
-const filters = ['all', ...states] as const
+const states = [
+  'healthy',
+  'warning',
+  'fluctuating',
+  'unhealthy',
+  'insufficient',
+  'idle',
+] as const
 const views = ['group', 'model'] as const
 
 async function loadStatus(hours: WindowHours, admin: boolean) {
   const response = await api.get<{
     success: boolean
-    data: { now: number; targets: Target[] }
+    data: {
+      now: number
+      targets: Target[]
+      policy?: Policy
+      logging?: { consume_enabled: boolean; errors_enabled: boolean }
+    }
   }>(admin ? '/api/channel-status/admin' : '/api/channel-status', {
     params: { hours },
   })
@@ -51,6 +58,8 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
   if (!admin) {
     return {
       now: data.now,
+      logging: undefined,
+      policy: { ...defaultPolicy, ...data.policy },
       targets: data.targets.map(
         ({
           group,
@@ -62,6 +71,9 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
           probes,
           probe_enabled,
           window_ttft_ms,
+          p50_ttft_ms,
+          p95_ttft_ms,
+          timing_samples,
         }) => ({
           group,
           model,
@@ -69,6 +81,9 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
           categories,
           recent,
           window_ttft_ms,
+          p50_ttft_ms,
+          p95_ttft_ms,
+          timing_samples,
           requests,
           probes,
           probe_enabled,
@@ -127,18 +142,25 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
   const targets = query.isError
     ? emptyTargets
     : (query.data?.targets ?? emptyTargets)
+  const policy = query.data?.policy ?? defaultPolicy
   const result = useMemo(
-    () => partitionTargets(targets, search, categoryId, status, view),
-    [targets, search, categoryId, status, view]
+    () => partitionTargets(targets, search, categoryId, status, view, policy),
+    [targets, search, categoryId, status, view, policy]
   )
   const selected = details
     ? targets.find((target) => targetKey(target) === details)
     : undefined
   const labels = { all: t('Monitored targets'), ...useHealthLabels() }
+  const visibleStates = states.filter(
+    (key) => key !== 'insufficient' || policy.min_samples > 1 || status === key
+  )
+  const filters = ['all', ...visibleStates] as const
   const legend = {
-    healthy: t('All succeeded'),
-    fluctuating: t('Some failed'),
-    unhealthy: t('All failed'),
+    healthy: `≥ ${formatNumber(policy.healthy, locale)}%`,
+    warning: `${formatNumber(policy.warning, locale)}% – < ${formatNumber(policy.healthy, locale)}%`,
+    fluctuating: `${formatNumber(policy.critical, locale)}% – < ${formatNumber(policy.warning, locale)}%`,
+    unhealthy: `< ${formatNumber(policy.critical, locale)}%`,
+    insufficient: `${labels.insufficient} (< ${formatNumber(policy.min_samples, locale)})`,
     idle: t('No samples'),
   }
   const groups = {
@@ -207,27 +229,34 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
             </div>
           </div>
           <div className='bg-card space-y-3 rounded-xl border p-3'>
-            <div className='flex flex-wrap gap-1.5'>
-              <Button
-                size='sm'
-                variant={!categoryId ? 'default' : 'ghost'}
-                aria-pressed={!categoryId}
-                onClick={() => setCategoryId('')}
-              >
-                {t('All categories')} {formatNumber(result.matches, locale)}
-              </Button>
-              {result.categories.map(({ category, count }) => (
+            <div
+              role='group'
+              aria-label={t('Model categories')}
+              className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-2'
+            >
+              {[
+                { category: null, count: result.matches },
+                ...result.categories,
+              ].map(({ category, count }) => (
                 <Button
-                  key={category.id}
+                  key={category?.id ?? ''}
                   size='sm'
-                  className='max-w-full gap-1.5'
-                  variant={categoryId === category.id ? 'default' : 'ghost'}
-                  aria-pressed={categoryId === category.id}
-                  onClick={() => setCategoryId(category.id)}
+                  className='group/category aria-pressed:border-primary aria-pressed:bg-primary/5 h-10 min-w-0 justify-start gap-2 rounded-lg px-3 shadow-none'
+                  variant='outline'
+                  aria-pressed={categoryId === (category?.id ?? '')}
+                  onClick={() => setCategoryId(category?.id ?? '')}
                 >
-                  <CategoryMark category={category} />
-                  <span className='truncate'>{category.name}</span>
-                  {formatNumber(count, locale)}
+                  {category ? (
+                    <CategoryMark category={category} />
+                  ) : (
+                    <LayoutGrid aria-hidden />
+                  )}
+                  <span className='truncate' title={category?.name}>
+                    {category?.name ?? t('All categories')}
+                  </span>
+                  <span className='bg-muted text-muted-foreground group-aria-pressed/category:bg-primary group-aria-pressed/category:text-primary-foreground ms-auto min-w-5 rounded-md px-1.5 text-xs leading-5 tabular-nums'>
+                    {formatNumber(count, locale)}
+                  </span>
                 </Button>
               ))}
             </div>
@@ -256,23 +285,23 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                   ))}
                 </div>
               )}
-              <Select
-                value={hours}
-                onValueChange={(value) => {
-                  if (value) setHours(value)
+              <DataTableFacetedFilter
+                title={t('Time range')}
+                translateOptionLabels={false}
+                options={Object.entries(windows).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+                requiredChoice={{
+                  value: String(hours),
+                  onChange: (value) => {
+                    const next = Number(value)
+                    if (next === 1 || next === 24 || next === 168) {
+                      setHours(next)
+                    }
+                  },
                 }}
-              >
-                <SelectTrigger aria-label={t('Time range')}>
-                  <SelectValue>{windows[hours]}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {([1, 24, 168] as const).map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {windows[value]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
               <Button
                 variant='outline'
                 disabled={query.isFetching}
@@ -285,7 +314,10 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                 {t('Refresh')}
               </Button>
               {admin && hasPermission(user, 'channel', 'write') && (
-                <VisibilityControls />
+                <>
+                  <PolicyControls />
+                  <VisibilityControls />
+                </>
               )}
               {admin && props.canProbe && query.isSuccess && (
                 <ProbeControls
@@ -295,8 +327,26 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
               )}
             </div>
           </div>
+          {admin && query.data?.logging?.errors_enabled === false && (
+            <p
+              role='status'
+              className='text-sm text-amber-700 dark:text-amber-400'
+            >
+              {t(
+                'Error logging is disabled. Set ERROR_LOG_ENABLED=true to record failed requests.'
+              )}
+            </p>
+          )}
+          {admin && query.data?.logging?.consume_enabled === false && (
+            <p
+              role='status'
+              className='text-sm text-amber-700 dark:text-amber-400'
+            >
+              {t('Usage logs')}: {t('Disabled')}
+            </p>
+          )}
           <div className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-xs'>
-            {states.map((key) => (
+            {visibleStates.map((key) => (
               <span key={key} className='flex items-center gap-1.5'>
                 <span className={`size-2 rounded-full ${colors[key]}`} />
                 {legend[key]}
@@ -358,10 +408,17 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                     </span>
                   </h3>
                 )}
-                <div className='grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] items-start gap-3'>
+                <div
+                  className={
+                    admin
+                      ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] items-start gap-3'
+                      : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))] items-stretch gap-4'
+                  }
+                >
                   {Array.from(cards, ([id, rows]) =>
                     admin ? (
                       <TargetCard
+                        policy={policy}
                         key={id}
                         target={rows[0]}
                         now={query.data.now}
@@ -370,6 +427,7 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                       />
                     ) : (
                       <GroupCard
+                        policy={policy}
                         key={id}
                         rows={rows}
                         now={query.data.now}
@@ -383,6 +441,7 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
             ))}
           {selected && (
             <TargetDetails
+              policy={policy}
               target={selected}
               onDetails={setDetails}
               admin={admin}
@@ -397,7 +456,7 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                   'The latest probe in the last 15 minutes determines channel status. Without a recent probe, status uses real traffic.'
                 )
               : t(
-                  'Status uses real requests from the last 15 minutes. Average first-token latency uses recorded times in the selected period. Probes are shown separately.'
+                  'Status uses real requests from the last 15 minutes. TTFT P50 is the median time to first token in the selected period. Probes are shown separately.'
                 )}
           </p>
         </div>

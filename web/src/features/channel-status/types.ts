@@ -28,6 +28,13 @@ export type Target = {
   probes: Bucket[]
   recent: Bucket
   window_ttft_ms?: number
+  p50_ttft_ms?: number
+  p95_ttft_ms?: number
+  timing_samples?: number
+  slow_samples?: number
+  critical_samples?: number
+  error_counts?: Record<string, number>
+  ignored_counts?: Record<string, number>
   last_error?: string
 }
 

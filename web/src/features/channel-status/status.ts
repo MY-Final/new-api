@@ -1,5 +1,6 @@
 import { formatNumber } from '@/lib/format'
 
+import type { Policy } from './lib/policy'
 import type { Bucket, Category, Target, View } from './types'
 
 type Counts = Pick<Bucket, 'total' | 'failed'>
@@ -21,22 +22,30 @@ export function rate(point: Counts, locale: string | undefined) {
 
 export const tones = {
   healthy: 'text-emerald-700 dark:text-emerald-400',
-  fluctuating: 'text-amber-700 dark:text-amber-400',
+  warning: 'text-yellow-800 dark:text-yellow-400',
+  fluctuating: 'text-orange-700 dark:text-orange-400',
+  insufficient: 'text-muted-foreground',
   unhealthy: 'text-red-700 dark:text-red-400',
   idle: 'text-muted-foreground',
 }
 
 export const colors = {
   healthy: 'bg-emerald-600 dark:bg-emerald-500',
-  fluctuating: 'bg-amber-500',
+  warning: 'bg-yellow-400',
+  fluctuating: 'bg-orange-500',
+  insufficient: 'bg-muted-foreground/60',
   unhealthy: 'bg-red-500',
   idle: 'bg-muted-foreground/25',
 }
 export type Health = keyof typeof colors
-export function health(point: Counts): Health {
+export function health(point: Counts, policy: Policy): Health {
   if (!point.total) return 'idle'
-  if (!point.failed) return 'healthy'
-  return point.failed === point.total ? 'unhealthy' : 'fluctuating'
+  if (point.total < policy.min_samples) return 'insufficient'
+  const success = (point.total - point.failed) * 100
+  if (success >= point.total * policy.healthy) return 'healthy'
+  if (success >= point.total * policy.warning) return 'warning'
+  if (success >= point.total * policy.critical) return 'fluctuating'
+  return 'unhealthy'
 }
 
 export function targetKey(target: Target) {
@@ -44,12 +53,16 @@ export function targetKey(target: Target) {
   return JSON.stringify([target.model, target.group, target.channel_id])
 }
 
-export function targetHealth(target: Target): Health {
+export function targetHealth(target: Target, policy: Policy): Health {
   const probe = target.last_probe
   if (target.channel_id && probe && probe.at >= target.recent.at) {
     return probe.ok ? 'healthy' : 'unhealthy'
   }
-  return health(target.recent)
+  return health(target.recent, policy)
+}
+
+export function groupHealth(rows: Target[], policy: Policy): Health {
+  return health(totals(rows.map((row) => row.recent)), policy)
 }
 
 export function channelLabel(target: Target) {
@@ -66,15 +79,28 @@ export function partitionTargets(
   search: string,
   categoryId: string,
   status: Health | 'all',
-  view: View
+  view: View,
+  policy: Policy
 ) {
   const term = search.trim().toLowerCase()
-  const categories = new Map<string, { category: Category; count: number }>()
+  const categories = new Map<
+    string,
+    { category: Category; keys: Set<string> }
+  >()
+  const matches = new Set<string>()
   const sections = new Map<string, Map<string, Target[]>>()
-  const counts = { all: 0, healthy: 0, fluctuating: 0, unhealthy: 0, idle: 0 }
-  let matches = 0
+  const counts = {
+    all: 0,
+    healthy: 0,
+    warning: 0,
+    fluctuating: 0,
+    unhealthy: 0,
+    insufficient: 0,
+    idle: 0,
+  }
   for (const target of targets) {
     const list = target.categories
+    const countKey = view === 'group' ? target.group : targetKey(target)
     const matched =
       !term ||
       [
@@ -86,16 +112,16 @@ export function partitionTargets(
       ].some((value) => value.toLowerCase().includes(term)) ||
       list.some((item) => item.name.toLowerCase().includes(term))
     for (const category of list) {
-      const count = categories.get(category.id)?.count ?? 0
-      categories.set(category.id, { category, count: count + Number(matched) })
+      const entry = categories.get(category.id) ?? {
+        category,
+        keys: new Set<string>(),
+      }
+      if (matched) entry.keys.add(countKey)
+      categories.set(category.id, entry)
     }
     if (!matched) continue
-    matches++
+    matches.add(countKey)
     if (categoryId && !list.some((item) => item.id === categoryId)) continue
-    const current = targetHealth(target)
-    counts.all++
-    counts[current]++
-    if (status !== 'all' && status !== current) continue
     const name = view === 'model' ? target.model : ''
     const cards = sections.get(name) ?? new Map<string, Target[]>()
     const key = view === 'channel' ? targetKey(target) : target.group
@@ -104,12 +130,48 @@ export function partitionTargets(
     cards.set(key, rows)
     sections.set(name, cards)
   }
+  for (const [name, cards] of sections) {
+    for (const [key, rows] of cards) {
+      const current =
+        view === 'group'
+          ? groupHealth(rows, policy)
+          : targetHealth(rows[0], policy)
+      counts.all++
+      counts[current]++
+      if (status !== 'all' && status !== current) cards.delete(key)
+    }
+    if (!cards.size) sections.delete(name)
+    else if (view === 'group') {
+      // Sort on the most represented category, keeping mixed groups intact.
+      const ranked = Array.from(cards, ([key, rows]) => {
+        const weights = new Map<string, { category: Category; count: number }>()
+        for (const row of rows) {
+          for (const category of row.categories) {
+            const weight = weights.get(category.id) ?? { category, count: 0 }
+            weight.count++
+            weights.set(category.id, weight)
+          }
+        }
+        const primary = [...weights.values()].sort(
+          (a, b) => b.count - a.count || a.category.sort - b.category.sort
+        )[0]?.category
+        return { key, rows, primary }
+      })
+      ranked.sort(
+        (a, b) =>
+          (a.primary?.sort ?? Infinity) - (b.primary?.sort ?? Infinity) ||
+          (a.primary?.id ?? '').localeCompare(b.primary?.id ?? '') ||
+          b.rows.length - a.rows.length
+      )
+      sections.set(name, new Map(ranked.map(({ key, rows }) => [key, rows])))
+    }
+  }
   return {
     counts,
-    matches,
-    categories: [...categories.values()].sort(
-      (a, b) => a.category.sort - b.category.sort
-    ),
+    matches: matches.size,
+    categories: [...categories.values()]
+      .map(({ category, keys }) => ({ category, count: keys.size }))
+      .sort((a, b) => a.category.sort - b.category.sort),
     sections: [...sections.entries()],
   }
 }

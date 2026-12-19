@@ -12,6 +12,7 @@ import { formatNumber } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
+import type { Policy } from './lib/policy'
 import {
   channelLabel,
   colors,
@@ -22,9 +23,9 @@ import {
   tones,
   totals,
 } from './status'
-import { Counts, Timeline } from './timeline'
+import { Counts, Latency, Timeline } from './timeline'
 import type { Category, Target } from './types'
-import { useHealthLabels } from './use-health-labels'
+import { useHealthLabels, useErrorLabels } from './use-health-labels'
 
 export function CategoryMark(props: { category: Category }) {
   const category = props.category
@@ -39,6 +40,7 @@ export function CategoryMark(props: { category: Category }) {
 }
 
 export const TargetCard = memo(function TargetCard(props: {
+  policy: Policy
   target: Target
   now: number
   period: string
@@ -48,7 +50,7 @@ export const TargetCard = memo(function TargetCard(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useHealthLabels()
   const item = props.target
-  const state = targetHealth(item)
+  const state = targetHealth(item, props.policy)
   const channel = channelLabel(item)
   const groups = item.groups?.join(', ') || item.group
   const requests = totals(item.requests)
@@ -118,7 +120,7 @@ export const TargetCard = memo(function TargetCard(props: {
           <dd
             className={cn(
               'mt-1 text-lg font-semibold',
-              tones[health(item.recent)]
+              tones[health(item.recent, props.policy)]
             )}
           >
             {rate(item.recent, locale)}
@@ -126,20 +128,26 @@ export const TargetCard = memo(function TargetCard(props: {
         </div>
         <div>
           <dt>{props.period}</dt>
-          <dd className='text-foreground mt-1 text-lg font-semibold'>
+          <dd
+            className={cn(
+              'mt-1 text-lg font-semibold',
+              tones[health(requests, props.policy)]
+            )}
+          >
             {rate(requests, locale)}
           </dd>
         </div>
         <div>
-          <dt title={props.period}>{t('Avg. first token')}</dt>
+          <dt title={props.period}>{t('TTFT P50')}</dt>
           <dd className='text-foreground mt-1 text-lg font-semibold'>
-            {formatLatency(item.window_ttft_ms ?? 0)}
+            <Latency ms={item.p50_ttft_ms} policy={props.policy} />
           </dd>
         </div>
       </dl>
       <div className='text-muted-foreground grid grid-cols-[fit-content(32%)_minmax(0,1fr)] items-center gap-x-2 gap-y-1'>
         <span>{t('Real requests')}</span>
         <Timeline
+          policy={props.policy}
           label={t('Real requests')}
           series={item.requests}
           now={props.now}
@@ -149,12 +157,18 @@ export const TargetCard = memo(function TargetCard(props: {
             <span>
               {t('Active probes')}
               {probes.total > 0 && (
-                <span className={cn('ms-1 font-medium', tones[health(probes)])}>
+                <span
+                  className={cn(
+                    'ms-1 font-medium',
+                    tones[health(probes, props.policy)]
+                  )}
+                >
                   {rate(probes, locale)}
                 </span>
               )}
             </span>
             <Timeline
+              policy={props.policy}
               label={t('Active probes')}
               series={item.probes}
               now={props.now}
@@ -191,6 +205,7 @@ export const TargetCard = memo(function TargetCard(props: {
 })
 
 export function TargetDetails(props: {
+  policy: Policy
   target: Target
   targets: Target[]
   period: string
@@ -247,22 +262,58 @@ export function TargetDetails(props: {
         <div className='bg-muted/60 rounded-lg p-3'>
           <h4 className='font-medium'>
             {t('Real requests')} · {t('Last 15 minutes')}
-            {item.recent.total > 0 && ` · ${labels[health(item.recent)]}`}
+            {item.recent.total >= props.policy.min_samples &&
+              ` · ${labels[health(item.recent, props.policy)]}`}
           </h4>
-          <Counts point={item.recent} />
+          <Counts point={item.recent} policy={props.policy} />
           <h4 className='mt-3 font-medium'>
             {t('Real requests')} · {props.period}
           </h4>
-          <Counts
-            point={{ ...totals(item.requests), ttft_ms: item.window_ttft_ms }}
-          />
+          <Counts point={totals(item.requests)} policy={props.policy} />
+          <h4 className='mt-3 font-medium'>
+            {t('First token')} · {t('Timing samples')}:{' '}
+            {formatNumber(item.timing_samples ?? 0, locale)}
+          </h4>
+          <dl className='grid grid-cols-3 gap-2'>
+            <div>
+              <dt>{t('Average')}</dt>
+              <dd>
+                <Latency ms={item.window_ttft_ms} policy={props.policy} />
+              </dd>
+            </div>
+            <div>
+              <dt>P50</dt>
+              <dd>
+                <Latency ms={item.p50_ttft_ms} policy={props.policy} />
+              </dd>
+            </div>
+            <div>
+              <dt>P95</dt>
+              <dd>
+                <Latency ms={item.p95_ttft_ms} policy={props.policy} />
+              </dd>
+            </div>
+          </dl>
+          {props.admin && !!item.timing_samples && (
+            <div className='mt-2 flex flex-wrap gap-x-4 text-xs'>
+              <span className={tones.fluctuating}>
+                ≥ {formatLatency(props.policy.slow_ms)}:{' '}
+                {formatNumber(item.slow_samples ?? 0, locale)}
+              </span>
+              <span className={tones.unhealthy}>
+                ≥ {formatLatency(props.policy.critical_ms)}:{' '}
+                {formatNumber(item.critical_samples ?? 0, locale)}
+              </span>
+            </div>
+          )}
+          {props.admin && <ErrorBreakdown target={item} />}
         </div>
         {(props.admin || item.probe_enabled) && (
           <div className='rounded-lg border p-3'>
             <h4 className='font-medium'>
               {t('Active probes')} · {props.period}
             </h4>
-            <Counts point={totals(item.probes)} />
+            <Counts point={totals(item.probes)} policy={props.policy} />
           </div>
         )}
         {props.admin && item.last_error && (
@@ -305,12 +356,54 @@ export function TargetDetails(props: {
               {other.group} {channelLabel(other)}
             </span>
             <GroupMultiplierBadge ratio={other.ratio} />
-            <span className={cn('ms-auto', tones[health(other.recent)])}>
-              {labels[health(other.recent)]} · {rate(other.recent, locale)}
+            <span
+              className={cn(
+                'ms-auto',
+                tones[health(other.recent, props.policy)]
+              )}
+            >
+              {labels[health(other.recent, props.policy)]} ·{' '}
+              {rate(other.recent, locale)}
             </span>
           </div>
         ))}
       </div>
     </Dialog>
+  )
+}
+
+function ErrorBreakdown(props: { target: Target }) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const labels = useErrorLabels()
+  return (
+    <div className='mt-3 grid grid-cols-2 gap-2'>
+      {(
+        [
+          [t('Errors'), props.target.error_counts],
+          [t('Excluded errors'), props.target.ignored_counts],
+        ] as const
+      ).map(([title, counts]) => (
+        <div key={title}>
+          <h4 className='font-medium'>
+            {title} ·{' '}
+            {formatNumber(
+              Object.values(counts ?? {}).reduce((sum, n) => sum + n, 0),
+              locale
+            )}
+          </h4>
+          <dl>
+            {Object.entries(labels).map(([key, label]) =>
+              counts?.[key] ? (
+                <div key={key} className='flex justify-between gap-1'>
+                  <dt>{label}</dt>
+                  <dd>{formatNumber(counts[key], locale)}</dd>
+                </div>
+              ) : null
+            )}
+          </dl>
+        </div>
+      ))}
+    </div>
   )
 }

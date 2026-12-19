@@ -96,8 +96,8 @@ function VisibilityDialog(props: { close: () => void }) {
       description={t(
         'After saving, users only see selected group and model pairs they can access. New pairs stay hidden until selected.'
       )}
-      contentClassName='sm:max-w-2xl'
-      contentHeight='min(55dvh, 480px)'
+      contentClassName='h-[720px] overflow-y-hidden sm:w-[960px] sm:max-w-[calc(100%-2rem)]'
+      contentHeight='100%'
       footer={
         <>
           {query.isSuccess && (

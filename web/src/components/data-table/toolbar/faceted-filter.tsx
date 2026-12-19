@@ -55,6 +55,8 @@ type DataTableFacetedFilterProps<TData, TValue> = {
   options: FacetedFilterOption[]
   /** Enable single select mode (only one option can be selected at a time) */
   singleSelect?: boolean
+  /** Standalone filter with exactly one required selection. */
+  requiredChoice?: { value: string; onChange: (value: string) => void }
   /**
    * Translate option labels as i18n keys. Defaults to `true`. Set `false`
    * when labels are user-defined values (for example group names) that must
@@ -69,12 +71,19 @@ function DataTableFacetedFilterInner<TData, TValue>(
   const { t } = useTranslation()
   const facets = props.column?.getFacetedUniqueValues()
   const filterValue = props.column?.getFilterValue() as string[] | undefined
-  const selectedValues = new Set(filterValue)
+  const choice = props.requiredChoice
+  const [open, setOpen] = React.useState(false)
+  const selectedValues = new Set(choice ? [choice.value] : filterValue)
   const clearLabel = t('Clear filters')
   const getOptionLabel = (label: string) =>
     props.translateOptionLabels === false ? label : t(label)
 
   const handleOptionSelect = (optionValue: string) => {
+    if (choice) {
+      choice.onChange(optionValue)
+      setOpen(false)
+      return
+    }
     const nextSelectedValues = getNextSelectedValues(
       selectedValues,
       optionValue,
@@ -87,7 +96,7 @@ function DataTableFacetedFilterInner<TData, TValue>(
   }
 
   return (
-    <Popover>
+    <Popover {...(choice && { open, onOpenChange: setOpen })}>
       <PopoverTrigger
         render={
           <Button variant='outline' size='sm' className='h-8 border-dashed' />
@@ -98,13 +107,15 @@ function DataTableFacetedFilterInner<TData, TValue>(
         {selectedValues?.size > 0 && (
           <>
             <Separator orientation='vertical' className='mx-2 h-4' />
-            <Badge
-              variant='secondary'
-              className='rounded-sm px-1 font-normal lg:hidden'
-            >
-              {selectedValues.size}
-            </Badge>
-            <div className='hidden space-x-1 lg:flex'>
+            {!choice && (
+              <Badge
+                variant='secondary'
+                className='rounded-sm px-1 font-normal lg:hidden'
+              >
+                {selectedValues.size}
+              </Badge>
+            )}
+            <div className={choice ? 'flex' : 'hidden space-x-1 lg:flex'}>
               {selectedValues.size > 2 ? (
                 <Badge
                   variant='secondary'
@@ -146,7 +157,7 @@ function DataTableFacetedFilterInner<TData, TValue>(
                 />
               ))}
             </CommandGroup>
-            {selectedValues.size > 0 && (
+            {!choice && selectedValues.size > 0 && (
               <>
                 <CommandSeparator />
                 <CommandGroup>
