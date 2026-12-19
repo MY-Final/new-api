@@ -193,6 +193,7 @@ func TestChannelStatusDashboard(t *testing.T) {
 			require.NotNil(t, admin.Targets[0].LastProbe)
 			assert.False(t, admin.Targets[0].LastProbe.OK)
 			assert.Equal(t, "gpt-4.1", admin.Targets[0].Model)
+			assert.ElementsMatch(t, []string{"gpt-4o", "gpt-4.1"}, admin.Targets[0].ProbeModels)
 			assert.ElementsMatch(t, []string{"gpt-x", "gpt-4.1", "gpt-4o"}, admin.Targets[0].Models)
 			assert.Equal(t, 3, admin.Targets[0].Recent.Total)
 			assert.Equal(t, 2, admin.Targets[0].Recent.Failed, "a successful fallback must not hide the original channel failure")
@@ -226,7 +227,55 @@ func TestChannelStatusDashboard(t *testing.T) {
 				require.Len(t, cached.Targets, 1)
 				assert.Equal(t, 1.0, cached.Targets[0].Ratio)
 				assert.Equal(t, expected, cached.Targets[0].Recent.Total)
-				server.FastForward(30 * time.Second)
+				if expected == 3 {
+					server.FastForward(30 * time.Second)
+				}
+			}
+
+			const visibilityPath = "/api/channel-status/visibility"
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, visibilityPath, nil, 1)
+			GetStatusVisibility(ctx)
+			var choices struct{ Options, Selected []statusPair }
+			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &choices))
+			require.Len(t, choices.Options, 4)
+			assert.Equal(t, choices.Options, choices.Selected)
+			require.Error(t, model.UpdateOption(model.ChannelStatusVisibilityOption, "[]"))
+			for _, tc := range []struct {
+				pairs   []statusPair
+				success bool
+				count   int
+			}{
+				{[]statusPair{{"private", "gpt-x"}}, true, 0},
+				{[]statusPair{{"default", "disabled"}}, false, 0},
+				{[]statusPair{{"default", "gpt-x"}}, true, 1},
+				{nil, false, 1},
+				{[]statusPair{}, true, 0},
+			} {
+				ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, visibilityPath, map[string]any{"selected": tc.pairs}, 1)
+				UpdateStatusVisibility(ctx)
+				require.Equal(t, tc.success, decodeAPIResponse(t, w).Success)
+				ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, path, nil, 102)
+				GetChannelStatus(ctx)
+				var view channelStatus
+				require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &view))
+				assert.Len(t, view.Targets, tc.count)
+			}
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, adminPath, nil, 1)
+			ctx.Set("role", common.RoleRootUser)
+			GetAdminChannelStatus(ctx)
+			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &admin))
+			assert.Len(t, admin.Targets, 2)
+
+			settings := statusProbeSettings{Enabled: true, IntervalMinutes: 5, FailureThreshold: 2, Targets: []statusProbeTarget{{ChannelID: 1, Model: "gpt-4o"}}}
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, "/api/channel-status/probes", settings, 1)
+			UpdateStatusProbeSettings(ctx)
+			require.True(t, decodeAPIResponse(t, w).Success)
+			view, err := loadChannelStatus(t.Context(), []string{"private"}, false, 12, 300, now)
+			require.NoError(t, err)
+			require.Len(t, view.Targets, 3)
+			for _, row := range view.Targets {
+				assert.Equal(t, row.Model == "gpt-4o", row.ProbeEnabled)
+				assert.Empty(t, row.ProbeModels)
 			}
 		})
 	}

@@ -3,6 +3,7 @@ package controller
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/sync/singleflight"
+	"gorm.io/gorm/clause"
 )
 
 type statusBucket struct {
@@ -49,6 +51,8 @@ type statusTarget struct {
 	Groups         []string              `json:"groups,omitempty"`
 	LastProbe      *statusProbeSample    `json:"last_probe,omitempty"`
 	ProbeSupported bool                  `json:"probe_supported,omitempty"`
+	ProbeModels    []string              `json:"probe_models,omitempty"`
+	ProbeEnabled   bool                  `json:"probe_enabled,omitempty"`
 	Requests       []statusBucket        `json:"requests"`
 	Probes         []statusBucket        `json:"probes"`
 	Recent         statusBucket          `json:"recent"`
@@ -70,6 +74,99 @@ func GetChannelStatus(c *gin.Context) {
 
 func GetAdminChannelStatus(c *gin.Context) {
 	serveChannelStatus(c, true)
+}
+
+type statusPair struct {
+	Group string `json:"group"`
+	Model string `json:"model"`
+}
+
+// A missing option preserves the original dashboard. An explicit [] hides all cards.
+func statusVisibility(ctx context.Context) (map[statusPair]bool, error) {
+	row := model.Option{Key: model.ChannelStatusVisibilityOption}
+	result := model.DB.WithContext(ctx).Limit(1).Find(&row)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
+	}
+	var pairs []statusPair
+	if common.UnmarshalJsonStr(row.Value, &pairs) != nil || pairs == nil {
+		return nil, errors.New("invalid channel status visibility")
+	}
+	selected := make(map[statusPair]bool, len(pairs))
+	for _, pair := range pairs {
+		selected[pair] = true
+	}
+	return selected, nil
+}
+
+func statusCandidates(ctx context.Context) ([]statusPair, error) {
+	var groups []string
+	for group := range ratio_setting.GetGroupRatioCopy() {
+		if group != "" && group != "auto" {
+			groups = append(groups, group)
+		}
+	}
+	routes, err := model.ChannelStatusAbilities(ctx, groups, false)
+	pairs := make([]statusPair, 0, len(routes))
+	for _, route := range routes {
+		pairs = append(pairs, statusPair{route.Group, route.Model})
+	}
+	return slices.Compact(pairs), err
+}
+
+func GetStatusVisibility(c *gin.Context) {
+	ctx := c.Request.Context()
+	pairs, err := statusCandidates(ctx)
+	if err != nil {
+		common.ApiErrorT(c, "Operation failed")
+		return
+	}
+	visible, err := statusVisibility(ctx)
+	if err != nil {
+		common.ApiErrorT(c, "Operation failed")
+		return
+	}
+	selected := make([]statusPair, 0, len(pairs))
+	for _, pair := range pairs {
+		if visible == nil || visible[pair] {
+			selected = append(selected, pair)
+		}
+	}
+	common.ApiSuccess(c, gin.H{"options": pairs, "selected": selected})
+}
+
+func UpdateStatusVisibility(c *gin.Context) {
+	var req struct {
+		Selected []statusPair `json:"selected"`
+	}
+	if common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20), &req) != nil || req.Selected == nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	ctx := c.Request.Context()
+	pairs, err := statusCandidates(ctx)
+	if err != nil {
+		common.ApiErrorT(c, "Operation failed")
+		return
+	}
+	available := make(map[statusPair]bool, len(pairs))
+	for _, pair := range pairs {
+		available[pair] = true
+	}
+	for _, pair := range req.Selected {
+		if !available[pair] {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		delete(available, pair)
+	}
+	data, err := common.Marshal(req.Selected)
+	row := model.Option{Key: model.ChannelStatusVisibilityOption, Value: string(data)}
+	if err != nil || model.DB.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error != nil {
+		common.ApiErrorT(c, "Operation failed")
+		return
+	}
+	common.ApiSuccess(c, nil)
 }
 
 func serveChannelStatus(c *gin.Context, admin bool) {
@@ -139,6 +236,19 @@ func serveChannelStatus(c *gin.Context, admin bool) {
 	}
 	data := value.(channelStatus)
 	data.Targets = slices.Clone(data.Targets)
+	// Apply the current selection even to snapshots cached before an admin edit.
+	if !admin {
+		visible, err := statusVisibility(c.Request.Context())
+		if err != nil {
+			common.ApiErrorT(c, "Operation failed")
+			return
+		}
+		if visible != nil {
+			data.Targets = slices.DeleteFunc(data.Targets, func(target statusTarget) bool {
+				return !visible[statusPair{target.Group, target.Model}]
+			})
+		}
+	}
 	settings, _ := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
 	for i := range data.Targets {
 		t := &data.Targets[i]
@@ -169,15 +279,15 @@ func loadChannelStatus(ctx context.Context, groups []string, admin bool, count i
 	byRoute := map[model.StatusRoute]int{}
 	byChannel := make(map[int]int)
 	var channels map[int]*model.Channel
+	state, _, err := readStatusProbeState(ctx)
+	if err != nil {
+		return result, err
+	}
 	selected := make(map[int]string)
+	for _, target := range state.Settings.Targets {
+		selected[target.ChannelID] = target.Model
+	}
 	if admin {
-		state, _, err := readStatusProbeState(ctx)
-		if err != nil {
-			return result, err
-		}
-		for _, target := range state.Settings.Targets {
-			selected[target.ChannelID] = target.Model
-		}
 		var enabled []model.Channel
 		if err := model.DB.WithContext(ctx).Select("id", "type", "models", "test_model", "channel_info", "param_override", "model_mapping").Where("status = ?", common.ChannelStatusEnabled).Find(&enabled).Error; err != nil {
 			return result, err
@@ -226,6 +336,9 @@ func loadChannelStatus(ctx context.Context, groups []string, admin bool, count i
 		}
 		byRoute[r.StatusRoute] = i
 		if !admin {
+			if state.Settings.Enabled && selected[r.ChannelID] == r.Model {
+				t.ProbeEnabled = true
+			}
 			key := probeKey{r.ChannelID, r.Model}
 			byProbe[key] = append(byProbe[key], i)
 		}
@@ -236,13 +349,22 @@ func loadChannelStatus(ctx context.Context, groups []string, admin bool, count i
 		if ch := channels[t.ChannelID]; ch != nil {
 			// Keep an explicitly scheduled model stable. For new selections prefer
 			// the channel's test model, then the first supported model in its order.
+			for _, name := range t.Models {
+				if (statusProbeTarget{ch.Id, name}).supported(ch) {
+					t.ProbeModels = append(t.ProbeModels, name)
+				}
+			}
+			if len(t.ProbeModels) == 0 {
+				continue
+			}
+			t.ProbeSupported = true
 			candidates := []string{selected[ch.Id]}
 			if ch.TestModel != nil {
 				candidates = append(candidates, strings.TrimSpace(*ch.TestModel))
 			}
 			for _, name := range append(candidates, ch.GetModels()...) {
-				if slices.Contains(t.Models, name) && (statusProbeTarget{ch.Id, name}).supported(ch) {
-					t.Model, t.ProbeSupported = name, true
+				if slices.Contains(t.ProbeModels, name) {
+					t.Model = name
 					break
 				}
 			}
