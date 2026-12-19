@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Play } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -37,10 +37,6 @@ export function AnimationPreviewDialog(props: AnimationPreviewDialogProps) {
   const { t } = useTranslation()
   const [playbackKey, setPlaybackKey] = useState(0)
 
-  useEffect(() => {
-    if (props.open) setPlaybackKey((value) => value + 1)
-  }, [props.open])
-
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent
@@ -52,15 +48,17 @@ export function AnimationPreviewDialog(props: AnimationPreviewDialogProps) {
         </DialogTitle>
         <div className='flex min-h-0 flex-1 items-center justify-center'>
           <div className='bg-muted/20 aspect-[3/2] max-h-full w-full max-w-[min(100%,calc(85vh*1.5))] overflow-hidden rounded-lg border'>
-            <WebPreview className='rounded-none border-0'>
-              <WebPreviewBody
-                key={playbackKey}
-                srcDoc={props.html}
-                sandbox=''
-                title={t('Drawing animation preview')}
-                className='h-full w-full'
-              />
-            </WebPreview>
+            {props.open && (
+              <WebPreview className='rounded-none border-0'>
+                <WebPreviewBody
+                  key={playbackKey}
+                  srcDoc={props.html}
+                  sandbox=''
+                  title={t('Drawing animation preview')}
+                  className='h-full w-full'
+                />
+              </WebPreview>
+            )}
           </div>
         </div>
         <div className='flex justify-end'>

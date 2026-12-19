@@ -211,7 +211,12 @@ export function SidebarModulesCard() {
   const handleSave = async () => {
     setLoading(true)
     try {
-      const serialized = JSON.stringify(config)
+      const next = { ...config }
+      if (next.chat) {
+        next.chat = { ...next.chat }
+        delete next.chat.intelligence
+      }
+      const serialized = JSON.stringify(next)
       const res = await api.put('/api/user/self', {
         sidebar_modules: serialized,
       })

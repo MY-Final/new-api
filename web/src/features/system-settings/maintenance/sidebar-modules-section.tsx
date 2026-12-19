@@ -92,10 +92,6 @@ export function SidebarModulesSection({
         title: t('Playground'),
         description: t('Experiment with prompts and models in real time.'),
       },
-      intelligence: {
-        title: t('Intelligence Test'),
-        description: t('Run reasoning, drawing, and knowledge checks.'),
-      },
       showcase: {
         title: t('Model showcase'),
         description: t('Platform-funded model tests and their recent outputs.'),

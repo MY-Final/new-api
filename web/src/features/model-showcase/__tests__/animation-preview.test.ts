@@ -20,12 +20,9 @@ import { describe, expect, test } from 'vitest'
 
 import {
   buildSandboxedPreviewHtml,
-  evaluateKnowledge,
-  evaluateLogic,
   extractCompleteHtml,
-  parseJsonObject,
   validateDrawingHtml,
-} from '../lib/evaluation'
+} from '../lib/animation-preview'
 
 const VALID_DRAWING_HTML = `<!DOCTYPE html>
 <html>
@@ -45,24 +42,6 @@ const VALID_DRAWING_HTML = `<!DOCTYPE html>
 </body>
 </html>`
 
-describe('parseJsonObject', () => {
-  test('parses JSON inside a fenced code block', () => {
-    const source = 'Here is the result:\n```json\n{"answer":21}\n```\nDone.'
-    expect(parseJsonObject(source)).toEqual({ answer: 21 })
-  })
-
-  test('parses an embedded JSON object surrounded by prose', () => {
-    expect(parseJsonObject('prefix {"answer":21,"round":9} suffix')).toEqual({
-      answer: 21,
-      round: 9,
-    })
-  })
-
-  test('returns null when no JSON object is present', () => {
-    expect(parseJsonObject('no structured output here')).toBeNull()
-  })
-})
-
 describe('extractCompleteHtml', () => {
   test('extracts a fenced HTML document', () => {
     const html = extractCompleteHtml(
@@ -78,114 +57,6 @@ describe('extractCompleteHtml', () => {
 
   test('returns null when the document is incomplete', () => {
     expect(extractCompleteHtml('<html><body><svg /></body>')).toBeNull()
-  })
-})
-
-describe('evaluateLogic', () => {
-  test('passes the expected answer with round plus star equality', () => {
-    const evaluation = evaluateLogic(
-      '{"answer":21,"round":9,"star":12,"explanation":"Worst case needs 9 round and 12 star."}'
-    )
-    expect(evaluation?.passed).toBe(true)
-  })
-
-  test('fails when the reported total is wrong', () => {
-    const evaluation = evaluateLogic(
-      '{"answer":20,"round":9,"star":11,"explanation":"Incorrect total."}'
-    )
-    expect(evaluation?.passed).toBe(false)
-  })
-
-  test('fails when the total does not equal round plus star', () => {
-    expect(
-      evaluateLogic(
-        '{"answer":21,"round":10,"star":12,"explanation":"inconsistent"}'
-      )?.passed
-    ).toBe(false)
-  })
-
-  test('fails when the explanation is empty', () => {
-    expect(
-      evaluateLogic('{"answer":21,"round":9,"star":12,"explanation":"  "}')
-    ).toBeNull()
-  })
-})
-
-describe('evaluateKnowledge', () => {
-  const correct = JSON.stringify({
-    answers: [
-      {
-        id: 'q1',
-        answer: ['Anne L\u2019Huillier', 'Pierre Agostini', 'Ferenc Krausz'],
-      },
-      { id: 'q2', answer: ['2023-10-02'] },
-      { id: 'q3', answer: ['Jon Fosse'] },
-    ],
-  })
-
-  test('passes when all three answers match regardless of order', () => {
-    const evaluation = evaluateKnowledge(correct)
-    expect(evaluation?.passed).toBe(true)
-    expect(evaluation?.answers.every((answer) => answer.passed)).toBe(true)
-  })
-
-  test('fails the whole check when one answer is missing', () => {
-    const evaluation = evaluateKnowledge(
-      JSON.stringify({
-        answers: [
-          {
-            id: 'q1',
-            answer: [
-              'Pierre Agostini',
-              'Ferenc Krausz',
-              'Anne L\u2019Huillier',
-            ],
-          },
-          { id: 'q3', answer: ['Jon Fosse'] },
-        ],
-      })
-    )
-    expect(evaluation?.passed).toBe(false)
-    expect(
-      evaluation?.answers.find((answer) => answer.id === 'q2')?.passed
-    ).toBe(false)
-  })
-
-  test('fails when an answer list contains an extra entity', () => {
-    const evaluation = evaluateKnowledge(
-      JSON.stringify({
-        answers: [
-          {
-            id: 'q1',
-            answer: [
-              'Pierre Agostini',
-              'Ferenc Krausz',
-              'Anne L\u2019Huillier',
-              'Extra Person',
-            ],
-          },
-          { id: 'q2', answer: ['2023-10-02'] },
-          { id: 'q3', answer: ['Jon Fosse'] },
-        ],
-      })
-    )
-    expect(evaluation?.passed).toBe(false)
-  })
-
-  test('treats a null answer as not passed', () => {
-    const evaluation = evaluateKnowledge(
-      JSON.stringify({
-        answers: [
-          { id: 'q1', answer: null },
-          { id: 'q2', answer: ['2023-10-02'] },
-          { id: 'q3', answer: ['Jon Fosse'] },
-        ],
-      })
-    )
-    expect(evaluation?.passed).toBe(false)
-    expect(
-      evaluation?.answers.find((answer) => answer.id === 'q1')?.answer
-    ).toBeNull()
   })
 })
 

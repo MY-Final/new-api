@@ -72,7 +72,6 @@ const consoleRouteSegments = new Set([
   'finance',
   'groups',
   'invite-codes',
-  'intelligence-test',
   'keys',
   'ledger',
   'models',

@@ -13,34 +13,32 @@ import { LoadingState } from '@/components/loading-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { AnimationPreviewDialog } from '@/features/intelligence-test/components/animation-preview-dialog'
-import {
-  buildSandboxedPreviewHtml,
-  extractCompleteHtml,
-  validateDrawingHtml,
-} from '@/features/intelligence-test/lib/evaluation'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 
 import { getShowcaseRun } from '../api'
+import {
+  buildSandboxedPreviewHtml,
+  extractCompleteHtml,
+  validateDrawingHtml,
+} from '../lib/animation-preview'
 import type { ShowcaseRun } from '../types'
+import { AnimationPreviewDialog } from './animation-preview-dialog'
 
 export function ShowcaseRunCard(props: { run: ShowcaseRun }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const container = useRef<HTMLDivElement>(null)
-  const [visible, setVisible] = useState(false)
+  const [visible, setVisible] = useState(
+    () => typeof IntersectionObserver === 'undefined'
+  )
   const [animationOpen, setAnimationOpen] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const terminal = props.run.status !== 'running'
 
   useEffect(() => {
     const element = container.current
-    if (!element) return
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true)
-      return
-    }
+    if (!element || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(
       ([entry]) => setVisible(entry.isIntersecting),
       { rootMargin: '100px' }

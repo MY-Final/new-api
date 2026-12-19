@@ -164,9 +164,13 @@ test.each([false, true])(
       expect(
         screen.getByRole('link', { name: 'Model showcase' })
       ).toHaveAttribute('data-active')
-      expect(
-        screen.getByRole('heading', { name: 'Model showcase' }).closest('main')
-      ).toHaveClass('overflow-y-auto')
+      const scrollPane = screen
+        .getByRole('heading', { name: 'Model showcase' })
+        .closest('.overflow-y-auto')
+      expect(scrollPane).toHaveClass('min-h-0', 'flex-1')
+      expect(scrollPane).toContainElement(
+        screen.getByRole('region', { name: 'Pelican test' })
+      )
     } else {
       expect(
         screen.queryByRole('link', { name: 'Model showcase' })

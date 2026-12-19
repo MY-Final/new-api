@@ -22,7 +22,6 @@ import {
   BarChart3,
   BookOpen,
   Box,
-  Brain,
   CalendarDays,
   ClipboardList,
   CreditCard,
@@ -95,11 +94,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           title: t('Playground'),
           url: '/playground',
           icon: FlaskConical,
-        },
-        {
-          title: t('Intelligence Test'),
-          url: '/intelligence-test',
-          icon: Brain,
         },
         {
           title: t('Model showcase'),

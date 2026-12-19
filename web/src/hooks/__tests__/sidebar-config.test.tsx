@@ -360,7 +360,7 @@ describe('audit log sidebar entry', () => {
 })
 
 describe('model showcase sidebar entry', () => {
-  it('legacy configurations show Model showcase after Intelligence Test for ordinary users', () => {
+  it('ignores the retired tool in legacy settings and keeps Model showcase after Playground', () => {
     location.pathname = '/showcase'
     const { result } = sidebarFor(
       { chat: { enabled: true, intelligence: true } },
@@ -371,10 +371,12 @@ describe('model showcase sidebar entry', () => {
     )
     const items =
       result.current.find((group) => group.id === 'chat')?.items ?? []
-    const intelligenceIndex = items.findIndex(
-      (item) => item.url === '/intelligence-test'
+    expect(items.some((item) => item.url === '/intelligence-test')).toBe(false)
+    const playgroundIndex = items.findIndex(
+      (item) => item.url === '/playground'
     )
-    expect(items[intelligenceIndex + 1]).toMatchObject({
+    expect(playgroundIndex).toBeGreaterThanOrEqual(0)
+    expect(items[playgroundIndex + 1]).toMatchObject({
       title: 'Model showcase',
       url: '/showcase',
     })
@@ -397,7 +399,8 @@ describe('model showcase sidebar entry', () => {
       group.items.map((item) => item.title)
     )
     expect(titles).not.toContain('Model showcase')
-    expect(titles).toContain('Intelligence Test')
+    expect(saved.chat).not.toHaveProperty('intelligence')
+    expect(titles).toContain('Playground')
   })
 
   it.each([
