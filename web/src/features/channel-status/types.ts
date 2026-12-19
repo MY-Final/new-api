@@ -1,0 +1,34 @@
+export type Bucket = {
+  at: number
+  total: number
+  failed: number
+  ttft_ms?: number
+}
+
+export type Target = {
+  group: string
+  model: string
+  ratio: number
+  categories: Array<{
+    id: string
+    name: string
+    icon: string
+    color: string
+    sort: number
+  }>
+  channel_id?: number
+  channel_name?: string
+  models?: string[]
+  groups?: string[]
+  last_probe?: { at: number; ok: boolean; model: string }
+  probe_supported?: boolean
+  requests: Bucket[]
+  probes: Bucket[]
+  recent: Bucket
+  window_ttft_ms?: number
+  last_error?: string
+}
+
+export type Category = Target['categories'][number]
+export type WindowHours = 1 | 24 | 168
+export type View = 'model' | 'group' | 'category' | 'channel'
