@@ -17,17 +17,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnDef } from '@tanstack/react-table'
-import { GitBranch, Sparkles, KeyRound } from 'lucide-react'
+import { Sparkles, KeyRound } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { TruncatedCell } from '@/components/data-table'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
 import {
   Tooltip,
   TooltipContent,
@@ -67,6 +63,7 @@ import {
   renderAuditContent,
   renderLogContent,
 } from '../../lib/format'
+import { clientLabel } from '../../lib/user-agent'
 import {
   isDisplayableLogType,
   isTimingLogType,
@@ -80,6 +77,7 @@ import { LogCostDisplay } from '../log-cost-display'
 import { LogUserAvatar } from '../log-user-avatar'
 import { ModelBadge } from '../model-badge'
 import { RequestPluginLogMarker } from '../request-plugin-record'
+import { RequestTrace } from '../request-trace'
 import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
 import { UsageSourceNotice } from '../usage-source-notice'
@@ -472,37 +470,11 @@ export function useCommonLogsColumns(
                           aria-label={`${t('Key')} ${multiKeyIndex}`}
                         />
                       )}
-                      {hasRetryChain && (
-                        <Popover>
-                          <PopoverTrigger
-                            render={
-                              <button
-                                type='button'
-                                className='text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex size-5 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:outline-none'
-                                aria-label={t('Retry Chain')}
-                                onClick={(e) => e.stopPropagation()}
-                              />
-                            }
-                          >
-                            <GitBranch
-                              className='size-3.5 text-amber-500'
-                              aria-hidden='true'
-                            />
-                          </PopoverTrigger>
-                          <PopoverContent
-                            side='top'
-                            align='start'
-                            className='w-64 text-xs'
-                          >
-                            <div className='flex flex-col gap-1'>
-                              <p className='font-medium'>{t('Retry Chain')}</p>
-                              <p className='text-muted-foreground font-mono break-all'>
-                                {channelChain}
-                              </p>
-                            </div>
-                          </PopoverContent>
-                        </Popover>
-                      )}
+                      <RequestTrace
+                        log={log}
+                        compact
+                        showNames={sensitiveVisible}
+                      />
                       {affinity && (
                         <button
                           type='button'
@@ -739,6 +711,27 @@ export function useCommonLogsColumns(
         },
         meta: { label: t('Endpoint') },
         size: 150,
+      },
+      {
+        id: 'user_agent',
+        header: t('Client'),
+        accessorFn: (row) => parseLogOther(row.other)?.user_agent ?? '',
+        cell: ({ row, getValue }) => {
+          if (!isDisplayableLogType(row.original.type)) return null
+          const agent = getValue<string>()
+          if (!agent) return <span className='text-muted-foreground/40'>—</span>
+          return (
+            <TruncatedCell
+              tabIndex={0}
+              tooltipContent={agent}
+              className='max-w-40 text-xs'
+            >
+              {clientLabel(agent)}
+            </TruncatedCell>
+          )
+        },
+        meta: { label: t('Client') },
+        size: 165,
       },
       {
         id: 'reasoning_effort',

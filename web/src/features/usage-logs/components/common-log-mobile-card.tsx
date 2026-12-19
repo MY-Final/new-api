@@ -38,6 +38,7 @@ import {
   logTokenName,
   parseLogOther,
 } from '../lib/format'
+import { clientLabel } from '../lib/user-agent'
 import {
   getLogTypeConfig,
   isDisplayableLogType,
@@ -190,6 +191,14 @@ export function CommonLogMobileCard<TData>(props: {
           </span>
           <span className='text-foreground min-w-0 truncate font-mono'>
             {endpoint}
+          </span>
+        </div>
+      )}
+      {displayable && other?.user_agent && props.cells.has('user_agent') && (
+        <div className='flex min-w-0 items-center gap-1.5 text-xs'>
+          <span className='text-muted-foreground shrink-0'>{t('Client')}</span>
+          <span className='min-w-0 truncate'>
+            {clientLabel(other.user_agent)}
           </span>
         </div>
       )}

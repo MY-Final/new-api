@@ -20,7 +20,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   flexRender,
   getCoreRowModel,
-  useReactTable,
+  createTable,
+  type TableOptions,
 } from '@tanstack/react-table'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createInstance } from 'i18next'
@@ -35,10 +36,12 @@ import {
   useSystemConfigStore,
 } from '@/stores/system-config-store'
 
+import * as logsApi from '../../api'
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
 import { useCommonLogsColumns } from '../columns/common-logs-columns'
 import { DetailsDialog } from '../dialogs/details-dialog'
+import { RequestTrace } from '../request-trace'
 import { UsageLogsProvider } from '../usage-logs-provider'
 
 vi.mock('@lobehub/icons', () => ({}))
@@ -77,12 +80,21 @@ function makeLog(other: LogOtherData, type = 2): UsageLog {
   }
 }
 
+function previewTable(options: TableOptions<UsageLog>) {
+  return createTable({
+    ...options,
+    state: { columnOrder: [], grouping: [] },
+    onStateChange: () => undefined,
+    renderFallbackValue: null,
+  })
+}
+
 function DetailPreview(props: {
   other: LogOtherData
   isAdmin: boolean
   type?: number
 }) {
-  const table = useReactTable({
+  const table = previewTable({
     data: [makeLog(props.other, props.type)],
     columns: useCommonLogsColumns(props.isAdmin, false),
     getCoreRowModel: getCoreRowModel(),
@@ -96,7 +108,7 @@ function DetailPreview(props: {
 }
 
 function TokenPreview(props: { log: UsageLog }) {
-  const table = useReactTable({
+  const table = previewTable({
     data: [props.log],
     columns: useCommonLogsColumns(true, false),
     getCoreRowModel: getCoreRowModel(),
@@ -110,7 +122,7 @@ function TokenPreview(props: { log: UsageLog }) {
 }
 
 function TokenNamePreview(props: { log: UsageLog }) {
-  const table = useReactTable({
+  const table = previewTable({
     data: [props.log],
     columns: useCommonLogsColumns(true, false),
     getCoreRowModel: getCoreRowModel(),
@@ -123,8 +135,11 @@ function TokenNamePreview(props: { log: UsageLog }) {
   return flexRender(cell.column.columnDef.cell, cell.getContext())
 }
 
-function EndpointPreview(props: { other: LogOtherData }) {
-  const table = useReactTable({
+function RequestPreview(props: {
+  other: LogOtherData
+  column: 'endpoint' | 'user_agent'
+}) {
+  const table = previewTable({
     data: [makeLog(props.other)],
     columns: useCommonLogsColumns(true, false),
     getCoreRowModel: getCoreRowModel(),
@@ -132,13 +147,13 @@ function EndpointPreview(props: { other: LogOtherData }) {
   const cell = table
     .getRowModel()
     .rows[0].getAllCells()
-    .find((item) => item.column.id === 'endpoint')
-  if (!cell) throw new Error('The log must have an endpoint column')
+    .find((item) => item.column.id === props.column)
+  if (!cell) throw new Error(`Missing log column: ${props.column}`)
   return flexRender(cell.column.columnDef.cell, cell.getContext())
 }
 
 function ReasoningEffortPreview(props: { other: LogOtherData }) {
-  const table = useReactTable({
+  const table = previewTable({
     data: [makeLog(props.other)],
     columns: useCommonLogsColumns(true, false),
     getCoreRowModel: getCoreRowModel(),
@@ -243,11 +258,78 @@ function renderTokenNamePreview(overrides: Partial<UsageLog> = {}) {
 test('common log rows expose the inbound endpoint', () => {
   render(
     <I18nextProvider i18n={i18n}>
-      <EndpointPreview other={{ request_path: '/v1/responses' }} />
+      <RequestPreview
+        column='endpoint'
+        other={{ request_path: '/v1/responses' }}
+      />
     </I18nextProvider>
   )
 
   expect(screen.getByText('/v1/responses')).toBeVisible()
+})
+
+test('common logs show the client agent or a dash for older entries', () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <RequestPreview column='user_agent' other={{ user_agent: 'SDK/1.0' }} />
+      <RequestPreview
+        column='user_agent'
+        other={{ user_agent: 'codex_cli_rs/0.98.0 (Windows)' }}
+      />
+      <RequestPreview column='user_agent' other={{}} />
+    </I18nextProvider>
+  )
+  expect(screen.getByText('SDK/1.0')).toBeVisible()
+  expect(screen.getByText('Codex 0.98.0')).toBeVisible()
+  expect(screen.getByText('—')).toBeVisible()
+})
+
+test('opening a trace loads only related attempts in retry order', async () => {
+  const failed = {
+    ...makeLog({ admin_info: { use_channel: ['1'] }, status_code: 429 }, 5),
+    content: 'rate limited',
+  }
+  const success = {
+    ...makeLog({ admin_info: { use_channel: ['1', '2'] } }),
+    id: 2,
+    channel: 2,
+    channel_name: 'backup',
+  }
+  const fetch = vi.spyOn(logsApi, 'getAllLogs').mockResolvedValue({
+    success: true,
+    data: {
+      items: [
+        success,
+        failed,
+        { ...failed, id: 3, user_id: 10, content: 'unrelated' },
+      ],
+      total: 3,
+      page: 1,
+      page_size: 100,
+    },
+  })
+  try {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>
+          <RequestTrace log={failed} showNames />
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+    expect(fetch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry Chain' }))
+    const error = await screen.findByText('rate limited')
+    expect(
+      error.compareDocumentPosition(screen.getByText(/backup/)) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(screen.queryByText('unrelated')).not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(
+      expect.objectContaining({ request_id: 'req-1' })
+    )
+  } finally {
+    fetch.mockRestore()
+  }
 })
 
 test('common log rows expose the request reasoning effort', () => {

@@ -56,6 +56,7 @@ export interface CommonLogFilters extends CommonFilters {
   username?: string
   requestId?: string
   upstreamRequestId?: string
+  userAgent?: string
 }
 
 /**
@@ -227,7 +228,7 @@ export interface LogOtherData {
     request_plugins?: RequestPluginAdminStep[]
     is_multi_key?: boolean
     multi_key_index?: number
-    use_channel?: number[]
+    use_channel?: (number | string)[]
     local_count_tokens?: boolean
     usage_billing_path?: UsageBillingPath | string
     channel_affinity?: ChannelAffinityInfo
@@ -375,6 +376,7 @@ export interface LogOtherData {
   // The upstream failed without returning any output. The channel decides
   // whether such a failure is charged, so the cost shows which way it went.
   empty_failure?: boolean
+  status_code?: number
   // Violation fee fields
   violation_fee?: boolean
   violation_fee_code?: string
@@ -563,6 +565,7 @@ export interface GetLogsParams {
   group?: string
   request_id?: string
   upstream_request_id?: string
+  user_agent?: string
 }
 
 export interface GetLogsResponse {
@@ -587,6 +590,7 @@ export interface GetLogStatsParams {
   group?: string
   request_id?: string
   upstream_request_id?: string
+  user_agent?: string
 }
 
 export interface GetLogStatsResponse {

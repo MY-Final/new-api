@@ -24,7 +24,6 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { getCoreRowModel, useReactTable } from '@tanstack/react-table'
 import {
   cleanup,
   render,
@@ -35,6 +34,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import { useDataTable } from '@/components/data-table'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -47,10 +47,9 @@ const pointerCaptureDescriptor = Object.getOwnPropertyDescriptor(
 )
 
 function FilterFixture() {
-  const table = useReactTable({
+  const { table } = useDataTable({
     data: [],
     columns: [],
-    getCoreRowModel: getCoreRowModel(),
   })
   return (
     <UsageLogsProvider>
@@ -142,7 +141,7 @@ it('loads personal groups and filters choices without submitting until Search', 
     })
   )
   expect(api.get).toHaveBeenCalledWith('/api/user/self/groups', {})
-  expect(api.get).not.toHaveBeenCalledWith('/api/group/')
+  expect(api.get).not.toHaveBeenCalledWith('/api/group/', expect.anything())
 })
 
 it('loads all groups in the administrator view', async () => {
@@ -150,8 +149,25 @@ it('loads all groups in the administrator view', async () => {
   await renderFilter()
   await userEvent.click(screen.getByRole('combobox', { name: 'Group' }))
   expect(await screen.findByRole('option', { name: 'premium' })).toBeVisible()
-  expect(api.get).toHaveBeenCalledWith('/api/group/')
+  expect(api.get).toHaveBeenCalledWith('/api/group/', {
+    params: { user_group: undefined },
+  })
   expect(api.get).not.toHaveBeenCalledWith('/api/user/self/groups', {})
+})
+
+it('combines the client preset with the group and resets pagination', async () => {
+  const router = await renderFilter('/usage-logs/common?group=premium&page=3')
+  await userEvent.click(screen.getByRole('button', { name: /^Expand/ }))
+  await userEvent.click(screen.getByRole('combobox', { name: 'User Agent' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Codex' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({
+      userAgent: 'codex',
+      group: 'premium',
+      page: 1,
+    })
+  )
 })
 
 it('confirms a keyboard choice before Enter submits the selected group', async () => {

@@ -46,12 +46,14 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { LOG_TYPE_ALL_VALUE, LOG_TYPE_FILTERS } from '../constants'
 import { buildSearchParams } from '../lib/filter'
+import { agentOptions } from '../lib/user-agent'
 import { getDefaultTimeRange } from '../lib/utils'
 import type { CommonLogFilters } from '../types'
 import { AutoRefreshControl } from './auto-refresh-control'
 import { CommonLogsStats } from './common-logs-stats'
 import { CompactDateTimeRangePicker } from './compact-date-time-range-picker'
 import { ExportLogsDialog } from './dialogs/export-logs-dialog'
+import { LogColumnOrder } from './log-column-order'
 import {
   LogsFilterField,
   LogsFilterInput,
@@ -95,6 +97,7 @@ function buildSearchSourceKey(values: {
   username?: unknown
   requestId?: unknown
   upstreamRequestId?: unknown
+  userAgent?: unknown
   type?: unknown
 }) {
   return [
@@ -107,6 +110,7 @@ function buildSearchSourceKey(values: {
     values.username,
     values.requestId,
     values.upstreamRequestId,
+    values.userAgent,
     Array.isArray(values.type) ? values.type.join(',') : values.type,
   ]
     .map((value) => String(value ?? ''))
@@ -115,6 +119,7 @@ function buildSearchSourceKey(values: {
 
 interface CommonLogsFilterBarProps<TData> {
   table: Table<TData>
+  orderStorageKey?: string
   refreshControl?: ReactNode
 }
 
@@ -165,6 +170,7 @@ export function CommonLogsFilterBar<TData>(
       username: searchParams.username,
       requestId: searchParams.requestId,
       upstreamRequestId: searchParams.upstreamRequestId,
+      userAgent: searchParams.userAgent,
       type: searchParams.type,
     }
     const filters: CommonLogFilters = {
@@ -179,6 +185,7 @@ export function CommonLogsFilterBar<TData>(
       username: searchParams.username || undefined,
       requestId: searchParams.requestId || undefined,
       upstreamRequestId: searchParams.upstreamRequestId || undefined,
+      userAgent: searchParams.userAgent || undefined,
     }
     return {
       sourceKey: buildSearchSourceKey(sourceValues),
@@ -195,6 +202,7 @@ export function CommonLogsFilterBar<TData>(
     searchParams.username,
     searchParams.requestId,
     searchParams.upstreamRequestId,
+    searchParams.userAgent,
     searchParams.type,
   ])
   const [draft, setDraft] = useState<CommonLogDraft>(() => searchState)
@@ -274,7 +282,8 @@ export function CommonLogsFilterBar<TData>(
     !!filters.username ||
     !!filters.channel ||
     !!filters.requestId ||
-    !!filters.upstreamRequestId
+    !!filters.upstreamRequestId ||
+    !!filters.userAgent
 
   const hasTypeFilter = logType !== LOG_TYPE_ALL_VALUE
   const hasAdditionalFilters =
@@ -286,6 +295,7 @@ export function CommonLogsFilterBar<TData>(
     isAdmin ? filters.channel : undefined,
     filters.requestId,
     filters.upstreamRequestId,
+    filters.userAgent,
   ].filter(Boolean).length
   const sensitiveInputClass = sensitiveVisible
     ? undefined
@@ -473,6 +483,18 @@ export function CommonLogsFilterBar<TData>(
         </LogsFilterField>
       )}
       <LogsFilterField>
+        <Combobox
+          allowCustomValue
+          options={agentOptions}
+          placeholder={`${t('Client')} · User-Agent`}
+          aria-label={t('User Agent')}
+          className='h-8 min-w-0 text-sm leading-5'
+          value={filters.userAgent || ''}
+          onValueChange={(value) => handleChange('userAgent', value ?? '')}
+          onKeyDown={handleKeyDown}
+        />
+      </LogsFilterField>
+      <LogsFilterField>
         <LogsFilterInput
           placeholder={t('Request ID')}
           value={filters.requestId || ''}
@@ -505,7 +527,17 @@ export function CommonLogsFilterBar<TData>(
           />
         )
       }
-      actionEnd={<ExportLogsDialog />}
+      actionEnd={
+        <>
+          <ExportLogsDialog />
+          {props.orderStorageKey && (
+            <LogColumnOrder
+              table={props.table}
+              storageKey={props.orderStorageKey}
+            />
+          )}
+        </>
+      }
       primaryFilters={
         <>
           {dateRangeFilter}

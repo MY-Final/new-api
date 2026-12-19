@@ -108,6 +108,7 @@ import {
   RequestPluginAdminSteps,
   RequestPluginRecord,
 } from '../request-plugin-record'
+import { RequestTrace } from '../request-trace'
 import { UsageSourceNotice } from '../usage-source-notice'
 import { DetailRow, DetailSection } from './log-detail-layout'
 
@@ -787,6 +788,9 @@ export function DetailsDialog(props: DetailsDialogProps) {
       <div className='w-full max-w-full min-w-0 space-y-2.5 overflow-x-hidden py-1 sm:space-y-3'>
         {/* Overview section - key identifiers */}
         <div className='min-w-0 space-y-1'>
+          {other?.user_agent && (
+            <DetailRow label={t('User Agent')} value={other.user_agent} mono />
+          )}
           {props.log.request_id && (
             <DetailRow
               label={t('Request ID')}
@@ -823,6 +827,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
           {channelChain && props.isAdmin && (
             <DetailRow label={t('Retry Chain')} value={channelChain} mono />
           )}
+          {props.isAdmin && <RequestTrace log={props.log} showNames />}
 
           {props.log.token_name && (
             <DetailRow

@@ -268,6 +268,7 @@ export function UsageLogsTable({ logCategory }: UsageLogsTableProps) {
         isCommon ? (
           <CommonLogsFilterBar
             table={table}
+            orderStorageKey={`usage-logs:common:${userId}:${viewAccess}:column-order`}
             refreshControl={
               <LogsRefreshControl
                 key={`${viewAccess}:${userId}`}
