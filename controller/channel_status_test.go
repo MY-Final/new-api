@@ -1,9 +1,13 @@
 package controller
 
 import (
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,8 +15,10 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
@@ -277,7 +283,7 @@ func TestChannelStatusDashboard(t *testing.T) {
 			require.True(t, decodeAPIResponse(t, w).Success)
 			policy, err := readStatusPolicy(t.Context())
 			require.NoError(t, err)
-			view, err := loadChannelStatus(t.Context(), []string{"private"}, false, false, 12, 300, now, policy)
+			view, err := loadChannelStatus(t.Context(), []string{"private"}, false, false, 12, 300, now, policy, nil)
 			require.NoError(t, err)
 			require.Len(t, view.Targets, 3)
 			for _, row := range view.Targets {
@@ -363,6 +369,106 @@ func TestChannelStatusDashboard(t *testing.T) {
 					assert.Empty(t, row.IgnoredCounts)
 				}
 			}
+
+			// Request history includes old traffic and fills from the right. An
+			// ignored error and a retried request do not consume extra slots.
+			policy.IgnoredErrors = []string{"client"}
+			old := now - 40*86400
+			var samples []model.Log
+			for i := range 101 {
+				samples = append(samples, model.Log{Group: "private", ModelName: "gpt-4.1", ChannelId: 1, Type: model.LogTypeConsume, IsStream: true, Other: `{"frt":` + strconv.Itoa(i+1) + `}`, RequestId: "past-" + strconv.Itoa(i), CreatedAt: old + int64(i)})
+			}
+			for i := range 30 {
+				samples = append(samples, model.Log{Group: "private", ModelName: "gpt-4.1", ChannelId: 1, Type: model.LogTypeError, Other: `{"error_code":"invalid_request"}`, CreatedAt: old + 101 + int64(i)})
+			}
+			samples = append(samples, model.Log{Group: "private", ModelName: "gpt-4.1", ChannelId: 1, Type: model.LogTypeError, Other: `{"status_code":502}`, RequestId: "past-100", CreatedAt: old + 140})
+			require.NoError(t, db.CreateInBatches(samples, 25).Error)
+			history, err := loadChannelStatus(t.Context(), []string{"private"}, false, false, 1, 900, now, policy, map[statusPair]bool{{"private", "gpt-4.1"}: true})
+			require.NoError(t, err)
+			require.Len(t, history.Targets, 1)
+			hist := history.Targets[0]
+			require.Len(t, hist.Requests, 20)
+			for _, point := range hist.Requests {
+				assert.Equal(t, 5, point.Total)
+			}
+			assert.Equal(t, old+1, hist.Requests[0].At)
+			assert.Equal(t, old+140, hist.Requests[19].EndAt)
+			assert.Equal(t, old+140, hist.LastRequestAt)
+			assert.Equal(t, 1, hist.Requests[19].Failed)
+			assert.Equal(t, 99, hist.TimingSamples)
+			assert.Equal(t, 51.0, hist.P50TtftMs)
+			assert.Zero(t, hist.Recent.Total)
+			assert.Empty(t, hist.Probes)
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/channel-status?hours=recent", nil, 101)
+			GetChannelStatus(ctx)
+			var hidden channelStatus
+			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &hidden))
+			assert.Empty(t, hidden.Targets)
+			require.NoError(t, db.Model(&model.Option{Key: model.ChannelStatusVisibilityOption}).Update("value", `[{"group":"default","model":"gpt-x"}]`).Error)
+			ctx, w = newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/channel-status?hours=recent", nil, 101)
+			GetChannelStatus(ctx)
+			var recent channelStatus
+			require.NoError(t, common.Unmarshal(decodeAPIResponse(t, w).Data, &recent))
+			require.Len(t, recent.Targets, 1)
+			points := recent.Targets[0].Requests
+			require.Len(t, points, 20)
+			assert.Equal(t, 5, points[19].Total)
+			assert.Equal(t, 1, points[18].Total)
+			assert.Zero(t, points[17].Total)
 		})
 	}
+}
+
+func TestStatusProbeBatch(t *testing.T) {
+	t.Setenv("TEST_CHANNEL_SQL_DSN", "")
+	id := setupChannelCreateTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Option{}))
+	client, err := service.GetHttpClientWithProxySettings("", dto.ChannelSettings{})
+	require.NoError(t, err)
+	prev, deadline, timeout := client.Transport, manualProbe.next, constant.StreamingTimeout
+	oldSamples, oldVersion := probeHistory.samples, probeHistory.version
+	t.Cleanup(func() {
+		client.Transport, manualProbe.next, constant.StreamingTimeout = prev, deadline, timeout
+		probeHistory.samples, probeHistory.version = oldSamples, oldVersion
+	})
+	probeHistory.samples = nil
+	manualProbe.next = time.Time{}
+	constant.StreamingTimeout = 30
+	var calls atomic.Int32
+	client.Transport = emailHTTPTransport(func(r *http.Request) (*http.Response, error) {
+		calls.Add(1)
+		if r.URL.Host == "second.invalid" {
+			return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("private upstream message"))}, nil
+		}
+		body := `data: {"id":"chatcmpl-1","model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":"hi"}}]}` + "\n\ndata: [DONE]\n\n"
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})
+	for i, url := range []string{"https://first.invalid", "https://second.invalid"} {
+		require.NoError(t, model.DB.Create(&model.Channel{Id: i + 1, Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeOpenAI, Models: "gpt-4o-mini,gpt-4o", BaseURL: &url, Key: "private"}).Error)
+	}
+	const path = "/api/channel-status/probe/batch"
+	targets := []statusProbeTarget{{1, "gpt-4o-mini"}, {2, "gpt-4o-mini"}}
+	for _, payload := range []any{gin.H{"targets": targets}, gin.H{"targets": []statusProbeTarget{targets[0], {1, "gpt-4o"}}, "confirm": true}, gin.H{"targets": []statusProbeTarget{targets[0], {2, "gpt-image-1"}}, "confirm": true}} {
+		c, w := newAuthenticatedContext(t, http.MethodPost, path, payload, id)
+		RunStatusProbeBatch(c)
+		assert.False(t, decodeAPIResponse(t, w).Success)
+	}
+	assert.Zero(t, calls.Load())
+	c, w := newAuthenticatedContext(t, http.MethodPost, path, gin.H{"targets": targets, "confirm": true}, id)
+	RunStatusProbeBatch(c)
+	response := decodeAPIResponse(t, w)
+	require.True(t, response.Success)
+	var batch struct {
+		Results []statusProbeSample `json:"results"`
+	}
+	require.NoError(t, common.Unmarshal(response.Data, &batch))
+	require.Len(t, batch.Results, 2)
+	assert.True(t, batch.Results[0].OK)
+	assert.False(t, batch.Results[1].OK)
+	assert.NotContains(t, string(response.Data), "private")
+	assert.Len(t, probeHistory.samples, 2)
+	c, w = newAuthenticatedContext(t, http.MethodPost, path, gin.H{"targets": targets, "confirm": true}, id)
+	RunStatusProbeBatch(c)
+	assert.False(t, decodeAPIResponse(t, w).Success)
+	assert.Equal(t, int32(2), calls.Load())
 }

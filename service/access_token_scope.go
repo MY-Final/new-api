@@ -56,6 +56,8 @@ var accessTokenStaticResources = []AccessTokenResource{
 	{Resource: "channel_status", LabelKey: "Channel status", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View channel availability."),
 		accessTokenEdit("User dashboard visibility"),
+		{Action: "history", LabelKey: "Manage probe history", DescriptionKey: "Clear probe records, change retention and reset failure counters."},
+		{Action: "probe", LabelKey: "Run batch probes", DescriptionKey: "Probes send real requests to the upstream provider and may incur charges."},
 	}},
 	{Resource: "coding_tools", LabelKey: "Coding tools", group: AccessTokenGroupPersonal, minRole: common.RoleCommonUser, Actions: []authz.ActionDefinition{
 		{Action: "configure", LabelKey: "Configure", DescriptionKey: "Configure only this desktop installation's coding tools."},
@@ -140,11 +142,17 @@ func AccessTokenCatalog(userID, role int) []AccessTokenCatalogGroup {
 			if !authz.Can(userID, role, authz.ChannelRead) {
 				continue
 			}
-			if !authz.Can(userID, role, authz.ChannelWrite) {
-				resource.Actions = slices.DeleteFunc(resource.Actions, func(action authz.ActionDefinition) bool {
-					return action.Action == authz.ActionWrite
-				})
-			}
+			write := authz.Can(userID, role, authz.ChannelWrite)
+			operate := write && authz.Can(userID, role, authz.ChannelOperate)
+			resource.Actions = slices.DeleteFunc(resource.Actions, func(action authz.ActionDefinition) bool {
+				if action.Action == authz.ActionRead {
+					return false
+				}
+				if action.Action == authz.ActionWrite {
+					return !write
+				}
+				return !operate
+			})
 		}
 		resources[resource.group] = append(resources[resource.group], resource)
 	}

@@ -204,15 +204,40 @@ var manualProbe struct {
 
 func RunStatusProbe(c *gin.Context) {
 	var target statusProbeTarget
-	ctx := c.Request.Context()
 	if common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, 1024), &target) != nil || !target.valid() {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	ch, err := target.channel(ctx)
-	if err != nil {
+	runManualStatusProbes(c, []statusProbeTarget{target}, false)
+}
+
+func RunStatusProbeBatch(c *gin.Context) {
+	var req struct {
+		Targets []statusProbeTarget `json:"targets"`
+		Confirm bool                `json:"confirm"`
+	}
+	if common.DecodeJsonBody(http.MaxBytesReader(c.Writer, c.Request.Body, 16384), &req) != nil || !req.Confirm || len(req.Targets) == 0 || len(req.Targets) > 10 {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
+	}
+	runManualStatusProbes(c, req.Targets, true)
+}
+
+func runManualStatusProbes(c *gin.Context, targets []statusProbeTarget, batch bool) {
+	ctx := c.Request.Context()
+	// Validate the entire batch before issuing even one billable request.
+	channels := make(map[int]*model.Channel, len(targets))
+	for _, target := range targets {
+		if !target.valid() || channels[target.ChannelID] != nil {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		ch, err := target.channel(ctx)
+		if err != nil {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		channels[target.ChannelID] = ch
 	}
 	if !manualProbe.TryLock() {
 		common.ApiErrorT(c, "Too many requests")
@@ -223,9 +248,29 @@ func RunStatusProbe(c *gin.Context) {
 		common.ApiErrorT(c, "Too many requests")
 		return
 	}
+	userID := c.GetInt("id")
+	results := make([]statusProbeSample, len(targets))
+	const maxConcurrent = 3
+	var workers sync.WaitGroup
+	for i := range min(maxConcurrent, len(targets)) {
+		workers.Go(func() {
+			for j := i; j < len(targets) && ctx.Err() == nil; j += maxConcurrent {
+				target := targets[j]
+				results[j] = target.run(ctx, channels[target.ChannelID], userID)
+				storeStatusProbe(results[j])
+			}
+		})
+	}
+	workers.Wait()
 	manualProbe.next = time.Now().Add(10 * time.Second)
-	sample := target.run(ctx, ch, c.GetInt("id"))
-	storeStatusProbe(sample)
+	if ctx.Err() != nil {
+		return
+	}
+	if batch {
+		common.ApiSuccess(c, gin.H{"results": results})
+		return
+	}
+	sample := results[0]
 	sample.ChannelID, sample.Model = 0, ""
 	common.ApiSuccess(c, sample)
 }

@@ -257,13 +257,28 @@ func SyncOptions(frequency int) {
 }
 
 const ChannelStatusProbesOption = "ChannelStatusProbes"
+const ChannelStatusProbeHistoryOption = "ChannelStatusProbeHistory"
 const ChannelStatusVisibilityOption = "ChannelStatusVisibility"
 const ChannelStatusPolicyOption = "ChannelStatusPolicy"
+
+// LockChannelStatusProbes serializes failure resets with schedule claims and edits.
+func LockChannelStatusProbes(tx *gorm.DB) (string, error) {
+	row := Option{Key: ChannelStatusProbesOption}
+	result := lockForUpdate(tx).Limit(1).Find(&row)
+	if result.Error != nil {
+		return "", result.Error
+	}
+	if result.RowsAffected != 0 && row.Value == "" {
+		return "", errors.New("invalid stored probe settings")
+	}
+	return row.Value, nil
+}
 
 func isPrivateChannelOption(key string) bool {
 	key = strings.TrimSpace(key)
 	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, ChannelStatusProbesOption) ||
-		strings.EqualFold(key, ChannelStatusVisibilityOption) || strings.EqualFold(key, ChannelStatusPolicyOption)
+		strings.EqualFold(key, ChannelStatusVisibilityOption) || strings.EqualFold(key, ChannelStatusPolicyOption) ||
+		strings.EqualFold(key, ChannelStatusProbeHistoryOption)
 }
 
 func validateOptionValue(key string, value string) error {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/tidwall/gjson"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -162,20 +163,69 @@ func ChannelStatusFirstOutputMS(meta gjson.Result) int64 {
 	return meta.Get("frt").Int()
 }
 
-// VisitChannelStatusRequests streams newest first so each request contributes
-// its final outcome. Admins also see a failed channel when a fallback succeeded.
-func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now int64, byChannel bool, visit func(StatusRoute, int64, bool, int64, string, string, string)) error {
+func statusLogQuery(ctx context.Context, groups []string, since, now int64) *gorm.DB {
 	order := "created_at DESC, id DESC"
 	if common.UsingLogDatabase(common.DatabaseTypeClickHouse) {
 		order = clickHouseLogOrder("") + ", type ASC"
 	}
-	rows, err := LOG_DB.WithContext(ctx).Model(&Log{}).
+	return LOG_DB.WithContext(ctx).Model(&Log{}).
 		Select("group", "model_name", "channel_id", "created_at", "request_id", "type", "is_stream", "other").
 		Where(map[string]any{"group": groups, "type": []int{LogTypeConsume, LogTypeError}}).
 		Where("model_name IS NOT NULL AND channel_id IS NOT NULL").
 		Where("created_at BETWEEN ? AND ?", since, now).
 		Where("token_id <> 0 OR token_name IS NULL OR token_name NOT IN ?", []string{"Model test", "Model showcase"}).
-		Order(order).Rows()
+		Order(order)
+}
+
+// RecentStatusRequests returns the latest 100 eligible final outcomes, newest
+// first, with no date cutoff. Read extra pages only for retries and exclusions.
+func RecentStatusRequests(ctx context.Context, group, name string, channels []int, ignored []string, now int64) ([]StatusOutcome, error) {
+	const pageSize = 128
+	query := statusLogQuery(ctx, []string{group}, 0, now).Where("model_name = ? AND channel_id IN ?", name, channels).Limit(pageSize)
+	seen := make(map[string]bool, 100)
+	result := make([]StatusOutcome, 0, 100)
+	for offset := 0; ; offset += pageSize {
+		var logs []Log
+		if err := query.Session(&gorm.Session{}).Offset(offset).Find(&logs).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range logs {
+			if row.Group != group || row.ModelName != name || seen[row.RequestId] {
+				continue
+			}
+			if row.RequestId != "" {
+				seen[row.RequestId] = true
+			}
+			meta := gjson.Parse(row.Other)
+			category := ChannelStatusCategory(row.Type, meta)
+			if slices.Contains(ignored, category) {
+				continue
+			}
+			outcome := StatusOutcome{At: row.CreatedAt, OK: category == ""}
+			if row.IsStream {
+				outcome.FirstMS = ChannelStatusFirstOutputMS(meta)
+			}
+			result = append(result, outcome)
+			if len(result) == 100 {
+				return result, nil
+			}
+		}
+		if len(logs) < pageSize {
+			return result, nil
+		}
+	}
+}
+
+type StatusOutcome struct {
+	At      int64
+	FirstMS int64
+	OK      bool
+}
+
+// VisitChannelStatusRequests streams newest first so each request contributes
+// its final outcome. Admins also see a failed channel when a fallback succeeded.
+func VisitChannelStatusRequests(ctx context.Context, groups []string, since, now int64, byChannel bool, visit func(StatusRoute, int64, bool, int64, string, string, string)) error {
+	rows, err := statusLogQuery(ctx, groups, since, now).Rows()
 	if err != nil {
 		return err
 	}

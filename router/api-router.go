@@ -81,6 +81,7 @@ func SetApiRouter(router *gin.Engine) {
 		statusAdmin := statusRoute.Group("", middleware.AdminAuth(), middleware.RequirePermission(authz.ChannelRead))
 		statusAdmin.GET("/admin", controller.GetAdminChannelStatus)
 		statusAdmin.GET("/usage", controller.GetStatusUsage)
+		statusAdmin.GET("/history", controller.GetStatusProbeHistory)
 		statusAdmin.GET("/policy", controller.GetStatusPolicy)
 		statusAdmin.PUT("/policy", middleware.RequirePermission(authz.ChannelWrite), middleware.UserCriticalRateLimit("status-policy"), controller.UpdateStatusPolicy)
 		statusAdmin.GET("/visibility", controller.GetStatusVisibility)
@@ -89,6 +90,9 @@ func SetApiRouter(router *gin.Engine) {
 		probeRoute.GET("/probes", controller.GetStatusProbeSettings)
 		probeRoute.PUT("/probes", middleware.UserCriticalRateLimit("status-probe-settings"), controller.UpdateStatusProbeSettings)
 		probeRoute.POST("/probe", middleware.UserCriticalRateLimit("status-probe"), controller.RunStatusProbe)
+		probeRoute.POST("/probe/batch", middleware.UserCriticalRateLimit("status-probe"), controller.RunStatusProbeBatch)
+		probeRoute.DELETE("/history", middleware.UserCriticalRateLimit("status-history"), controller.ClearStatusProbeHistory)
+		probeRoute.PUT("/history/retention", middleware.UserCriticalRateLimit("status-history"), controller.UpdateStatusProbeRetention)
 		perfMetricsRoute := apiRouter.Group("/perf-metrics")
 		perfMetricsRoute.Use(middleware.DisableCache(), middleware.HeaderNavModulePublicOrUserAuth("pricing"))
 		{

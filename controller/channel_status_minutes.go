@@ -234,6 +234,7 @@ func (data *channelStatus) aggregateTraffic(ctx context.Context, groups []string
 				t.LastError, t.lastErrorAt = m.samples[0].reason, m.samples[0].at
 			}
 		}
+		t.LastRequestAt = max(t.LastRequestAt, m.samples[0].at)
 		times[i] = append(times[i], m.timings...)
 		t.WindowTtftMs += m.sum
 	}
@@ -255,6 +256,35 @@ func (data *channelStatus) aggregateTraffic(ctx context.Context, groups []string
 		}
 	}
 	return ctx.Err()
+}
+
+// Newest request goes at the right edge; an incomplete oldest bucket stays
+// adjacent to the full buckets. The 15-minute badge remains time-based.
+func (t *statusTarget) setRequestHistory(outcomes []model.StatusOutcome) {
+	t.Requests = make([]statusBucket, 20)
+	t.Probes = []statusBucket{}
+	t.WindowTtftMs, t.P50TtftMs, t.P95TtftMs, t.TimingSamples, t.LastRequestAt = 0, 0, 0, 0, 0
+	times := make([]int64, 0, len(outcomes))
+	for i, s := range outcomes {
+		b := &t.Requests[19-i/5]
+		if b.Total == 0 {
+			b.EndAt = s.At
+		}
+		b.At = s.At
+		b.add(s.OK, s.FirstMS)
+		t.LastRequestAt = max(t.LastRequestAt, s.At)
+		if s.FirstMS > 0 {
+			times = append(times, s.FirstMS)
+			t.WindowTtftMs += float64(s.FirstMS)
+		}
+	}
+	if len(times) > 0 {
+		slices.Sort(times)
+		t.TimingSamples = len(times)
+		t.WindowTtftMs /= float64(len(times))
+		t.P50TtftMs = statusPercentile(times, 0.5)
+		t.P95TtftMs = statusPercentile(times, 0.95)
+	}
 }
 
 // Linear interpolation on sorted observations, including the even-sample median.

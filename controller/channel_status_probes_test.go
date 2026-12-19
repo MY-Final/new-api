@@ -213,6 +213,90 @@ func TestStatusProbeSettings(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, []statusProbeTarget{{4, "glm-5.4"}, target}, restored.Settings.Targets)
 			assert.Equal(t, []int{1, 2}, restored.Failures)
+			t.Run("history", func(t *testing.T) {
+				server := setupProbeHistoryRedis(t)
+				require.Error(t, model.UpdateOption(model.ChannelStatusProbeHistoryOption, "{}"))
+				var logs int64
+				require.NoError(t, db.Model(&model.Log{}).Count(&logs).Error)
+				now := time.Now().Unix()
+				old := statusProbeSample{ChannelID: 1, Model: target.Model, At: now - 2*86400, Error: "Operation failed"}
+				fresh := statusProbeSample{ChannelID: 1, Model: target.Model, At: now, OK: true}
+				other := statusProbeSample{ChannelID: 4, Model: "glm-5.4", At: old.At, OK: true}
+				for _, s := range []statusProbeSample{old, fresh, other} {
+					storeStatusProbe(s)
+				}
+				c, w := newAuthenticatedContext(t, http.MethodGet, path, nil, 1)
+				GetStatusProbeHistory(c)
+				data := decodeAPIResponse(t, w).Data
+				assert.Equal(t, int64(30), gjson.GetBytes(data, "retention_days").Int())
+				assert.Equal(t, int64(2), gjson.GetBytes(data, "entries.0.count").Int())
+				assert.Equal(t, int64(1), gjson.GetBytes(data, "entries.0.failed").Int())
+				assert.Equal(t, now, gjson.GetBytes(data, "entries.0.latest_at").Int())
+				body := map[string]any{"channel_id": 1, "model": target.Model, "older_than_days": 1, "reset_failures": true, "confirm": true}
+				for key, value := range body {
+					delete(body, key)
+					c, w = newAuthenticatedContext(t, http.MethodDelete, path, body, 1)
+					ClearStatusProbeHistory(c)
+					assert.False(t, decodeAPIResponse(t, w).Success, key)
+					body[key] = value
+				}
+				c, w = newAuthenticatedContext(t, http.MethodDelete, path, body, 1)
+				ClearStatusProbeHistory(c)
+				require.True(t, decodeAPIResponse(t, w).Success)
+				after, _, err := readStatusProbeState(t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, []int{1, 0}, after.Failures)
+				assert.Equal(t, restored.Settings, after.Settings)
+				assert.Equal(t, restored.Next, after.Next)
+				persisted := model.Option{Key: statusProbeOption}
+				require.NoError(t, db.Take(&persisted).Error)
+				var saved statusProbeState
+				require.NoError(t, common.UnmarshalJsonStr(persisted.Value, &saved))
+				assert.Equal(t, legacy.Settings, saved.Settings)
+				assert.Equal(t, []int{1, 0, 0}, saved.Failures)
+				_, ok := restored.replace(t.Context(), string(encoded))
+				assert.False(t, ok)
+				assert.Equal(t, int64(2), common.RDB.ZCard(t.Context(), probeHistoryKey).Val())
+				// Another node was offline during the clear, then reconnects with a delayed write.
+				probeHistory.version, probeHistory.samples = 0, []statusProbeSample{old, fresh, other}
+				stale, err := common.Marshal(old)
+				require.NoError(t, err)
+				require.NoError(t, common.RDB.ZAdd(t.Context(), probeHistoryKey, &redis.Z{Member: string(stale), Score: float64(old.At)}).Err())
+				rows, err := loadStatusProbes(t.Context(), 0)
+				require.NoError(t, err)
+				assert.ElementsMatch(t, []statusProbeSample{fresh, other}, rows)
+				for _, days := range []int{2, 1, 30} {
+					c, w = newAuthenticatedContext(t, http.MethodPut, path, map[string]any{"retention_days": days, "confirm": true}, 1)
+					UpdateStatusProbeRetention(c)
+					require.Equal(t, days != 2, decodeAPIResponse(t, w).Success)
+				}
+				rows, err = loadStatusProbes(t.Context(), 0)
+				require.NoError(t, err)
+				assert.Equal(t, []statusProbeSample{fresh}, rows)
+				body["channel_id"], body["model"], body["older_than_days"], body["reset_failures"] = 0, "", 0, false
+				server.SetError("ERR offline")
+				c, w = newAuthenticatedContext(t, http.MethodDelete, path, body, 1)
+				ClearStatusProbeHistory(c)
+				require.True(t, decodeAPIResponse(t, w).Success)
+				rows, err = loadStatusProbes(t.Context(), 0)
+				require.NoError(t, err)
+				assert.Empty(t, rows)
+				server.SetError("")
+				rows, err = loadStatusProbes(t.Context(), 0)
+				require.NoError(t, err)
+				assert.Empty(t, rows)
+				assert.Zero(t, common.RDB.ZCard(t.Context(), probeHistoryKey).Val())
+				version, err := statusProbeHistoryVersion(t.Context())
+				require.NoError(t, err)
+				assert.Equal(t, int64(4), version)
+				storeStatusProbe(fresh)
+				rows, err = loadStatusProbes(t.Context(), 0)
+				require.NoError(t, err)
+				assert.Equal(t, []statusProbeSample{fresh}, rows)
+				var remaining int64
+				require.NoError(t, db.Model(&model.Log{}).Count(&remaining).Error)
+				assert.Equal(t, logs, remaining)
+			})
 		})
 	}
 }
@@ -289,16 +373,32 @@ func TestStatusProbeIsolatedFromConsumeLogs(t *testing.T) {
 	assert.Equal(t, "Operation failed", s.Error)
 }
 
-func TestStatusProbeHistory(t *testing.T) {
+func setupProbeHistoryRedis(t *testing.T) *miniredis.Miniredis {
+	t.Helper()
 	server := miniredis.RunT(t)
+	oldVersion := probeHistory.version
+	probeHistory.version = 0
 	oldRedis, oldEnabled, oldSamples := common.RDB, common.RedisEnabled, probeHistory.samples
 	common.RDB = redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1})
 	common.RedisEnabled = true
 	probeHistory.samples = nil
 	t.Cleanup(func() {
 		_ = common.RDB.Close()
+		probeHistory.version = oldVersion
 		common.RDB, common.RedisEnabled, probeHistory.samples = oldRedis, oldEnabled, oldSamples
 	})
+	return server
+}
+
+func TestStatusProbeHistory(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "history.db")), &gorm.Config{})
+	require.NoError(t, err)
+	conn, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	useLogExportDatabases(t, db, db, common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	require.NoError(t, db.Migrator().CreateTable(&model.Option{}))
+	server := setupProbeHistoryRedis(t)
 	now := time.Now().Unix()
 	s := statusProbeSample{ChannelID: 1, Model: "gpt-4o-mini", At: now, OK: true, TtftMs: 23}
 	storeStatusProbe(s)
