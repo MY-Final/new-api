@@ -46,6 +46,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
+import { useAuthStore } from '@/stores/auth-store'
 import {
   DEFAULT_CURRENCY_CONFIG,
   useSystemConfigStore,
@@ -90,6 +91,7 @@ function NameTable(props: { apiKey: ApiKey }) {
   const columns = useApiKeysColumns(now).filter(
     (column) => 'accessorKey' in column && column.accessorKey === 'name'
   )
+  // oxlint-disable-next-line react/incompatible-library -- This fixture exercises the real TanStack Table instance without compiler memoization.
   const table = useReactTable({
     columns,
     data: [props.apiKey],
@@ -130,6 +132,7 @@ function QuotaTable(props: { apiKey: ApiKey }) {
   const columns = useApiKeysColumns(now).filter(
     (column) => column.id === 'quota'
   )
+  // oxlint-disable-next-line react/incompatible-library -- This fixture exercises the real TanStack Table instance without compiler memoization.
   const table = useReactTable({
     columns,
     data: [props.apiKey],
@@ -401,6 +404,27 @@ async function renderKeysPage(
         data: { success: true, data: { groups: [], max_count: 3 } },
       }
     }
+    if (url === `/api/token/${currentKey.id}`) {
+      return { data: { success: true, data: currentKey } }
+    }
+    if (url === '/api/token/group-health') {
+      const samples = Array.from({ length: 10 }, (_, i) => ({
+        at: 1700000000 + i,
+        ok: i !== 6,
+      }))
+      return {
+        data: { success: true, data: { default: { samples, ttft_ms: 1240 } } },
+      }
+    }
+    if (url === '/api/pricing') {
+      return {
+        data: {
+          success: true,
+          vendors: [],
+          data: [{ model_name: 'gpt-4o', enable_groups: ['default'] }],
+        },
+      }
+    }
     if (url.startsWith('/api/token/')) {
       const items = initialItems ?? [currentKey]
       return {
@@ -464,6 +488,35 @@ async function renderKeysPage(
   return { post, put, client }
 }
 
+it('shares current group history between inherited and explicit keys, with no update on history clicks', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: 7, username: 'user', role: 1, group: 'default' })
+  try {
+    const { put } = await renderKeysPage(1, {}, {}, [
+      key,
+      { ...key, id: 8, name: 'Inherited key', group: '' },
+    ])
+    const histories = await screen.findAllByRole('img', {
+      name: /Last 10 requests/,
+    })
+    expect(histories).toHaveLength(2)
+    expect(screen.getAllByText('90%')).toHaveLength(2)
+    expect(screen.getAllByTitle('OpenAI')).toHaveLength(2)
+    await userEvent.click(histories[0].children[19])
+    expect(await screen.findByText('4 succeeded · 1 failed')).toBeVisible()
+    expect(screen.queryByPlaceholderText('Search...')).toBeNull()
+    expect(put).not.toHaveBeenCalled()
+    expect(
+      vi
+        .mocked(api.get)
+        .mock.calls.filter(([url]) => url === '/api/token/group-health')
+    ).toHaveLength(1)
+  } finally {
+    act(() => useAuthStore.getState().auth.setUser(null))
+  }
+})
+
 it('combines creation and last use while keeping expiry, models and IP restrictions separate', async () => {
   await renderKeysPage()
   for (const name of ['Name', 'API Key', 'Group', 'Models', 'IP Restriction']) {
@@ -518,9 +571,13 @@ it('copies an API endpoint when its labeled address is clicked', async () => {
 })
 
 it('hides the Canvas import button when Canvas is hidden in the sidebar', async () => {
-  await renderKeysPage(1, {}, {
-    SidebarModulesAdmin: JSON.stringify({ chat: { canvas: false } }),
-  })
+  await renderKeysPage(
+    1,
+    {},
+    {
+      SidebarModulesAdmin: JSON.stringify({ chat: { canvas: false } }),
+    }
+  )
 
   expect(
     screen.queryByRole('button', { name: 'Import to Canvas' })

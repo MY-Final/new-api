@@ -30,14 +30,17 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover'
 import { handleServerError } from '@/lib/handle-server-error'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { updateApiKeyGroup } from '../api'
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
   ApiKeyGroupOptions,
+  GroupProviderIcons,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
 import { GroupRatioBadge, type GroupRatio } from './auto-group-visuals'
+import { GroupHealthBar } from './group-health'
 
 type ApiKeyGroupCellProps = {
   apiKeyId: number
@@ -58,6 +61,10 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
 
   const group = props.group?.trim() || ''
   const isAuto = group === 'auto'
+  const inherited = useAuthStore((state) => state.auth.user?.group)
+  const option = props.options.find(
+    (candidate) => candidate.value === (group || inherited)
+  )
   const ratio =
     group && typeof props.ratio === 'number' ? props.ratio : undefined
 
@@ -107,7 +114,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
             aria-label={t('Change group')}
             aria-expanded={open}
             disabled={isSaving}
-            title={group || t('Follow user group')}
+            title={option?.health ? undefined : group || t('Follow user group')}
             className='focus-visible:ring-ring/40 hover:bg-muted/60 flex w-full max-w-full min-w-0 items-center justify-between gap-3 rounded-md px-1 py-0.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 sm:w-auto'
           />
         }
@@ -130,17 +137,32 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
             />
           </span>
         ) : (
-          <span data-api-key-group-cell='group' className='min-w-0'>
-            <GroupBadge
-              group={group}
-              originalRatio={props.originalRatio}
-              ratio={ratio}
-              ratioLabel={group ? undefined : t('Inherited')}
-              type='text'
-              wrap
-              className='px-0'
-              containerClassName='flex-wrap gap-x-3 gap-y-1'
-            />
+          <span
+            data-api-key-group-cell='group'
+            className='flex min-w-0 flex-col gap-1'
+          >
+            <span className='flex min-w-0 items-center gap-1.5'>
+              <GroupProviderIcons option={option} />
+              <GroupBadge
+                group={group}
+                originalRatio={props.originalRatio}
+                ratio={ratio}
+                ratioLabel={group ? undefined : t('Inherited')}
+                type='text'
+                wrap
+                className='px-0'
+                containerClassName='flex-wrap gap-x-3 gap-y-1'
+              />
+            </span>
+            {(option?.healthLoaded || option?.health) && (
+              <span className='w-40 max-w-full'>
+                <GroupHealthBar
+                  group={option.label}
+                  health={option.health}
+                  compact
+                />
+              </span>
+            )}
           </span>
         )}
         {indicator}
@@ -148,7 +170,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
       <PopoverContent
         align='start'
         collisionPadding={16}
-        className='w-80 max-w-[calc(100vw-2rem)] overflow-hidden p-0'
+        className='w-80 max-w-[calc(100vw-2rem)] overflow-hidden p-0 sm:w-[30rem]'
       >
         <ApiKeyGroupOptions
           options={props.options}

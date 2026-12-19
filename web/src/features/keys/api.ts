@@ -26,6 +26,7 @@ import type {
   SearchApiKeysParams,
   ApiKeyFormData,
   CreatedApiKey,
+  GroupHealth,
   TokenAutoGroupsConfig,
 } from './types'
 
@@ -39,6 +40,13 @@ export async function getApiKeys(
 ): Promise<GetApiKeysResponse> {
   const { p = 1, size = 10 } = params
   const res = await api.get(`/api/token/?p=${p}&size=${size}`)
+  return res.data
+}
+
+export async function getGroupHealth(): Promise<
+  ApiResponse<Record<string, GroupHealth>>
+> {
+  const res = await api.get('/api/token/group-health')
   return res.data
 }
 

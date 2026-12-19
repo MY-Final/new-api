@@ -71,6 +71,11 @@ export interface ApiResponse<T = unknown> {
   data?: T
 }
 
+export type GroupHealth = {
+  samples: { at: number; ok: boolean }[]
+  ttft_ms?: number
+}
+
 export interface GetApiKeysParams {
   p?: number
   size?: number

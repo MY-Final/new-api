@@ -20,19 +20,51 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { getPricing } from '@/features/pricing/api'
+import type { PricingData } from '@/features/pricing/types'
 import { fetchSelfSubscription } from '@/features/subscriptions/api'
 import type { SelfSubscriptionData } from '@/features/subscriptions/types'
 import { getUserGroups } from '@/lib/api'
+import { resolveModelProvider } from '@/lib/model-provider'
 import {
   requireServerSuccess,
   translateServerText,
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { getGroupHealth } from '../api'
 import type { ApiKeyGroupOption } from '../components/api-key-group-combobox'
 
 const EMPTY_GROUP_OPTIONS: ApiKeyGroupOption[] = []
 const EMPTY_SUBSCRIPTION_RATIOS: Record<string, number> = {}
+
+function selectGroupCatalog(pricing: PricingData) {
+  const vendors = new Map(pricing.vendors?.map((vendor) => [vendor.id, vendor]))
+  const catalog = new Map<
+    string,
+    { providers: Map<string, string>; models: string[] }
+  >()
+  for (const model of pricing.data ?? []) {
+    const vendor = model.vendor_id ? vendors.get(model.vendor_id) : undefined
+    const inferred = resolveModelProvider(model.model_name)
+    const name = vendor?.name || inferred?.name
+    for (const group of model.enable_groups ?? []) {
+      let entry = catalog.get(group)
+      if (!entry) {
+        entry = { providers: new Map(), models: [] }
+        catalog.set(group, entry)
+      }
+      entry.models.push(model.model_name.toLowerCase())
+      if (name) {
+        entry.providers.set(
+          name,
+          vendor?.icon || inferred?.icon || model.icon || ''
+        )
+      }
+    }
+  }
+  return catalog
+}
 
 function selectSubscriptionRatios(data: SelfSubscriptionData) {
   if (
@@ -79,6 +111,27 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
 } {
   const { t } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
+  // Keep optional telemetry independent of the form's initialization and group permissions.
+  const enrich = Boolean(userId) && enabled !== false
+  const health = useQuery({
+    queryKey: ['key-group-health', userId],
+    queryFn: async () =>
+      requireServerSuccess(await getGroupHealth()).data ?? {},
+    enabled: enrich,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    retry: false,
+    meta: { errorToast: false },
+  })
+  const catalog = useQuery({
+    queryKey: ['pricing', userId],
+    queryFn: async () => requireServerSuccess(await getPricing()),
+    select: selectGroupCatalog,
+    enabled: enrich,
+    staleTime: 5 * 60_000,
+    retry: false,
+    meta: { errorToast: false },
+  })
   const groupsQuery = useQuery({
     queryKey: ['user-groups', userId],
     queryFn: async () => requireServerSuccess(await getUserGroups()),
@@ -104,11 +157,14 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
     return Object.entries(groups).map(([group, info]) => ({
       value: group,
       label: group,
-      desc: info.desc ? translateServerText(t, info.desc) : group,
+      desc: info.desc ? translateServerText(t, info.desc) : undefined,
       ratio: info.ratio,
       originalRatio: info.original_ratio,
+      catalog: catalog.data?.get(group),
+      health: health.isError ? undefined : health.data?.[group],
+      healthLoaded: !health.isError && health.data !== undefined,
     }))
-  }, [groupsQuery.data, t])
+  }, [groupsQuery.data, t, catalog.data, health.data, health.isError])
   const optionsWithSubscriptionRatios = useMemo(
     () =>
       options.map((option) => {

@@ -17,7 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, test } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, test, vi } from 'vitest'
+
+import type { ApiKeyGroupOption } from '../api-key-group-combobox'
 
 let shouldReduceMotion = false
 const reducedMotionMediaQuery = window.matchMedia('(prefers-reduced-motion)')
@@ -56,13 +59,7 @@ await i18n.use(initReactI18next).init({
   },
 })
 
-type GroupOption = {
-  value: string
-  label: string
-  desc: string
-  ratio: number | string
-  originalRatio?: number | null
-}
+type GroupOption = ApiKeyGroupOption
 
 const options: GroupOption[] = [
   {
@@ -103,6 +100,91 @@ function getCommandItem(label: string): HTMLElement {
   }
   return item
 }
+
+describe('Group request history', () => {
+  const samples = Array.from({ length: 12 }, (_, i) => ({
+    at: 1700000000 + i,
+    ok: i !== 8,
+  }))
+  const measured = [
+    {
+      ...options[1],
+      health: { samples, ttft_ms: 1240 },
+      catalog: {
+        providers: new Map([['OpenAI', 'OpenAI']]),
+        models: ['gpt-4o'],
+      },
+    },
+    {
+      ...options[2],
+      health: { samples: samples.slice(4) },
+      catalog: {
+        providers: new Map([['Google', 'Gemini.Color']]),
+        models: ['gemini-flash'],
+      },
+    },
+    { value: 'empty', label: 'empty', healthLoaded: true },
+    {
+      value: 'fast',
+      label: 'fast',
+      health: { samples: samples.map((sample) => ({ ...sample, ok: true })) },
+    },
+  ]
+
+  test('aligns partial history to the right and reveals individual outcomes without changing group', async () => {
+    render(<Harness initialValue='default' options={measured} />)
+    const trigger = getTrigger()
+    expect(trigger).toHaveTextContent('91.67%')
+    expect(trigger).toHaveTextContent('1.24s')
+    const bar = within(trigger).getByRole('img', { name: /Last 12 requests/ })
+    expect(bar.children).toHaveLength(20)
+    const newest = vi.spyOn(bar.children[19], 'getBoundingClientRect')
+    const earlier = vi.spyOn(bar.children[17], 'getBoundingClientRect')
+    await userEvent.hover(bar.children[19])
+    expect(await screen.findByText('4 succeeded · 1 failed')).toBeVisible()
+    expect(newest).toHaveBeenCalled()
+    expect(earlier).not.toHaveBeenCalled()
+    await userEvent.hover(bar.children[17])
+    expect(screen.getByText('2 succeeded · 0 failed')).toBeVisible()
+    expect(earlier).toHaveBeenCalled()
+    await userEvent.hover(bar.children[16])
+    expect(screen.getByText('No data')).toBeVisible()
+    await userEvent.click(bar.children[19])
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.unhover(bar.children[19])
+    fireEvent.click(trigger)
+    expect(getCommandItem('vip')).toHaveTextContent('87.5%')
+    expect(getCommandItem('vip')).toHaveTextContent('Last 8 requests')
+    expect(getCommandItem('empty')).toHaveTextContent('No data')
+    const segment = within(getCommandItem('vip')).getByRole('img', {
+      name: /Last 8 requests/,
+    }).children[19]
+    fireEvent.click(segment)
+    expect(screen.getByTestId('selected-group')).toHaveTextContent('default')
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  test('ranks measured groups before sparse ones and searches supported models', async () => {
+    render(<Harness initialValue='default' options={measured} />)
+    fireEvent.click(getTrigger())
+    const rank = screen.getByRole('button', { name: 'Sort by success rate' })
+    fireEvent.click(rank)
+    expect(rank).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('fast')
+    fireEvent.input(screen.getByPlaceholderText('Search...'), {
+      target: { value: 'Gemini-flash' },
+    })
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByRole('option')).toHaveTextContent('vip')
+    fireEvent.input(screen.getByPlaceholderText('Search...'), {
+      target: { value: '' },
+    })
+    await userEvent.click(screen.getByRole('combobox', { name: 'All Vendors' }))
+    await userEvent.click(await screen.findByText('Google'))
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    expect(screen.getByRole('option')).toHaveTextContent('vip')
+  })
+})
 
 describe('API key group combobox Auto effect', () => {
   test('wraps long group names and descriptions in both the selection and options', () => {

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Check, ChevronsUpDown } from 'lucide-react'
+import { ArrowDownWideNarrow, Check, ChevronsUpDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -34,14 +34,25 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useMediaQuery } from '@/hooks'
+import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 
+import { groupSuccessRate } from '../lib/group-health'
+import type { GroupHealth } from '../types'
 import {
   AUTO_GROUP_FRAME_CLASS_NAME,
   AutoGroupFlowBorder,
   GroupRatioBadge,
 } from './auto-group-visuals'
+import { GroupHealthBar } from './group-health'
 
 export type ApiKeyGroupOption = {
   value: string
@@ -49,6 +60,62 @@ export type ApiKeyGroupOption = {
   desc?: string
   originalRatio?: number | null
   ratio?: number | string
+  health?: GroupHealth
+  healthLoaded?: boolean
+  catalog?: { providers: Map<string, string>; models: string[] }
+}
+
+export function GroupProviderIcons(props: { option?: ApiKeyGroupOption }) {
+  const providers = props.option?.catalog?.providers
+  if (!providers?.size) return null
+  return (
+    <span className='inline-flex shrink-0 items-center gap-1'>
+      {[...providers].slice(0, 3).map(([name, icon]) => (
+        <span key={name} title={name} className='inline-flex'>
+          {getLobeIcon(icon || name, 16)}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function GroupDetails(props: {
+  option: ApiKeyGroupOption
+  selected?: boolean
+  compact?: boolean
+  reduced: boolean
+}) {
+  const { option } = props
+  const auto = option.value === 'auto'
+  return (
+    <span className='flex min-w-0 flex-1 flex-col gap-1 text-start'>
+      <span className='flex min-w-0 items-center gap-2'>
+        <GroupProviderIcons option={option} />
+        <span className='min-w-0 font-medium [overflow-wrap:anywhere] whitespace-normal'>
+          {option.label}
+        </span>
+        {props.selected && (
+          <Check aria-hidden='true' className='size-4 shrink-0' />
+        )}
+        <span className='ms-auto shrink-0'>
+          <GroupRatioBadge
+            ratio={option.ratio}
+            originalRatio={option.originalRatio}
+            isAuto={auto}
+            shouldReduceMotion={props.reduced}
+          />
+        </span>
+      </span>
+      {option.desc && option.desc !== option.label && (
+        <span className='text-muted-foreground text-xs font-normal [overflow-wrap:anywhere] whitespace-normal'>
+          {option.desc}
+        </span>
+      )}
+      {!auto && !props.compact && (option.healthLoaded || option.health) && (
+        <GroupHealthBar group={option.label} health={option.health} />
+      )}
+    </span>
+  )
 }
 
 type ApiKeyGroupComboboxProps = {
@@ -70,35 +137,100 @@ type ApiKeyGroupOptionsProps = {
 }
 
 /**
- * Searchable group list shared by the edit drawer combobox and the inline
+ * Searchable group list shared by the dialog combobox and the inline
  * table-cell switcher, so Auto styling and ratio badges stay in one place.
  */
 export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
   const { t } = useTranslation()
   const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const [provider, setProvider] = useState('')
+  const [ranked, setRanked] = useState(false)
+  const providers = useMemo(
+    () =>
+      [
+        ...new Set(
+          props.options.flatMap((option) => [
+            ...(option.catalog?.providers.keys() ?? []),
+          ])
+        ),
+      ].sort(),
+    [props.options]
+  )
+  const hasHealth = props.options.some(
+    (option) => option.health?.samples.length
+  )
   const filteredOptions = useMemo(() => {
     const search = props.searchValue.trim().toLowerCase()
-    if (!search) return props.options
-
-    return props.options.filter((option) => {
+    const filtered = props.options.filter((option) => {
+      if (provider && !option.catalog?.providers.has(provider)) return false
+      if (!search) return true
       const ratioText = String(option.ratio ?? '').toLowerCase()
       return (
         option.value.toLowerCase().includes(search) ||
         option.label.toLowerCase().includes(search) ||
         option.desc?.toLowerCase().includes(search) ||
+        option.catalog?.models.some((model) => model.includes(search)) ||
+        [...(option.catalog?.providers.keys() ?? [])].some((name) =>
+          name.toLowerCase().includes(search)
+        ) ||
         ratioText.includes(search)
       )
     })
-  }, [props.options, props.searchValue])
+    if (ranked) {
+      filtered.sort(
+        (a, b) => groupSuccessRate(b.health) - groupSuccessRate(a.health)
+      )
+    }
+    return filtered
+  }, [props.options, props.searchValue, provider, ranked])
 
   return (
-    <Command shouldFilter={false}>
-      <CommandInput
-        placeholder={t('Search...')}
-        value={props.searchValue}
-        onValueChange={props.onSearchValueChange}
-      />
-      <CommandList className='max-h-[360px]'>
+    <Command shouldFilter={false} className='max-h-[var(--available-height)]'>
+      <div className='flex shrink-0 items-center gap-1 pe-1 [&>[data-slot=command-input-wrapper]]:min-w-0 [&>[data-slot=command-input-wrapper]]:flex-1'>
+        <CommandInput
+          placeholder={t('Search...')}
+          value={props.searchValue}
+          onValueChange={props.onSearchValueChange}
+        />
+        {providers.length > 0 && (
+          <Select
+            value={provider}
+            onValueChange={(value) => setProvider(value ?? '')}
+          >
+            <SelectTrigger
+              size='sm'
+              aria-label={t('All Vendors')}
+              className='mt-1 max-w-[36%] border-none text-xs'
+            >
+              <SelectValue>{provider || t('All Vendors')}</SelectValue>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              <SelectItem value=''>{t('All Vendors')}</SelectItem>
+              {providers.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {hasHealth && (
+          <Button
+            type='button'
+            variant={ranked ? 'secondary' : 'ghost'}
+            size='sm'
+            aria-label={t('Sort by success rate')}
+            title={t('Sort by success rate')}
+            aria-pressed={ranked}
+            className='mt-1 text-xs'
+            onClick={() => setRanked(!ranked)}
+          >
+            <ArrowDownWideNarrow />
+            <span className='hidden sm:inline'>{t('Success rate')}</span>
+          </Button>
+        )}
+      </div>
+      <CommandList className='max-h-[min(420px,50dvh)] min-h-0 overscroll-contain'>
         <CommandEmpty>{t('No group found.')}</CommandEmpty>
         <CommandGroup>
           {filteredOptions.map((option) => {
@@ -111,7 +243,7 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
                 data-auto-group-effect={isAutoOption ? 'option' : undefined}
                 onSelect={() => props.onSelect(option.value)}
                 className={cn(
-                  'data-[selected=true]:bg-muted items-start gap-3 rounded-lg px-3 py-3 transition-colors',
+                  'data-[selected=true]:bg-muted items-start rounded-lg px-3 py-2.5 transition-colors [&>svg]:hidden',
                   isAutoOption &&
                     cn(
                       AUTO_GROUP_FRAME_CLASS_NAME,
@@ -124,34 +256,37 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
                     shouldReduceMotion={shouldReduceMotion}
                   />
                 )}
-                <Check
-                  aria-hidden='true'
-                  className={cn(
-                    'mt-0.5 size-4',
-                    props.value === option.value ? 'opacity-100' : 'opacity-0'
-                  )}
-                />
-                <span className='min-w-0 flex-1'>
-                  <span className='block font-medium [overflow-wrap:anywhere] whitespace-normal'>
-                    {option.label}
-                  </span>
-                  {option.desc && (
-                    <span className='text-muted-foreground block text-xs [overflow-wrap:anywhere] whitespace-normal'>
-                      {option.desc}
-                    </span>
-                  )}
-                </span>
-                <GroupRatioBadge
-                  ratio={option.ratio}
-                  originalRatio={option.originalRatio}
-                  isAuto={isAutoOption}
-                  shouldReduceMotion={shouldReduceMotion}
+                <GroupDetails
+                  option={option}
+                  selected={props.value === option.value}
+                  reduced={shouldReduceMotion}
                 />
               </CommandItem>
             )
           })}
         </CommandGroup>
       </CommandList>
+      {hasHealth && (
+        <div className='text-muted-foreground shrink-0 border-t px-3 py-2 text-[11px]'>
+          <div className='mb-1 flex flex-wrap gap-x-3 gap-y-1'>
+            <span className='inline-flex items-center gap-1'>
+              <span className='size-2 rounded-xs bg-emerald-600 dark:bg-emerald-500' />
+              {t('Success')}
+            </span>
+            <span className='inline-flex items-center gap-1'>
+              <span className='size-2 rounded-xs bg-amber-500' />
+              {t('Fluctuating')}
+            </span>
+            <span className='inline-flex items-center gap-1'>
+              <span className='size-2 rounded-xs bg-red-500' />
+              {t('Failed')}
+            </span>
+          </div>
+          {t(
+            'Last 100 requests, including failures. Up to 5 per block, newest on the right.'
+          )}
+        </div>
+      )}
     </Command>
   )
 }
@@ -205,26 +340,15 @@ export function ApiKeyGroupCombobox({
         {isAutoSelected && (
           <AutoGroupFlowBorder shouldReduceMotion={shouldReduceMotion} />
         )}
-        <span className='flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-3'>
-          <span className='min-w-0 flex-1'>
-            <span className='block font-medium [overflow-wrap:anywhere] whitespace-normal'>
-              {selectedOption?.label || placeholder || t('Select a group')}
-            </span>
-            {selectedOption?.desc && (
-              <span className='text-muted-foreground block text-[11px] [overflow-wrap:anywhere] whitespace-normal sm:text-xs'>
-                {selectedOption.desc}
-              </span>
-            )}
-          </span>
-          <span className='hidden shrink-0 sm:block'>
-            <GroupRatioBadge
-              ratio={selectedOption?.ratio}
-              originalRatio={selectedOption?.originalRatio}
-              isAuto={isAutoSelected}
-              shouldReduceMotion={shouldReduceMotion}
-            />
-          </span>
-        </span>
+        {selectedOption ? (
+          <GroupDetails
+            option={selectedOption}
+            compact={open}
+            reduced={shouldReduceMotion}
+          />
+        ) : (
+          <span>{placeholder || t('Select a group')}</span>
+        )}
         <ChevronsUpDown
           aria-hidden='true'
           className='size-4 shrink-0 opacity-50'
