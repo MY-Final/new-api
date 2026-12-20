@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -186,13 +185,6 @@ func TestPerfMetricsRoutePermissions(t *testing.T) {
 		{"group-profile", groupHealth, "profile:read", common.RoleCommonUser, http.StatusForbidden},
 		{"group-key", groupHealth, "api_key:read", common.RoleCommonUser, http.StatusOK},
 		{"categories-guest", "/api/token/group-categories", "", 0, http.StatusUnauthorized},
-		{"status-guest", "/api/channel-status", "", 0, http.StatusUnauthorized},
-		{"status-read", "/api/channel-status?hours=168", "channel_status:read", common.RoleRootUser, http.StatusOK},
-		{"status-unrelated", "/api/channel-status", "profile:read", common.RoleRootUser, http.StatusForbidden},
-		{"status-admin-read", "/api/channel-status/admin", "channel_status:read", common.RoleRootUser, http.StatusOK},
-		{"visibility-member", "/api/channel-status/visibility", "channel_status:read", common.RoleCommonUser, http.StatusForbidden},
-		{"visibility-guest", "/api/channel-status/visibility", "", 0, http.StatusUnauthorized},
-		{"admin-status-guest", "/api/channel-status/admin", "", 0, http.StatusUnauthorized},
 		{"categories-profile", "/api/token/group-categories", "profile:read", common.RoleCommonUser, http.StatusForbidden},
 		{"categories-key", "/api/token/group-categories", "api_key:read", common.RoleCommonUser, http.StatusOK},
 	} {
@@ -217,154 +209,19 @@ func TestPerfMetricsRoutePermissions(t *testing.T) {
 	}
 }
 
-func TestChannelStatusVisibilityScopes(t *testing.T) {
-	setupRelayRouterTestDB(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.Channel{}))
+func TestRetiredChannelStatusRoutes(t *testing.T) {
 	engine := gin.New()
 	SetApiRouter(engine)
-	user := model.User{Username: "status-owner", AffCode: "status-owner", Role: common.RoleRootUser, Group: "default", Status: common.UserStatusEnabled}
-	require.NoError(t, model.DB.Create(&user).Error)
-	_, err := service.NormalizeAccessTokenScopes(user.Id, common.RoleCommonUser, []string{"channel_status:write"})
-	require.ErrorIs(t, err, service.ErrAccessTokenScopeForbidden)
-	const path = "/api/channel-status/visibility"
-	for _, tc := range []struct {
-		scope, method    string
-		expired, revoked bool
-		want             int
-	}{
-		{scope: "channel_status:read", method: http.MethodGet, want: http.StatusOK},
-		{scope: "channel_status:read", method: http.MethodPut, want: http.StatusForbidden},
-		{scope: "channel_status:write", method: http.MethodGet, want: http.StatusForbidden},
-		{scope: "channel:write", method: http.MethodPut, want: http.StatusForbidden},
-		{scope: "channel_status:write", method: http.MethodPut, expired: true, want: http.StatusUnauthorized},
-		{scope: "channel_status:write", method: http.MethodPut, revoked: true, want: http.StatusUnauthorized},
-		{scope: "channel_status:write", method: http.MethodPut, want: http.StatusOK},
-	} {
-		suffix, err := common.GenerateRandomCharsKey(43)
-		require.NoError(t, err)
-		raw := model.AccessTokenPrefix + suffix
-		scopes, err := service.NormalizeAccessTokenScopes(user.Id, user.Role, []string{tc.scope})
-		require.NoError(t, err)
-		grant := model.UserAccessToken{Name: "status", TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
-		if tc.expired {
-			grant.ExpiresAt = time.Now().Unix() - 1
-		}
-		require.NoError(t, grant.SetScopes(scopes))
-		require.NoError(t, model.CreateUserAccessToken(user.Id, &grant, service.AccessTokenMaxPerUser))
-		if tc.revoked {
-			_, err = model.DeleteUserAccessToken(user.Id, grant.Id)
-			require.NoError(t, err)
-		}
-		req := httptest.NewRequest(tc.method, path, strings.NewReader(`{"selected":[]}`))
-		req.Header.Set("Authorization", "Bearer "+raw)
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		require.Equal(t, tc.want, w.Code, "%+v", tc)
-		if tc.want == http.StatusOK {
-			require.Contains(t, w.Body.String(), `"success":true`)
-		}
-		var rows []model.Option
-		require.NoError(t, model.DB.Where(&model.Option{Key: model.ChannelStatusVisibilityOption}).Find(&rows).Error)
-		if tc.want == http.StatusOK && tc.method == http.MethodPut {
-			require.Len(t, rows, 1)
-			assert.Equal(t, "[]", rows[0].Value)
-		} else {
-			assert.Empty(t, rows)
-		}
-	}
-}
-
-func TestChannelStatusPolicyAndUsageScopes(t *testing.T) {
-	setupRelayRouterTestDB(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.UserAccessToken{}, &model.AuditLog{}, &model.Channel{}, &model.Log{}))
-	require.NoError(t, model.EnsureLegacyAccessTokenRetireAt(time.Now().Unix()))
-	legacy := "status-legacy-token"
-	user := model.User{Username: "policy-owner", AffCode: "policy-owner", Role: common.RoleRootUser, Group: "default", Status: common.UserStatusEnabled, AccessToken: &legacy}
-	require.NoError(t, model.DB.Create(&user).Error)
-	engine := gin.New()
-	SetApiRouter(engine)
-	for _, scope := range []string{"channel_status:probe", "channel_status:history", "channel_status:group_probe_schedule"} {
-		_, err := service.NormalizeAccessTokenScopes(user.Id, user.Role, []string{scope})
-		require.ErrorIs(t, err, service.ErrAccessTokenScopeInvalid)
-	}
-	for _, path := range []string{"probe", "probes", "probe/batch", "history", "history/retention", "group-probes", "group-probes/run", "group-probes/clear"} {
+	for _, path := range []string{"", "/admin", "/usage", "/policy", "/visibility", "/probe", "/probes", "/probe/batch", "/history", "/history/retention", "/group-probes", "/group-probes/run", "/group-probes/clear"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
 			w := httptest.NewRecorder()
-			engine.ServeHTTP(w, httptest.NewRequest(method, "/api/channel-status/"+path, nil))
+			engine.ServeHTTP(w, httptest.NewRequest(method, "/api/channel-status"+path, nil))
 			assert.Equal(t, http.StatusNotFound, w.Code, "%s %s", method, path)
 		}
 	}
-	const body = `{"healthy":99,"warning":80,"critical":60,"min_samples":2,"slow_ms":1000,"critical_ms":2000,"ignored_errors":[],"smart_min_samples":3,"probe_idle":false}`
-	for _, tc := range []struct {
-		method, path, scope string
-		want                int
-	}{
-		{http.MethodGet, "policy", "", http.StatusForbidden},
-		{http.MethodGet, "usage", "", http.StatusForbidden},
-		{http.MethodPut, "policy", "", http.StatusForbidden},
-		{http.MethodGet, "policy", "channel_status:write", http.StatusForbidden},
-		{http.MethodGet, "usage", "channel:read", http.StatusForbidden},
-		{http.MethodPut, "policy", "channel_status:read", http.StatusForbidden},
-		{http.MethodPut, "policy", "channel:write", http.StatusForbidden},
-		{http.MethodGet, "usage", "channel_status:read", http.StatusOK},
-		{http.MethodPut, "policy", "channel_status:write", http.StatusOK},
-		{http.MethodGet, "policy", "channel_status:read", http.StatusOK},
-	} {
-		raw := legacy
-		if tc.scope != "" {
-			suffix, err := common.GenerateRandomCharsKey(43)
-			require.NoError(t, err)
-			raw = model.AccessTokenPrefix + suffix
-			grant := model.UserAccessToken{Name: "policy", TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
-			require.NoError(t, grant.SetScopes([]string{tc.scope}))
-			require.NoError(t, model.CreateUserAccessToken(user.Id, &grant, service.AccessTokenMaxPerUser))
-		}
-		req := httptest.NewRequest(tc.method, "/api/channel-status/"+tc.path, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+raw)
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		require.Equal(t, tc.want, w.Code, "%+v: %s", tc, w.Body.String())
-		if tc.want == http.StatusForbidden {
-			assert.Contains(t, w.Body.String(), "ACCESS_TOKEN_SCOPE_DENIED")
-		} else {
-			assert.Contains(t, w.Body.String(), `"success":true`)
-		}
-	}
-}
-
-func TestChannelStatusMemberSession(t *testing.T) {
-	setupRelayRouterTestDB(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.UserSession{}, &model.AuditLog{}, &model.Channel{}, &model.Log{}))
-	user := model.User{Username: "status-member", AffCode: "status-member", Role: common.RoleCommonUser, Group: "default", Status: common.UserStatusEnabled}
-	require.NoError(t, model.DB.Create(&user).Error)
-	now := time.Now().Unix()
-	session := &model.UserSession{SID: "status-member-session", UserID: user.Id, Version: 1, UserAuthVersion: user.AuthVersion, Status: model.UserSessionStatusActive, RefreshHash: "status-test", LoginMethod: "password", LastActiveAt: now, ExpiresAt: now + 3600}
-	require.NoError(t, model.CreateUserSession(session))
-	access, _, err := service.IssueAccessToken(service.AuthIdentity{UserID: user.Id, SessionID: session.SID, UserAuthVersion: user.AuthVersion, SessionVersion: session.Version})
-	require.NoError(t, err)
-	engine := gin.New()
-	SetApiRouter(engine)
-	for _, tc := range []struct {
-		method, path string
-		want         int
-	}{
-		{http.MethodGet, "/api/channel-status", http.StatusOK},
-		{http.MethodGet, "/api/channel-status?hours=recent", http.StatusOK},
-		{http.MethodGet, "/api/channel-status/admin", http.StatusForbidden},
-		{http.MethodGet, "/api/channel-status/usage", http.StatusForbidden},
-		{http.MethodGet, "/api/channel-status/policy", http.StatusForbidden},
-		{http.MethodPut, "/api/channel-status/policy", http.StatusForbidden},
-		{http.MethodGet, "/api/channel-status/visibility", http.StatusForbidden},
-		{http.MethodPut, "/api/channel-status/visibility", http.StatusForbidden},
-	} {
-		req := httptest.NewRequest(tc.method, tc.path, nil)
-		req.Header.Set("Authorization", "Bearer "+access)
-		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, req)
-		assert.Equal(t, tc.want, w.Code, "%s %s", tc.method, tc.path)
-		assert.Contains(t, w.Header().Get("Cache-Control"), "no-store")
+	for _, scope := range []string{"read", "write", "probe", "history", "group_probe_schedule"} {
+		_, err := service.NormalizeAccessTokenScopes(1, common.RoleRootUser, []string{"channel_status:" + scope})
+		assert.ErrorIs(t, err, service.ErrAccessTokenScopeInvalid)
 	}
 }
 
@@ -377,7 +234,7 @@ func TestForkManagementRoutesRequireSession(t *testing.T) {
 	require.NoError(t, err)
 	raw := model.AccessTokenPrefix + suffix
 	token := model.UserAccessToken{Name: "fork management", TokenHash: model.AccessTokenFingerprint(raw), TokenHint: model.AccessTokenHint(raw)}
-	require.NoError(t, token.SetScopes([]string{"billing:read", "profile:read", "option:write", "channel_status:read", "channel_status:write"}))
+	require.NoError(t, token.SetScopes([]string{"billing:read", "profile:read", "option:write"}))
 	require.NoError(t, model.CreateUserAccessToken(user.Id, &token, service.AccessTokenMaxPerUser))
 	engine := gin.New()
 	SetApiRouter(engine)

@@ -49,7 +49,6 @@ const DEFAULT_SIDEBAR_MODULES: SidebarModulesAdminConfig = {
     enabled: true,
     detail: true,
     token: true,
-    channel_status: true,
     log: true,
     audit: true,
     midjourney: true,
@@ -98,6 +97,7 @@ const mergeWithDefaultSidebarModules = (
   )
 
   delete merged.chat.intelligence
+  delete merged.console.channel_status
   return merged
 }
 
@@ -115,7 +115,6 @@ const URL_TO_CONFIG_MAP: Record<string, { section: string; module: string }> = {
   '/dashboard/models': { section: 'console', module: 'detail' },
   '/dashboard/users': { section: 'console', module: 'detail' },
   '/keys': { section: 'console', module: 'token' },
-  '/channel-status': { section: 'console', module: 'channel_status' },
   '/usage-logs': { section: 'console', module: 'log' },
   '/usage-logs/common': { section: 'console', module: 'log' },
   '/usage-logs/audit': { section: 'console', module: 'audit' },

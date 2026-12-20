@@ -112,7 +112,7 @@ async function searchEntriesFor(role: number, sidebarModulesAdmin = '') {
 test('regular users only find their own console pages in search', async () => {
   const entries = await searchEntriesFor(ROLE.USER)
 
-  expect(entries).toContain('Channel status')
+  expect(entries).not.toContain('Channel status')
   expect(entries).toEqual(
     expect.arrayContaining(['API Keys', 'Usage Logs', 'Wallet', 'Profile'])
   )
@@ -133,6 +133,8 @@ test('admins find admin pages in search but not super admin pages', async () => 
 test('super admins find Request processing in the relay section', async () => {
   const entries = await searchEntriesFor(ROLE.SUPER_ADMIN)
 
+  expect(entries).not.toContain('Channel status')
+  expect(entries).not.toContain('Channel health checks')
   expect(entries).toEqual(expect.arrayContaining(superAdminEntries))
   expect(entries.indexOf('Request processing')).toBeGreaterThan(
     entries.indexOf('Public Relay')
@@ -146,7 +148,7 @@ test('pages hidden in the sidebar settings stay out of search', async () => {
   const entries = await searchEntriesFor(
     ROLE.USER,
     JSON.stringify({
-      console: { channel_status: false },
+      console: { channel_status: true },
       personal: { enabled: true, topup: false },
     })
   )

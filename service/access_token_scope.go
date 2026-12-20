@@ -53,10 +53,6 @@ func accessTokenEdit(description string) authz.ActionDefinition {
 // Casbin permission. Casbin resources come from authz.Catalog() at runtime and
 // must never be duplicated here.
 var accessTokenStaticResources = []AccessTokenResource{
-	{Resource: "channel_status", LabelKey: "Channel status", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View channel availability."),
-		accessTokenEdit("User dashboard visibility"),
-	}},
 	{Resource: "coding_tools", LabelKey: "Coding tools", group: AccessTokenGroupPersonal, minRole: common.RoleCommonUser, Actions: []authz.ActionDefinition{
 		{Action: "configure", LabelKey: "Configure", DescriptionKey: "Configure only this desktop installation's coding tools."},
 	}},
@@ -136,15 +132,6 @@ func AccessTokenCatalog(userID, role int) []AccessTokenCatalogGroup {
 			continue
 		}
 		resource.Actions = slices.Clone(resource.Actions)
-		if resource.Resource == "channel_status" {
-			if !authz.Can(userID, role, authz.ChannelRead) {
-				continue
-			}
-			write := authz.Can(userID, role, authz.ChannelWrite)
-			resource.Actions = slices.DeleteFunc(resource.Actions, func(action authz.ActionDefinition) bool {
-				return action.Action != authz.ActionRead && !(write && action.Action == authz.ActionWrite)
-			})
-		}
 		resources[resource.group] = append(resources[resource.group], resource)
 	}
 	if role >= common.RoleAdminUser {

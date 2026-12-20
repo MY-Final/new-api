@@ -38,7 +38,6 @@ import {
   Layers,
   ListTodo,
   MessageSquare,
-  MonitorCheck,
   PanelsTopLeft,
   PlugZap,
   Radio,
@@ -56,14 +55,12 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import type { SidebarBadges, SidebarData } from '@/components/layout/types'
-import { canReadChannelHealth } from '@/features/channel-status/permissions'
 import { useCustomPages } from '@/features/custom-pages/hooks/use-custom-pages'
 import { customPageIcon } from '@/features/custom-pages/lib/icons'
 import { useTicketUnread } from '@/features/tickets/hooks/use-ticket-unread'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
-import { useAuthStore } from '@/stores/auth-store'
 
 /**
  * Root navigation groups for the application sidebar.
@@ -75,9 +72,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { t, i18n } = useTranslation()
   const { links: customPageLinks } = useCustomPages()
   const tickets = useTicketUnread()
-  const canReadHealth = useAuthStore((state) =>
-    canReadChannelHealth(state.auth.user)
-  )
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   // A page embedded beside the wallet already has a permanent entry point;
   // repeating it in the sidebar only splits where users look for the shop.
@@ -143,12 +137,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           title: t('API Keys'),
           url: '/keys',
           icon: Key,
-        },
-        {
-          title: t('Channel status'),
-          url: '/channel-status',
-          activeUrls: ['/channel-status/'],
-          icon: MonitorCheck,
         },
         {
           title: t('Usage Logs'),
@@ -264,18 +252,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           url: '/channels',
           icon: Radio,
         },
-        ...(canReadHealth
-          ? [
-              {
-                title: t('Channel health checks'),
-                url: '/channel-health',
-                activeUrls: ['/channel-health/'],
-                configUrls: ['/channels'],
-                icon: MonitorCheck,
-                requiredRole: ROLE.ADMIN,
-              },
-            ]
-          : []),
         {
           title: t('Group management'),
           url: '/groups',

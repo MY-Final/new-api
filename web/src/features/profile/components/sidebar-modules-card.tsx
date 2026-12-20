@@ -100,11 +100,6 @@ export function SidebarModulesCard() {
           description: t('API token management'),
         },
         {
-          key: 'channel_status',
-          title: t('Channel status'),
-          description: t('View channel availability.'),
-        },
-        {
           key: 'log',
           title: t('Usage Logs'),
           description: t('API usage records'),
@@ -212,6 +207,10 @@ export function SidebarModulesCard() {
     setLoading(true)
     try {
       const next = { ...config }
+      if (next.console) {
+        next.console = { ...next.console }
+        delete next.console.channel_status
+      }
       if (next.chat) {
         next.chat = { ...next.chat }
         delete next.chat.intelligence

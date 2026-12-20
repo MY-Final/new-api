@@ -256,15 +256,11 @@ func SyncOptions(frequency int) {
 	}
 }
 
-const ChannelStatusVisibilityOption = "ChannelStatusVisibility"
-const ChannelStatusPolicyOption = "ChannelStatusPolicy"
-
 func isPrivateChannelOption(key string) bool {
 	key = strings.TrimSpace(key)
-	// Retired schedules can still exist on upgraded installations. Never expose
-	// them through generic option APIs or allow updates that could run on rollback.
-	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, ChannelStatusVisibilityOption) ||
-		strings.EqualFold(key, ChannelStatusPolicyOption) || strings.EqualFold(key, "ChannelStatusProbes") ||
+	// Keep retired monitoring options private on upgrades and rollbacks.
+	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, "ChannelStatusVisibility") ||
+		strings.EqualFold(key, "ChannelStatusPolicy") || strings.EqualFold(key, "ChannelStatusProbes") ||
 		strings.EqualFold(key, "ChannelStatusProbeHistory") || strings.EqualFold(key, "GroupProbeState")
 }
 

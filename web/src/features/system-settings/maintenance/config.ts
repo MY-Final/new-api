@@ -72,7 +72,6 @@ export const SIDEBAR_MODULES_DEFAULT: SidebarModulesAdminConfig = {
     enabled: true,
     detail: true,
     token: true,
-    channel_status: true,
     log: true,
     audit: true,
     midjourney: true,
@@ -229,6 +228,7 @@ export function parseSidebarModulesAdmin(
         ([moduleKey, moduleValue]) => {
           if (moduleKey === 'enabled') return
           if (sectionKey === 'chat' && moduleKey === 'intelligence') return
+          if (sectionKey === 'console' && moduleKey === 'channel_status') return
           sectionConfig[moduleKey] = toBoolean(
             moduleValue,
             defaultSection[moduleKey] ?? true

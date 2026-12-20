@@ -42,8 +42,6 @@ import { Route as authUserResetRouteImport } from './routes/(auth)/user/reset'
 import { Route as AuthenticatedAffiliateRebatesIndexRouteImport } from './routes/_authenticated/affiliate-rebates/index'
 import { Route as AuthenticatedCanvasHistoryIndexRouteImport } from './routes/_authenticated/canvas-history/index'
 import { Route as AuthenticatedCanvasIndexRouteImport } from './routes/_authenticated/canvas/index'
-import { Route as AuthenticatedChannelHealthIndexRouteImport } from './routes/_authenticated/channel-health/index'
-import { Route as AuthenticatedChannelStatusIndexRouteImport } from './routes/_authenticated/channel-status/index'
 import { Route as AuthenticatedChannelsIndexRouteImport } from './routes/_authenticated/channels/index'
 import { Route as AuthenticatedChatChatIdRouteImport } from './routes/_authenticated/chat/$chatId'
 import { Route as AuthenticatedDashboardIndexRouteImport } from './routes/_authenticated/dashboard/index'
@@ -265,18 +263,6 @@ const AuthenticatedCanvasIndexRoute =
   AuthenticatedCanvasIndexRouteImport.update({
     id: '/canvas/',
     path: '/canvas/',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedChannelHealthIndexRoute =
-  AuthenticatedChannelHealthIndexRouteImport.update({
-    id: '/channel-health/',
-    path: '/channel-health/',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedChannelStatusIndexRoute =
-  AuthenticatedChannelStatusIndexRouteImport.update({
-    id: '/channel-status/',
-    path: '/channel-status/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedChannelsIndexRoute =
@@ -633,8 +619,6 @@ export interface FileRoutesByFullPath {
   '/affiliate-rebates/': typeof AuthenticatedAffiliateRebatesIndexRoute
   '/canvas-history/': typeof AuthenticatedCanvasHistoryIndexRoute
   '/canvas/': typeof AuthenticatedCanvasIndexRoute
-  '/channel-health/': typeof AuthenticatedChannelHealthIndexRoute
-  '/channel-status/': typeof AuthenticatedChannelStatusIndexRoute
   '/channels/': typeof AuthenticatedChannelsIndexRoute
   '/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/entertainment/': typeof AuthenticatedEntertainmentIndexRoute
@@ -720,8 +704,6 @@ export interface FileRoutesByTo {
   '/affiliate-rebates': typeof AuthenticatedAffiliateRebatesIndexRoute
   '/canvas-history': typeof AuthenticatedCanvasHistoryIndexRoute
   '/canvas': typeof AuthenticatedCanvasIndexRoute
-  '/channel-health': typeof AuthenticatedChannelHealthIndexRoute
-  '/channel-status': typeof AuthenticatedChannelStatusIndexRoute
   '/channels': typeof AuthenticatedChannelsIndexRoute
   '/dashboard': typeof AuthenticatedDashboardIndexRoute
   '/entertainment': typeof AuthenticatedEntertainmentIndexRoute
@@ -811,8 +793,6 @@ export interface FileRoutesById {
   '/_authenticated/affiliate-rebates/': typeof AuthenticatedAffiliateRebatesIndexRoute
   '/_authenticated/canvas-history/': typeof AuthenticatedCanvasHistoryIndexRoute
   '/_authenticated/canvas/': typeof AuthenticatedCanvasIndexRoute
-  '/_authenticated/channel-health/': typeof AuthenticatedChannelHealthIndexRoute
-  '/_authenticated/channel-status/': typeof AuthenticatedChannelStatusIndexRoute
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
   '/_authenticated/dashboard/': typeof AuthenticatedDashboardIndexRoute
   '/_authenticated/entertainment/': typeof AuthenticatedEntertainmentIndexRoute
@@ -901,8 +881,6 @@ export interface FileRouteTypes {
     | '/affiliate-rebates/'
     | '/canvas-history/'
     | '/canvas/'
-    | '/channel-health/'
-    | '/channel-status/'
     | '/channels/'
     | '/dashboard/'
     | '/entertainment/'
@@ -988,8 +966,6 @@ export interface FileRouteTypes {
     | '/affiliate-rebates'
     | '/canvas-history'
     | '/canvas'
-    | '/channel-health'
-    | '/channel-status'
     | '/channels'
     | '/dashboard'
     | '/entertainment'
@@ -1078,8 +1054,6 @@ export interface FileRouteTypes {
     | '/_authenticated/affiliate-rebates/'
     | '/_authenticated/canvas-history/'
     | '/_authenticated/canvas/'
-    | '/_authenticated/channel-health/'
-    | '/_authenticated/channel-status/'
     | '/_authenticated/channels/'
     | '/_authenticated/dashboard/'
     | '/_authenticated/entertainment/'
@@ -1378,20 +1352,6 @@ declare module '@tanstack/react-router' {
       path: '/canvas'
       fullPath: '/canvas/'
       preLoaderRoute: typeof AuthenticatedCanvasIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/channel-health/': {
-      id: '/_authenticated/channel-health/'
-      path: '/channel-health'
-      fullPath: '/channel-health/'
-      preLoaderRoute: typeof AuthenticatedChannelHealthIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/channel-status/': {
-      id: '/_authenticated/channel-status/'
-      path: '/channel-status'
-      fullPath: '/channel-status/'
-      preLoaderRoute: typeof AuthenticatedChannelStatusIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/channels/': {
@@ -1876,8 +1836,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAffiliateRebatesIndexRoute: typeof AuthenticatedAffiliateRebatesIndexRoute
   AuthenticatedCanvasHistoryIndexRoute: typeof AuthenticatedCanvasHistoryIndexRoute
   AuthenticatedCanvasIndexRoute: typeof AuthenticatedCanvasIndexRoute
-  AuthenticatedChannelHealthIndexRoute: typeof AuthenticatedChannelHealthIndexRoute
-  AuthenticatedChannelStatusIndexRoute: typeof AuthenticatedChannelStatusIndexRoute
   AuthenticatedChannelsIndexRoute: typeof AuthenticatedChannelsIndexRoute
   AuthenticatedDashboardIndexRoute: typeof AuthenticatedDashboardIndexRoute
   AuthenticatedEntertainmentIndexRoute: typeof AuthenticatedEntertainmentIndexRoute
@@ -1926,8 +1884,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedAffiliateRebatesIndexRoute,
   AuthenticatedCanvasHistoryIndexRoute: AuthenticatedCanvasHistoryIndexRoute,
   AuthenticatedCanvasIndexRoute: AuthenticatedCanvasIndexRoute,
-  AuthenticatedChannelHealthIndexRoute: AuthenticatedChannelHealthIndexRoute,
-  AuthenticatedChannelStatusIndexRoute: AuthenticatedChannelStatusIndexRoute,
   AuthenticatedChannelsIndexRoute: AuthenticatedChannelsIndexRoute,
   AuthenticatedDashboardIndexRoute: AuthenticatedDashboardIndexRoute,
   AuthenticatedEntertainmentIndexRoute: AuthenticatedEntertainmentIndexRoute,

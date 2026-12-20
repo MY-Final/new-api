@@ -120,10 +120,6 @@ export function SidebarModulesSection({
         title: t('Token management'),
         description: t('Create, revoke, and audit API tokens.'),
       },
-      channel_status: {
-        title: t('Channel status'),
-        description: t('View channel availability.'),
-      },
       log: {
         title: t('Usage logs'),
         description: t('Detailed request logs for investigations.'),
