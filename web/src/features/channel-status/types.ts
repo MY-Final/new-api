@@ -21,13 +21,7 @@ export type Target = {
   channel_name?: string
   models?: string[]
   groups?: string[]
-  last_probe?: { at: number; ok: boolean; model: string }
-  probe_supported?: boolean
-  probe_models?: string[]
-  probe_enabled?: boolean
-  group_check?: { at: number; ok: boolean; ttft_ms?: number }
   requests: Bucket[]
-  probes: Bucket[]
   recent: Bucket
   last_request_at?: number
   window_ttft_ms?: number

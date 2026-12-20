@@ -123,11 +123,6 @@ function PolicyForm(props: {
     ['min_samples', t('Minimum samples'), 10000],
     ['slow_ms', t('Slow TTFT (ms)'), 600000],
     ['critical_ms', t('Critical TTFT (ms)'), 600000],
-    [
-      'smart_min_samples',
-      t('Minimum samples to skip a probe on healthy traffic'),
-      5000,
-    ],
   ] as const
   return (
     <form
@@ -158,12 +153,6 @@ function PolicyForm(props: {
                   {t('First token')}
                 </h4>
               )}
-              {key === 'smart_min_samples' && (
-                <h4 className='col-span-full border-t pt-3 font-medium'>
-                  {t('Scheduled probes')} ·{' '}
-                  {t('Skip probes when recent traffic is healthy')}
-                </h4>
-              )}
               <div className='flex flex-col gap-1'>
                 <label htmlFor={key}>{label}</label>
                 <Input
@@ -190,20 +179,6 @@ function PolicyForm(props: {
             </Fragment>
           )
         })}
-        <Controller
-          control={form.control}
-          name='probe_idle'
-          render={({ field }) => (
-            <label className='flex items-center gap-2'>
-              <Checkbox
-                disabled={props.pending}
-                checked={field.value}
-                onCheckedChange={field.onChange}
-              />
-              {t('Probe idle channels')}
-            </label>
-          )}
-        />
         <fieldset className='col-span-full flex flex-wrap gap-3 border-t pt-2'>
           <legend className='font-medium'>{t('Excluded errors')}</legend>
           <Controller

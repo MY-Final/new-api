@@ -256,32 +256,16 @@ func SyncOptions(frequency int) {
 	}
 }
 
-const ChannelStatusProbesOption = "ChannelStatusProbes"
-const ChannelStatusProbeHistoryOption = "ChannelStatusProbeHistory"
 const ChannelStatusVisibilityOption = "ChannelStatusVisibility"
 const ChannelStatusPolicyOption = "ChannelStatusPolicy"
 
-// LockChannelStatusProbes serializes failure resets with schedule claims and edits.
-func LockChannelStatusProbes(tx *gorm.DB) (string, error) {
-	row := Option{Key: ChannelStatusProbesOption}
-	result := lockForUpdate(tx).Limit(1).Find(&row)
-	if result.Error != nil {
-		return "", result.Error
-	}
-	if result.RowsAffected != 0 && row.Value == "" {
-		return "", errors.New("invalid stored probe settings")
-	}
-	return row.Value, nil
-}
-
 func isPrivateChannelOption(key string) bool {
 	key = strings.TrimSpace(key)
-	if strings.EqualFold(key, "GroupProbeState") {
-		return true
-	}
-	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, ChannelStatusProbesOption) ||
-		strings.EqualFold(key, ChannelStatusVisibilityOption) || strings.EqualFold(key, ChannelStatusPolicyOption) ||
-		strings.EqualFold(key, ChannelStatusProbeHistoryOption)
+	// Retired schedules can still exist on upgraded installations. Never expose
+	// them through generic option APIs or allow updates that could run on rollback.
+	return strings.EqualFold(key, modelCategoriesOption) || strings.EqualFold(key, ChannelStatusVisibilityOption) ||
+		strings.EqualFold(key, ChannelStatusPolicyOption) || strings.EqualFold(key, "ChannelStatusProbes") ||
+		strings.EqualFold(key, "ChannelStatusProbeHistory") || strings.EqualFold(key, "GroupProbeState")
 }
 
 func validateOptionValue(key string, value string) error {

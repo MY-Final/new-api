@@ -264,7 +264,6 @@ func (data *channelStatus) aggregateTraffic(ctx context.Context, groups []string
 // adjacent to the full buckets. The 15-minute badge remains time-based.
 func (t *statusTarget) setRequestHistory(outcomes []model.StatusOutcome) {
 	t.Requests = make([]statusBucket, 20)
-	t.Probes = []statusBucket{}
 	t.WindowTtftMs, t.P50TtftMs, t.P95TtftMs, t.TimingSamples, t.LastRequestAt = 0, 0, 0, 0, 0
 	times := make([]int64, 0, len(outcomes))
 	for i, s := range outcomes {

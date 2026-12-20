@@ -12,8 +12,6 @@ export const policySchema = z
     slow_ms: latency,
     critical_ms: latency,
     ignored_errors: z.array(z.enum(exclusions)),
-    smart_min_samples: z.int().min(1).max(5000),
-    probe_idle: z.boolean(),
   })
   .refine((p) => p.healthy > p.warning && p.warning > p.critical, {
     path: ['warning'],
@@ -33,6 +31,4 @@ export const defaultPolicy: Policy = {
   slow_ms: 3000,
   critical_ms: 10000,
   ignored_errors: [...exclusions],
-  smart_min_samples: 5,
-  probe_idle: true,
 }

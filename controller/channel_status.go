@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -42,7 +41,6 @@ func (b *statusBucket) add(ok bool, first int64) {
 }
 
 type statusTarget struct {
-	GroupCheck      *groupProbeSummary    `json:"group_check,omitempty"`
 	LastRequestAt   int64                 `json:"last_request_at,omitempty"`
 	Group           string                `json:"group"`
 	Model           string                `json:"model"`
@@ -52,12 +50,7 @@ type statusTarget struct {
 	ChannelName     string                `json:"channel_name,omitempty"`
 	Models          []string              `json:"models,omitempty"`
 	Groups          []string              `json:"groups,omitempty"`
-	LastProbe       *statusProbeSample    `json:"last_probe,omitempty"`
-	ProbeSupported  bool                  `json:"probe_supported,omitempty"`
-	ProbeModels     []string              `json:"probe_models,omitempty"`
-	ProbeEnabled    bool                  `json:"probe_enabled,omitempty"`
 	Requests        []statusBucket        `json:"requests"`
-	Probes          []statusBucket        `json:"probes"`
 	Recent          statusBucket          `json:"recent"`
 	WindowTtftMs    float64               `json:"window_ttft_ms,omitempty"`
 	P50TtftMs       float64               `json:"p50_ttft_ms,omitempty"`
@@ -73,11 +66,10 @@ type statusTarget struct {
 }
 
 type channelStatus struct {
-	GroupProbesEnabled bool           `json:"group_probes_enabled,omitempty"`
-	Now                int64          `json:"now"`
-	Targets            []statusTarget `json:"targets"`
-	Policy             statusPolicy   `json:"policy"`
-	Logging            *statusLogging `json:"logging,omitempty"`
+	Now     int64          `json:"now"`
+	Targets []statusTarget `json:"targets"`
+	Policy  statusPolicy   `json:"policy"`
+	Logging *statusLogging `json:"logging,omitempty"`
 }
 
 type statusLogging struct {
@@ -268,23 +260,14 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 		}
 		slices.Sort(recentSelection)
 	}
-	var historyVersion int64
-	if !admin && !usage && hours != "recent" && common.RedisEnabled && common.RDB != nil {
-		historyVersion, err = statusProbeHistoryVersion(c.Request.Context())
-		if err != nil {
-			common.ApiErrorT(c, "Operation failed")
-			return
-		}
-	}
 	attribution := model.StatusAttribution(!admin && !usage && common.GetEnvOrDefaultBool("PUBLIC_STATUS_SMART_ATTRIBUTION", true))
-	key, _ := common.Marshal([]any{hours, admin, usage, groups, policy, recentSelection, historyVersion, attribution})
+	key, _ := common.Marshal([]any{hours, admin, usage, groups, policy, recentSelection, attribution})
 	value, err, _ := statusLoads.Do(string(key), func() (any, error) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 15*time.Second)
 		defer cancel()
-		// Only cache the user view, before applying personal rates. An admin
-		// refreshing after a manual probe must see its result immediately.
+		// Only cache the user view, before applying personal rates.
 		useCache := !admin && !usage && common.RedisEnabled && common.RDB != nil
-		cacheKey := "channel-status:v3:" + string(key)
+		cacheKey := "channel-status:v4:" + string(key)
 		if useCache {
 			var cached channelStatus
 			if raw, err := common.RDB.Get(ctx, cacheKey).Bytes(); err == nil && common.Unmarshal(raw, &cached) == nil && cached.Targets != nil {
@@ -305,7 +288,6 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 	}
 	data := value.(channelStatus)
 	data.Targets = slices.Clone(data.Targets)
-	data.GroupProbesEnabled = admin && groupProbesAvailable()
 	if admin || usage {
 		data.Logging = &statusLogging{Consume: common.LogConsumeEnabled, Errors: constant.ErrorLogEnabled}
 	}
@@ -316,9 +298,6 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 		})
 	}
 	settings, _ := common.GetContextKeyType[dto.UserSetting](c, constant.ContextKeyUserSetting)
-	if !admin && !usage && hours != "recent" && groupProbesAvailable() {
-		data.applyGroupProbes(c.Request.Context(), step)
-	}
 	for i := range data.Targets {
 		t := &data.Targets[i]
 		rate, ok := settings.GroupRates[t.Group]
@@ -331,7 +310,7 @@ func serveChannelStatus(c *gin.Context, admin, usage bool) {
 		common.ApiSuccess(c, data)
 		return
 	}
-	// Keep probe strategy and operator-only error rules out of the user API.
+	// Keep operator-only error rules out of the user API.
 	common.ApiSuccess(c, gin.H{"now": data.Now, "targets": data.Targets, "policy": gin.H{
 		"healthy": policy.Healthy, "warning": policy.Warning, "critical": policy.Critical,
 		"min_samples": policy.MinSamples, "slow_ms": policy.SlowMS, "critical_ms": policy.CriticalMS,
@@ -348,36 +327,9 @@ func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, 
 		return result, err
 	}
 	since := now - int64(count)*step
-	type probeKey struct {
-		channel int
-		model   string
-	}
-	byProbe := map[probeKey][]int{}
 	byRoute := map[model.StatusRoute]int{}
 	byChannel := make(map[int]int)
-	var channels map[int]*model.Channel
-	var state statusProbeState
 	recent := count == 1 && !usage && !admin
-	if !usage && !recent {
-		state, _, err = readStatusProbeState(ctx)
-		if err != nil {
-			return result, err
-		}
-	}
-	selected := make(map[int]string)
-	for _, target := range state.Settings.Targets {
-		selected[target.ChannelID] = target.Model
-	}
-	if admin {
-		var enabled []model.Channel
-		if err := model.DB.WithContext(ctx).Select("id", "type", "models", "test_model", "channel_info", "param_override", "model_mapping", "base_url", "setting", "settings", "header_override").Where("status = ?", common.ChannelStatusEnabled).Find(&enabled).Error; err != nil {
-			return result, err
-		}
-		channels = make(map[int]*model.Channel, len(enabled))
-		for i := range enabled {
-			channels[enabled[i].Id] = &enabled[i]
-		}
-	}
 	for _, r := range routes {
 		if recent && visible != nil && !visible[statusPair{r.Group, r.Model}] {
 			continue
@@ -404,9 +356,6 @@ func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, 
 			for j := range count {
 				t.Requests[j].At = since + int64(j)*step
 			}
-			if !usage && !recent {
-				t.Probes = slices.Clone(t.Requests)
-			}
 			result.Targets = append(result.Targets, t)
 		}
 		t := &result.Targets[i]
@@ -424,40 +373,10 @@ func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, 
 			}
 		}
 		byRoute[r.StatusRoute] = i
-		if !admin && !usage {
-			if state.Settings.Enabled && selected[r.ChannelID] == r.Model {
-				t.ProbeEnabled = true
-			}
-			key := probeKey{r.ChannelID, r.Model}
-			byProbe[key] = append(byProbe[key], i)
-		}
 	}
 	for i := range result.Targets {
 		t := &result.Targets[i]
 		slices.SortStableFunc(t.Categories, func(a, b model.CategoryLabel) int { return cmp.Compare(a.Sort, b.Sort) })
-		if ch := channels[t.ChannelID]; ch != nil {
-			// Keep an explicitly scheduled model stable. For new selections prefer
-			// the channel's test model, then the first supported model in its order.
-			for _, name := range t.Models {
-				if (statusProbeTarget{ch.Id, name}).supported(ch) {
-					t.ProbeModels = append(t.ProbeModels, name)
-				}
-			}
-			if len(t.ProbeModels) == 0 {
-				continue
-			}
-			t.ProbeSupported = true
-			candidates := []string{selected[ch.Id]}
-			if ch.TestModel != nil {
-				candidates = append(candidates, strings.TrimSpace(*ch.TestModel))
-			}
-			for _, name := range append(candidates, ch.GetModels()...) {
-				if slices.Contains(t.ProbeModels, name) {
-					t.Model = name
-					break
-				}
-			}
-		}
 	}
 	if err := result.aggregateTraffic(ctx, groups, byRoute, admin, usage, since, step, attribution); err != nil {
 		return result, err
@@ -474,37 +393,6 @@ func loadChannelStatus(ctx context.Context, groups []string, admin, usage bool, 
 				return result, err
 			}
 			t.setRequestHistory(outcomes)
-		}
-		return result, nil
-	}
-	if usage {
-		return result, nil
-	}
-	probes, err := loadStatusProbes(ctx, since)
-	if err != nil {
-		return result, err
-	}
-	for _, p := range probes {
-		if p.At < since || p.At > now {
-			continue
-		}
-		indices := byProbe[probeKey{p.ChannelID, p.Model}]
-		if admin {
-			i, found := byChannel[p.ChannelID]
-			if !found {
-				continue
-			}
-			indices = []int{i}
-		}
-		for _, i := range indices {
-			t := &result.Targets[i]
-			if admin && (t.LastProbe == nil || p.At > t.LastProbe.At) {
-				t.LastProbe = &p
-			}
-			t.Probes[min(int((p.At-since)/step), count-1)].add(p.OK, p.TtftMs)
-			if admin && !p.OK && p.At >= t.lastErrorAt {
-				t.LastError, t.lastErrorAt = cmp.Or(p.Error, "Probe failed"), p.At
-			}
 		}
 	}
 	return result, nil

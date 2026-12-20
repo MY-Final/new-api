@@ -40,8 +40,6 @@ const target: Target = {
     { at: now - 7200, total: 12, failed: 0 },
     { at: now - 3600, total: 8, failed: 1 },
   ],
-  probes: [{ at: now - 3600, total: 2, failed: 2 }],
-  probe_enabled: true,
   channel_id: 7,
   channel_name: 'Private channel',
   last_error: 'Upstream timed out',
@@ -92,7 +90,7 @@ afterEach(() => {
   useAuthStore.setState({ auth: originalAuth })
 })
 
-it('keeps real request rates separate from probes and excludes private fields from user details', async () => {
+it('shows only real request rates and excludes private fields from user details', async () => {
   const { get, user } = setup()
   const card = within(await screen.findByRole('article'))
   expect(get).toHaveBeenCalledWith('/api/channel-status', {
@@ -110,7 +108,7 @@ it('keeps real request rates separate from probes and excludes private fields fr
   expect(card.queryByText('850ms')).toBeNull()
   await user.click(card.getByRole('button', { name: 'View details' }))
   const dialog = await screen.findByRole('dialog')
-  expect(dialog).toHaveTextContent('0 succeeded · 2 failed')
+  expect(dialog).not.toHaveTextContent('Active probes')
   expect(dialog).toHaveTextContent('710ms')
   expect(dialog).toHaveTextContent('19 succeeded · 1 failed · 95%')
   expect(dialog).toHaveTextContent('850ms')
@@ -156,7 +154,7 @@ it.each([
   { write: false, operate: true },
   { write: true, operate: true },
 ])(
-  'loads the dedicated admin endpoint and gates probes with write=$write operate=$operate',
+  'loads admin traffic and gates settings with write=$write operate=$operate',
   async (permissions) => {
     const { get, user } = setup({ read: true, ...permissions }, [target], true)
     await screen.findByRole('article')
@@ -167,9 +165,11 @@ it.each([
     expect(screen.queryByRole('button', { name: 'By model' })).toBeNull()
     expect(document.body).toHaveTextContent('Private channel')
     expect(document.body).toHaveTextContent('ERROR_LOG_ENABLED')
-    expect(!!screen.queryByRole('button', { name: 'Probe settings' })).toBe(
-      permissions.write && permissions.operate
-    )
+    expect(screen.queryByRole('button', { name: 'Probe settings' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Group monitoring' })
+    ).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Batch probe' })).toBeNull()
     expect(
       !!screen.queryByRole('button', { name: 'User dashboard visibility' })
     ).toBe(permissions.write)
@@ -212,7 +212,7 @@ it('applies server sample limits, distinguishes idle groups and colors latency i
   expect(within(screen.getByRole('article')).getByText('—')).toBeVisible()
 })
 
-it('validates ordered thresholds and saves only permitted exclusions and probe settings', async () => {
+it('validates ordered thresholds and saves only real traffic settings', async () => {
   const { user, get } = setup({ read: true, write: true }, [target], true)
   await screen.findByRole('article')
   get.mockResolvedValueOnce({ data: { success: true, data: defaultPolicy } })
@@ -233,7 +233,9 @@ it('validates ordered thresholds and saves only permitted exclusions and probe s
   await user.clear(warning)
   await user.type(warning, '91')
   await user.click(panel.getByRole('checkbox', { name: 'Client' }))
-  await user.click(panel.getByRole('checkbox', { name: 'Probe idle channels' }))
+  expect(
+    panel.queryByRole('checkbox', { name: 'Probe idle channels' })
+  ).toBeNull()
   await user.click(save)
   expect(await panel.findByText('Failed to save')).toBeVisible()
   await user.click(save)
@@ -242,7 +244,6 @@ it('validates ordered thresholds and saves only permitted exclusions and probe s
     ...defaultPolicy,
     warning: 91,
     ignored_errors: ['cancelled', 'policy'],
-    probe_idle: false,
   })
 })
 
@@ -293,7 +294,7 @@ it('edits exact group/model pairs and keeps selections outside the search', asyn
   )
 })
 
-it('finds a channel by any of its models and shows the latest probe independently of real requests', async () => {
+it('finds a channel by any of its models and shows no samples for idle traffic', async () => {
   const { user } = setup(
     { read: true },
     [
@@ -301,8 +302,6 @@ it('finds a channel by any of its models and shows the latest probe independentl
         ...target,
         models: ['sample-model', 'another-model'],
         groups: ['standard', 'backup'],
-        probe_supported: true,
-        last_probe: { at: now - 10, ok: true, model: 'sample-model' },
         recent: { at: now - 900, total: 0, failed: 0 },
       },
     ],
@@ -311,8 +310,8 @@ it('finds a channel by any of its models and shows the latest probe independentl
   await screen.findByRole('article')
   await user.type(screen.getByRole('searchbox'), 'another-model')
   const card = within(screen.getByRole('article'))
-  expect(card.getByText('Healthy')).toBeVisible()
-  expect(card.getByText(/Test Model · sample-model/)).toBeVisible()
+  expect(card.getByText(/Last 15 minutes · No samples/)).toBeVisible()
+  expect(card.queryByText(/Test Model/)).toBeNull()
   expect(card.getByText('standard, backup')).toBeVisible()
   expect(card.getByText('95%')).toBeVisible()
 })
@@ -363,14 +362,12 @@ it('allows manual refresh while paused and requests the chosen interval', async 
   )
 })
 
-it('keeps independent model timelines with separate probe details', async () => {
+it('keeps independent model timelines and request details', async () => {
   const { user } = setup(undefined, [
     target,
     {
       ...target,
       model: 'second',
-      probe_enabled: false,
-      probes: [],
       categories: [],
       requests: [{ at: now - 3600, total: 5, failed: 5 }],
       window_ttft_ms: 420,
@@ -474,42 +471,35 @@ it('counts a multi-category target once and preserves long model names when regr
   )
 })
 
-it('fills only matching empty blocks and excludes probe samples in real-only mode', async () => {
+it('leaves empty intervals without samples and hides idle models on demand', async () => {
   const { user } = setup(undefined, [
     {
       ...target,
       requests: [target.requests[0], { at: now - 3600, total: 0, failed: 0 }],
-      probes: [...target.probes, { at: now - 7200, total: 2, failed: 2 }],
-      group_check: { at: now - 200, ok: false },
     },
     {
       ...target,
       model: 'other',
       requests: [{ at: now - 3600, total: 0, failed: 0 }],
-      probes: [],
     },
   ])
   const timeline = await screen.findByRole('button', {
     name: /sample-model · Real requests/,
   })
   expect(screen.getByText('12 requests · 0 failed')).toBeVisible()
-  expect(screen.getByText('Probes fill gaps only')).toBeVisible()
-  expect(screen.getByText('Probe failed')).toBeVisible()
+  expect(
+    screen.queryByRole('switch', { name: 'Real requests only' })
+  ).toBeNull()
   await user.hover(timeline.children[0])
   expect(await screen.findByRole('tooltip')).toHaveTextContent('Real requests')
   expect(screen.getByRole('tooltip')).toHaveTextContent('12 succeeded')
   await user.hover(timeline.children[1])
-  expect(screen.getByRole('tooltip')).toHaveTextContent('Active probes')
-  expect(screen.getByRole('tooltip')).toHaveTextContent('2 failed')
+  expect(screen.getByRole('tooltip')).toHaveTextContent('No samples')
   await user.click(
     screen.getByRole('switch', { name: 'Hide models without samples' })
   )
   expect(screen.queryByRole('button', { name: 'other' })).toBeNull()
-  await user.click(screen.getByRole('switch', { name: 'Real requests only' }))
-  await user.hover(timeline.children[1])
-  expect(await screen.findByRole('tooltip')).toHaveTextContent('No samples')
   expect(screen.queryByText('Probes fill gaps only')).toBeNull()
-  expect(screen.queryByText('Probe failed')).toBeNull()
 })
 
 it('requests the latest samples and uses actual block endpoints with a stale marker', async () => {
@@ -524,7 +514,6 @@ it('requests the latest samples and uses actual block endpoints with a stale mar
         { at: now - 7200, end_at: now - 3600, total: 5, failed: 1 },
         ...Array.from({ length: 19 }, () => ({ at: 0, total: 0, failed: 0 })),
       ],
-      probes: [],
     },
   ]
   get.mockResolvedValueOnce({ data: { success: true, data: { now, targets } } })
@@ -538,9 +527,6 @@ it('requests the latest samples and uses actual block endpoints with a stale mar
   })
   expect(timeline.children).toHaveLength(20)
   expect(timeline.children[0].firstElementChild).toHaveClass('bg-yellow-400')
-  expect(
-    screen.getByRole('switch', { name: 'Real requests only' })
-  ).toBeChecked()
   expect(screen.getByText('Stale')).toBeVisible()
   expect(
     screen.getByText('Last request').querySelector('time')

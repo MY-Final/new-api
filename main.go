@@ -196,8 +196,6 @@ func main() {
 	// switch are enforced inside the runner and each handler's Enabled().
 	controller.RegisterScheduledSystemTasks()
 	service.StartSystemTaskRunner()
-	controller.StartStatusProbes()
-	controller.StartGroupProbes()
 	go model.RetryAuditLogs()
 
 	if os.Getenv("BATCH_UPDATE_ENABLED") == "true" {

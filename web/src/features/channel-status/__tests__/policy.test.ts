@@ -23,7 +23,6 @@ it.each([
   { warning: 90.1 },
   { min_samples: 0 },
   { min_samples: 10001 },
-  { smart_min_samples: 5001 },
   { slow_ms: 0 },
   { critical_ms: 3000 },
   { critical_ms: 600001 },

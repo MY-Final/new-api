@@ -19,7 +19,6 @@ import {
   health,
   rate,
   targetKey,
-  targetHealth,
   tones,
   totals,
 } from './status'
@@ -50,12 +49,11 @@ export const TargetCard = memo(function TargetCard(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const labels = useHealthLabels()
   const item = props.target
-  const state = targetHealth(item, props.policy)
+  const state = health(item.recent, props.policy)
   const channel = channelLabel(item)
   const groups = item.groups?.join(', ') || item.group
   const requests = totals(item.requests)
-  const probes = totals(item.probes)
-  const start = item.requests[0]?.at ?? item.probes[0]?.at
+  const start = item.requests[0]?.at
   return (
     <article className='bg-card text-card-foreground min-w-0 rounded-xl border p-3 text-sm tabular-nums shadow-xs'>
       <div className='flex flex-wrap items-center gap-2'>
@@ -96,23 +94,6 @@ export const TargetCard = memo(function TargetCard(props: {
       {channel && (
         <div className='text-muted-foreground mt-2 space-y-1'>
           <LastRequest at={item.last_request_at} now={props.now} />
-          <p className='truncate' title={item.model}>
-            {t('Test Model')} ·{' '}
-            {item.probe_supported ? item.model : t('Passive monitoring only')}
-          </p>
-          <p>
-            {t('Last checked')} ·{' '}
-            {item.last_probe ? (
-              <span
-                className={item.last_probe.ok ? tones.healthy : tones.unhealthy}
-              >
-                {dayjs.unix(item.last_probe.at).format('MM-DD HH:mm')} ·{' '}
-                {item.last_probe.ok ? t('Probe succeeded') : t('Probe failed')}
-              </span>
-            ) : (
-              t('Not tested')
-            )}
-          </p>
         </div>
       )}
       <dl className='text-muted-foreground my-4 grid grid-cols-3 items-end gap-2'>
@@ -153,29 +134,6 @@ export const TargetCard = memo(function TargetCard(props: {
           series={item.requests}
           now={props.now}
         />
-        {(!channel || item.probe_supported || probes.total > 0) && (
-          <>
-            <span>
-              {t('Active probes')}
-              {probes.total > 0 && (
-                <span
-                  className={cn(
-                    'ms-1 font-medium',
-                    tones[health(probes, props.policy)]
-                  )}
-                >
-                  {rate(probes, locale)}
-                </span>
-              )}
-            </span>
-            <Timeline
-              policy={props.policy}
-              label={t('Active probes')}
-              series={item.probes}
-              now={props.now}
-            />
-          </>
-        )}
         <div className='col-start-2 flex justify-between text-sm'>
           <span>
             {start != null && dayjs.unix(start).format('MM-DD HH:mm')}
@@ -211,7 +169,6 @@ export function TargetDetails(props: {
   targets: Target[]
   period: string
   admin: boolean
-  combined: boolean
   now: number
   onDetails: (key: string) => void
   onClose: () => void
@@ -312,38 +269,13 @@ export function TargetDetails(props: {
           )}
           {props.admin && <ErrorBreakdown target={item} />}
         </div>
-        {(props.admin ||
-          (props.combined &&
-            (item.probe_enabled ||
-              item.probes.some((bucket) => bucket.total)))) && (
-          <div className='rounded-lg border p-3'>
-            <h4 className='font-medium'>
-              {t('Active probes')} · {props.period}
-            </h4>
-            <Counts point={totals(item.probes)} policy={props.policy} />
-          </div>
-        )}
         {props.admin && item.last_error && (
           <p className='text-destructive wrap-anywhere'>
-            {t('Last error')}:{' '}
-            {item.last_error === 'Probe failed'
-              ? t('Probe failed')
-              : t(item.last_error)}
+            {t('Last error')}: {t(item.last_error)}
           </p>
         )}
         {props.admin ? (
           <div className='space-y-2 wrap-anywhere'>
-            <p>
-              {t('Test Model')} · {item.model || t('Passive monitoring only')}
-            </p>
-            {item.last_probe && (
-              <p>
-                {t('Last checked')} ·{' '}
-                {dayjs.unix(item.last_probe.at).format('MM-DD HH:mm')} ·{' '}
-                {item.last_probe.model} ·{' '}
-                {item.last_probe.ok ? t('Probe succeeded') : t('Probe failed')}
-              </p>
-            )}
             <p>
               {t('Models')} · {item.models?.join(', ')}
             </p>

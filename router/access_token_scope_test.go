@@ -193,7 +193,6 @@ func TestPerfMetricsRoutePermissions(t *testing.T) {
 		{"visibility-member", "/api/channel-status/visibility", "channel_status:read", common.RoleCommonUser, http.StatusForbidden},
 		{"visibility-guest", "/api/channel-status/visibility", "", 0, http.StatusUnauthorized},
 		{"admin-status-guest", "/api/channel-status/admin", "", 0, http.StatusUnauthorized},
-		{"probe-guest", "/api/channel-status/probes", "", 0, http.StatusUnauthorized},
 		{"categories-profile", "/api/token/group-categories", "profile:read", common.RoleCommonUser, http.StatusForbidden},
 		{"categories-key", "/api/token/group-categories", "api_key:read", common.RoleCommonUser, http.StatusOK},
 	} {
@@ -285,11 +284,17 @@ func TestChannelStatusPolicyAndUsageScopes(t *testing.T) {
 	require.NoError(t, model.DB.Create(&user).Error)
 	engine := gin.New()
 	SetApiRouter(engine)
-	probeScopes := []string{"channel_status:probe", "channel_status:history", "channel_status:group_probe_schedule"}
-	_, err := service.NormalizeAccessTokenScopes(user.Id, user.Role, probeScopes)
-	require.NoError(t, err)
-	_, err = service.NormalizeAccessTokenScopes(user.Id, common.RoleCommonUser, probeScopes)
-	require.ErrorIs(t, err, service.ErrAccessTokenScopeForbidden)
+	for _, scope := range []string{"channel_status:probe", "channel_status:history", "channel_status:group_probe_schedule"} {
+		_, err := service.NormalizeAccessTokenScopes(user.Id, user.Role, []string{scope})
+		require.ErrorIs(t, err, service.ErrAccessTokenScopeInvalid)
+	}
+	for _, path := range []string{"probe", "probes", "probe/batch", "history", "history/retention", "group-probes", "group-probes/run", "group-probes/clear"} {
+		for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
+			w := httptest.NewRecorder()
+			engine.ServeHTTP(w, httptest.NewRequest(method, "/api/channel-status/"+path, nil))
+			assert.Equal(t, http.StatusNotFound, w.Code, "%s %s", method, path)
+		}
+	}
 	const body = `{"healthy":99,"warning":80,"critical":60,"min_samples":2,"slow_ms":1000,"critical_ms":2000,"ignored_errors":[],"smart_min_samples":3,"probe_idle":false}`
 	for _, tc := range []struct {
 		method, path, scope string
@@ -303,22 +308,6 @@ func TestChannelStatusPolicyAndUsageScopes(t *testing.T) {
 		{http.MethodPut, "policy", "channel_status:read", http.StatusForbidden},
 		{http.MethodPut, "policy", "channel:write", http.StatusForbidden},
 		{http.MethodGet, "usage", "channel_status:read", http.StatusOK},
-		{http.MethodGet, "group-probes", "channel_status:read", http.StatusOK},
-		{http.MethodPut, "group-probes", "channel_status:write", http.StatusForbidden},
-		{http.MethodPost, "group-probes/run", "channel_status:group_probe_schedule", http.StatusForbidden},
-		{http.MethodPost, "group-probes/clear", "channel_status:probe", http.StatusForbidden},
-		{http.MethodPut, "group-probes", "", http.StatusForbidden},
-		{http.MethodGet, "history", "channel_status:read", http.StatusOK},
-		{http.MethodGet, "history", "channel_status:write", http.StatusForbidden},
-		{http.MethodPost, "probe/batch", "channel_status:write", http.StatusForbidden},
-		{http.MethodPost, "probe/batch", "channel_status:history", http.StatusForbidden},
-		{http.MethodDelete, "history", "channel_status:probe", http.StatusForbidden},
-		{http.MethodPut, "history/retention", "channel_status:write", http.StatusForbidden},
-		{http.MethodDelete, "history", "", http.StatusForbidden},
-		{http.MethodPost, "probe/batch", "", http.StatusForbidden},
-		{http.MethodPut, "history/retention", "channel_status:history", http.StatusOK},
-		{http.MethodDelete, "history", "channel_status:history", http.StatusOK},
-		{http.MethodPost, "probe/batch", "channel_status:probe", http.StatusOK},
 		{http.MethodPut, "policy", "channel_status:write", http.StatusOK},
 		{http.MethodGet, "policy", "channel_status:read", http.StatusOK},
 	} {
@@ -331,16 +320,7 @@ func TestChannelStatusPolicyAndUsageScopes(t *testing.T) {
 			require.NoError(t, grant.SetScopes([]string{tc.scope}))
 			require.NoError(t, model.CreateUserAccessToken(user.Id, &grant, service.AccessTokenMaxPerUser))
 		}
-		payload := body
-		switch tc.path {
-		case "history/retention":
-			payload = `{"retention_days":15,"confirm":true}`
-		case "history":
-			payload = `{"channel_id":0,"model":"","older_than_days":7,"reset_failures":false,"confirm":true}`
-		case "probe/batch":
-			payload = `{"targets":[{"channel_id":1,"model":"gpt-4o"}],"confirm":false}`
-		}
-		req := httptest.NewRequest(tc.method, "/api/channel-status/"+tc.path, strings.NewReader(payload))
+		req := httptest.NewRequest(tc.method, "/api/channel-status/"+tc.path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+raw)
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -348,8 +328,6 @@ func TestChannelStatusPolicyAndUsageScopes(t *testing.T) {
 		require.Equal(t, tc.want, w.Code, "%+v: %s", tc, w.Body.String())
 		if tc.want == http.StatusForbidden {
 			assert.Contains(t, w.Body.String(), "ACCESS_TOKEN_SCOPE_DENIED")
-		} else if tc.path == "probe/batch" {
-			assert.Contains(t, w.Body.String(), `"success":false`, "Even with an explicit probe grant, a batch requires confirmation")
 		} else {
 			assert.Contains(t, w.Body.String(), `"success":true`)
 		}
@@ -374,23 +352,12 @@ func TestChannelStatusMemberSession(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/channel-status", http.StatusOK},
 		{http.MethodGet, "/api/channel-status?hours=recent", http.StatusOK},
-		{http.MethodGet, "/api/channel-status/history", http.StatusForbidden},
-		{http.MethodGet, "/api/channel-status/group-probes", http.StatusForbidden},
-		{http.MethodPut, "/api/channel-status/group-probes", http.StatusForbidden},
-		{http.MethodPost, "/api/channel-status/group-probes/run", http.StatusForbidden},
-		{http.MethodPost, "/api/channel-status/group-probes/clear", http.StatusForbidden},
-		{http.MethodDelete, "/api/channel-status/history", http.StatusForbidden},
-		{http.MethodPut, "/api/channel-status/history/retention", http.StatusForbidden},
-		{http.MethodPost, "/api/channel-status/probe/batch", http.StatusForbidden},
 		{http.MethodGet, "/api/channel-status/admin", http.StatusForbidden},
 		{http.MethodGet, "/api/channel-status/usage", http.StatusForbidden},
 		{http.MethodGet, "/api/channel-status/policy", http.StatusForbidden},
 		{http.MethodPut, "/api/channel-status/policy", http.StatusForbidden},
 		{http.MethodGet, "/api/channel-status/visibility", http.StatusForbidden},
 		{http.MethodPut, "/api/channel-status/visibility", http.StatusForbidden},
-		{http.MethodGet, "/api/channel-status/probes", http.StatusForbidden},
-		{http.MethodPut, "/api/channel-status/probes", http.StatusForbidden},
-		{http.MethodPost, "/api/channel-status/probe", http.StatusForbidden},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req.Header.Set("Authorization", "Bearer "+access)
@@ -417,9 +384,6 @@ func TestForkManagementRoutesRequireSession(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/showcase/admin/plans"},
 		{http.MethodGet, "/api/models/categories"},
-		{http.MethodGet, "/api/channel-status/probes"},
-		{http.MethodPut, "/api/channel-status/probes"},
-		{http.MethodPost, "/api/channel-status/probe"},
 		{http.MethodPut, "/api/models/categories"},
 		{http.MethodGet, "/api/showcase/admin/models"},
 		{http.MethodPost, "/api/showcase/admin/plans"},

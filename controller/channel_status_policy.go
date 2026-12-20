@@ -14,15 +14,13 @@ import (
 )
 
 type statusPolicy struct {
-	Healthy         int      `json:"healthy"`
-	Warning         int      `json:"warning"`
-	Critical        int      `json:"critical"`
-	MinSamples      int      `json:"min_samples"`
-	SlowMS          int      `json:"slow_ms"`
-	CriticalMS      int      `json:"critical_ms"`
-	IgnoredErrors   []string `json:"ignored_errors"`
-	SmartMinSamples int      `json:"smart_min_samples"`
-	ProbeIdle       bool     `json:"probe_idle"`
+	Healthy       int      `json:"healthy"`
+	Warning       int      `json:"warning"`
+	Critical      int      `json:"critical"`
+	MinSamples    int      `json:"min_samples"`
+	SlowMS        int      `json:"slow_ms"`
+	CriticalMS    int      `json:"critical_ms"`
+	IgnoredErrors []string `json:"ignored_errors"`
 }
 
 func parseStatusPolicy(data []byte) (statusPolicy, error) {
@@ -32,8 +30,10 @@ func parseStatusPolicy(data []byte) (statusPolicy, error) {
 	if common.Unmarshal(data, &fields) != nil {
 		return statusPolicy{}, invalid
 	}
-	// Require a full replacement, including explicit false and empty arrays.
-	keys := []string{"healthy", "warning", "critical", "min_samples", "slow_ms", "critical_ms", "ignored_errors", "smart_min_samples", "probe_idle"}
+	// Policies stored by earlier releases also include the retired scheduler fields.
+	delete(fields, "smart_min_samples")
+	delete(fields, "probe_idle")
+	keys := []string{"healthy", "warning", "critical", "min_samples", "slow_ms", "critical_ms", "ignored_errors"}
 	if len(fields) != len(keys) {
 		return statusPolicy{}, invalid
 	}
@@ -43,8 +43,7 @@ func parseStatusPolicy(data []byte) (statusPolicy, error) {
 		}
 	}
 	if common.Unmarshal(data, &p) != nil || p.Healthy > 100 || p.Healthy <= p.Warning || p.Warning <= p.Critical || p.Critical < 1 ||
-		p.MinSamples < 1 || p.MinSamples > 10000 || p.SlowMS < 1 || p.SlowMS >= p.CriticalMS || p.CriticalMS > 600000 ||
-		p.SmartMinSamples < 1 || p.SmartMinSamples > 5000 {
+		p.MinSamples < 1 || p.MinSamples > 10000 || p.SlowMS < 1 || p.SlowMS >= p.CriticalMS || p.CriticalMS > 600000 {
 		return statusPolicy{}, invalid
 	}
 	for i, key := range p.IgnoredErrors {
@@ -64,7 +63,7 @@ func readStatusPolicy(ctx context.Context) (statusPolicy, error) {
 	if result.RowsAffected == 0 {
 		return statusPolicy{
 			Healthy: 98, Warning: 90, Critical: 70, MinSamples: 1,
-			SlowMS: 3000, CriticalMS: 10000, SmartMinSamples: 5, ProbeIdle: true,
+			SlowMS: 3000, CriticalMS: 10000,
 			IgnoredErrors: []string{"client", "cancelled", "policy"},
 		}, nil
 	}

@@ -66,14 +66,6 @@ export function targetKey(target: Target) {
   return JSON.stringify([target.model, target.group, target.channel_id])
 }
 
-export function targetHealth(target: Target, policy: Policy): Health {
-  const probe = target.last_probe
-  if (target.channel_id && probe && probe.at >= target.recent.at) {
-    return probe.ok ? 'healthy' : 'unhealthy'
-  }
-  return health(target.recent, policy)
-}
-
 export function groupHealth(rows: Target[], policy: Policy): Health {
   return health(totals(rows.map((row) => row.recent)), policy)
 }
@@ -94,8 +86,7 @@ export function partitionTargets(
   status: Health | 'all',
   view: View,
   policy: Policy,
-  hideEmpty = false,
-  includeProbes = false
+  hideEmpty = false
 ) {
   const term = search.trim().toLowerCase()
   const categories = new Map<
@@ -114,11 +105,7 @@ export function partitionTargets(
     idle: 0,
   }
   for (const target of targets) {
-    if (
-      hideEmpty &&
-      !target.requests.some((bucket) => bucket.total) &&
-      !(includeProbes && target.probes.some((bucket) => bucket.total))
-    ) {
+    if (hideEmpty && !target.requests.some((bucket) => bucket.total)) {
       continue
     }
     const list = target.categories
@@ -157,7 +144,7 @@ export function partitionTargets(
       const current =
         view === 'group'
           ? groupHealth(rows, policy)
-          : targetHealth(rows[0], policy)
+          : health(rows[0].recent, policy)
       counts.all++
       counts[current]++
       if (status !== 'all' && status !== current) cards.delete(key)

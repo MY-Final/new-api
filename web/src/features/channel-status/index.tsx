@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
 import { LayoutGrid, RefreshCw } from 'lucide-react'
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTableFacetedFilter } from '@/components/data-table'
@@ -24,7 +24,6 @@ import { GroupCard } from './group-card'
 import { defaultPolicy, type Policy } from './lib/policy'
 import { canReadChannelHealth } from './permissions'
 import { PolicyControls } from './policy-controls'
-import { ProbeControls } from './probe-controls'
 import {
   colors,
   partitionTargets,
@@ -33,12 +32,10 @@ import {
   type Health,
 } from './status'
 import { CategoryMark, TargetCard, TargetDetails } from './target-card'
-import { probePattern } from './timeline'
 import type { Target, View, WindowHours } from './types'
 import { useHealthLabels } from './use-health-labels'
 import { VisibilityControls } from './visibility-controls'
 
-const GroupProbes = lazy(() => import('./group-probes'))
 const emptyTargets: Target[] = []
 const states = [
   'healthy',
@@ -55,7 +52,6 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
     success: boolean
     data: {
       now: number
-      group_probes_enabled?: boolean
       targets: Target[]
       policy?: Policy
       logging?: { consume_enabled: boolean; errors_enabled: boolean }
@@ -79,9 +75,6 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
           recent,
           last_request_at,
           requests,
-          probes,
-          probe_enabled,
-          group_check,
           window_ttft_ms,
           p50_ttft_ms,
           p95_ttft_ms,
@@ -98,9 +91,6 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
           p95_ttft_ms,
           timing_samples,
           requests,
-          probes,
-          probe_enabled,
-          group_check,
         })
       ),
     }
@@ -110,40 +100,28 @@ async function loadStatus(hours: WindowHours, admin: boolean) {
 
 export function ChannelStatus() {
   const userId = useAuthStore((state) => state.auth.user?.id)
-  return <Dashboard key={userId} admin={false} canProbe={false} />
+  return <Dashboard key={userId} admin={false} />
 }
 
 export function AdminChannelHealth() {
   const user = useAuthStore((state) => state.auth.user)
   if (!canReadChannelHealth(user)) return null
-  return (
-    <Dashboard
-      key={user?.id}
-      admin
-      canProbe={
-        hasPermission(user, 'channel', 'write') &&
-        hasPermission(user, 'channel', 'operate')
-      }
-    />
-  )
+  return <Dashboard key={user?.id} admin />
 }
 
-function Dashboard(props: { admin: boolean; canProbe: boolean }) {
+function Dashboard(props: { admin: boolean }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const user = useAuthStore((state) => state.auth.user)
   const admin = props.admin
   const [hours, setHours] = useState<WindowHours>(24)
   const [live, setLive] = useState(true)
-  const [realOnly, setRealOnly] = useState(false)
   const [hideEmpty, setHideEmpty] = useState(false)
-  const combined = !admin && !realOnly && hours !== 'recent'
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const [status, setStatus] = useState<Health | 'all'>('all')
   const [view, setView] = useState<View>(admin ? 'channel' : 'group')
   const [details, setDetails] = useState('')
-  const [showGroups, setShowGroups] = useState(false)
   const query = useQuery({
     queryKey: [
       admin ? 'admin-channel-health' : 'channel-status',
@@ -170,10 +148,9 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
         status,
         view,
         policy,
-        hideEmpty,
-        combined
+        hideEmpty
       ),
-    [targets, search, categoryId, status, view, policy, hideEmpty, combined]
+    [targets, search, categoryId, status, view, policy, hideEmpty]
   )
   const selected = details
     ? targets.find((target) => targetKey(target) === details)
@@ -217,52 +194,17 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
     setStatus('all')
     setHideEmpty(false)
   }
-  const monitoringSwitch = admin &&
-    query.isSuccess &&
-    'group_probes_enabled' in query.data &&
-    query.data.group_probes_enabled === true && (
-      <div className='bg-muted mb-4 inline-flex flex-wrap gap-1 rounded-lg p-0.5'>
-        {[false, true].map((groups) => (
-          <Button
-            key={String(groups)}
-            variant='ghost'
-            size='sm'
-            className='aria-pressed:bg-background text-sm aria-pressed:shadow-xs'
-            aria-pressed={showGroups === groups}
-            onClick={() => setShowGroups(groups)}
-          >
-            {groups ? t('Group monitoring') : t('Channel monitoring')}
-          </Button>
-        ))}
-      </div>
-    )
-  if (monitoringSwitch && showGroups) {
-    return (
-      <SectionPageLayout>
-        <SectionPageLayout.Title>
-          {t('Channel health checks')}
-        </SectionPageLayout.Title>
-        <SectionPageLayout.Content>
-          {monitoringSwitch}
-          <Suspense fallback={<LoadingState />}>
-            <GroupProbes canProbe={props.canProbe} />
-          </Suspense>
-        </SectionPageLayout.Content>
-      </SectionPageLayout>
-    )
-  }
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>
         {admin ? t('Channel health checks') : t('Channel status')}
       </SectionPageLayout.Title>
       <SectionPageLayout.Content>
-        {monitoringSwitch}
         <div className='space-y-4 pb-4'>
           <div className='flex flex-wrap items-center justify-between gap-3'>
             <p className='text-muted-foreground flex-1 basis-60 text-sm'>
               {admin
-                ? t('One probe per channel. Real traffic includes all models.')
+                ? `${t('Real requests')} · ${t('All models')}`
                 : t(
                     'Compare availability and first-token latency across groups.'
                   )}
@@ -373,25 +315,14 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                 }}
               />
               {!admin && (
-                <div className='flex flex-wrap items-center gap-3 text-sm'>
-                  <label className='flex items-center gap-2'>
-                    <Switch
-                      size='sm'
-                      checked={!combined}
-                      disabled={hours === 'recent'}
-                      onCheckedChange={setRealOnly}
-                    />
-                    {t('Real requests only')}
-                  </label>
-                  <label className='flex items-center gap-2'>
-                    <Switch
-                      size='sm'
-                      checked={hideEmpty}
-                      onCheckedChange={setHideEmpty}
-                    />
-                    {t('Hide models without samples')}
-                  </label>
-                </div>
+                <label className='flex items-center gap-2 text-sm'>
+                  <Switch
+                    size='sm'
+                    checked={hideEmpty}
+                    onCheckedChange={setHideEmpty}
+                  />
+                  {t('Hide models without samples')}
+                </label>
               )}
               <Button
                 variant='outline'
@@ -409,12 +340,6 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                   <PolicyControls />
                   <VisibilityControls />
                 </>
-              )}
-              {admin && props.canProbe && query.isSuccess && (
-                <ProbeControls
-                  targets={targets}
-                  onRefresh={() => void query.refetch()}
-                />
               )}
             </div>
           </div>
@@ -437,20 +362,6 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
             </p>
           )}
           <div className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-sm'>
-            {combined && (
-              <>
-                <span className='flex items-center gap-1.5'>
-                  <span className='bg-foreground h-4 w-3 rounded-sm' />
-                  {t('Real requests')}
-                </span>
-                <span className='flex items-center gap-1.5'>
-                  <span
-                    className={`bg-foreground h-4 w-3 rounded-sm ${probePattern}`}
-                  />
-                  {t('Probes fill gaps only')}
-                </span>
-              </>
-            )}
             {visibleStates
               .filter(
                 (key) => key !== 'insufficient' || thresholds.min_samples > 1
@@ -559,7 +470,6 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
                           />
                         ) : (
                           <GroupCard
-                            combined={combined}
                             recent={hours === 'recent'}
                             policy={policy}
                             key={id}
@@ -582,7 +492,6 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
               target={selected}
               onDetails={setDetails}
               admin={admin}
-              combined={combined}
               now={query.data?.now ?? 0}
               targets={targets}
               period={windows[hours]}
@@ -590,13 +499,9 @@ function Dashboard(props: { admin: boolean; canProbe: boolean }) {
             />
           )}
           <p className='text-muted-foreground border-t pt-3 text-sm leading-relaxed'>
-            {admin
-              ? t(
-                  'The latest probe in the last 15 minutes determines channel status. Without a recent probe, status uses real traffic.'
-                )
-              : t(
-                  'Status uses real requests from the last 15 minutes. Older requests are marked stale. Rates and median time to first token (P50) use real requests only.'
-                )}
+            {t(
+              'Status uses real requests from the last 15 minutes. Older requests are marked stale. Rates and median time to first token (P50) use real requests only.'
+            )}
           </p>
         </div>
       </SectionPageLayout.Content>

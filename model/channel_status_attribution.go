@@ -8,7 +8,7 @@ import (
 )
 
 // StatusAttribution is opt-in per reader. Its zero value keeps the historical
-// classifier used by channel diagnostics and probe scheduling.
+// classifier used by channel diagnostics.
 type StatusAttribution bool
 
 // Match the complete provider diagnostic, including the documented minimum
