@@ -9666,6 +9666,11 @@
     "Oldest": "Oldest",
     "Stale": "Stale",
     "{{days}} days": "{{days}} days",
-    "First-token latency": "First-token latency"
+    "First-token latency": "First-token latency",
+    "Admin grant": "Admin grant",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}",
+    "Balance purchase": "Balance purchase",
+    "Order purchase": "Order purchase"
   }
 }

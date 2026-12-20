@@ -194,6 +194,7 @@ test('a queued gift keeps its title and is not counted as expired or a paid orde
   const area = await screen.findByRole('region', { name: 'My Subscriptions' })
   expect(within(area).getByText('Courtesy · Subscription #81')).toBeVisible()
   expect(within(area).getByText('Pending activation')).toBeVisible()
+  expect(within(area).getByText('Admin grant')).toBeVisible()
   expect(within(area).getByText('Estimated Start')).toBeVisible()
   expect(within(area).queryByText(/expired/i)).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Subscribe Now' })).toBeEnabled()

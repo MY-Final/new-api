@@ -9666,6 +9666,11 @@
     "Oldest": "最早",
     "Stale": "数据较旧",
     "{{days}} days": "{{days}} 天",
-    "First-token latency": "首字延迟"
+    "First-token latency": "首字延迟",
+    "Admin grant": "管理员赠送",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "管理员赠送了订阅 {{plan}}（ID: {{subscription_id}}），到期时间：{{end}}",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "管理员赠送了订阅 {{plan}}（ID: {{subscription_id}}），预计生效时间：{{start}}",
+    "Balance purchase": "余额购买",
+    "Order purchase": "订单购买"
   }
 }

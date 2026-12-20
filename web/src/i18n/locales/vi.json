@@ -9666,6 +9666,11 @@
     "Oldest": "Cũ nhất",
     "Stale": "Dữ liệu cũ",
     "{{days}} days": "{{days}} ngày",
-    "First-token latency": "Độ trễ token đầu"
+    "First-token latency": "Độ trễ token đầu",
+    "Admin grant": "Quản trị viên tặng",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "Quản trị viên đã tặng gói đăng ký {{plan}} (ID: {{subscription_id}}), hết hạn: {{end}}",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "Quản trị viên đã tặng gói đăng ký {{plan}} (ID: {{subscription_id}}), dự kiến bắt đầu: {{start}}",
+    "Balance purchase": "Mua bằng số dư",
+    "Order purchase": "Mua qua đơn hàng"
   }
 }

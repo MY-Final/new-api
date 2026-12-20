@@ -9666,6 +9666,11 @@
     "Oldest": "Старые",
     "Stale": "Устарело",
     "{{days}} days": "{{days}} дн.",
-    "First-token latency": "До первого токена"
+    "First-token latency": "До первого токена",
+    "Admin grant": "Выдано администратором",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "Администратор предоставил подписку {{plan}} (ID: {{subscription_id}}), срок действия до: {{end}}",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "Администратор предоставил подписку {{plan}} (ID: {{subscription_id}}), ожидает активации до: {{start}}",
+    "Balance purchase": "Покупка с баланса",
+    "Order purchase": "Покупка заказом"
   }
 }

@@ -9666,6 +9666,11 @@
     "Oldest": "Plus ancien",
     "Stale": "Ancien",
     "{{days}} days": "{{days}} jours",
-    "First-token latency": "Délai du premier jeton"
+    "First-token latency": "Délai du premier jeton",
+    "Admin grant": "Don administrateur",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "Un administrateur a accordé l’abonnement {{plan}} (ID : {{subscription_id}}), expirant le : {{end}}",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "Un administrateur a accordé l’abonnement {{plan}} (ID : {{subscription_id}}), en attente jusqu’au : {{start}}",
+    "Balance purchase": "Achat avec le solde",
+    "Order purchase": "Achat par commande"
   }
 }

@@ -1050,7 +1050,20 @@ func AdminBindSubscription(userId int, planId int, sourceNote string) (*common.M
 	if err != nil {
 		return nil, err
 	}
-	recordSubscriptionRenewal(userId, mutation.Subscription.PlanTitle, mutation)
+	if mutation != nil && mutation.Subscription != nil {
+		sub := mutation.Subscription
+		params := map[string]any{
+			"plan":            strings.TrimSpace(sub.PlanTitle),
+			"subscription_id": sub.Id,
+		}
+		if mutation.Queued {
+			params["start"] = time.Unix(sub.StartTime, 0).Format(time.RFC3339)
+			RecordLog(userId, LogTypeTopup, common.NewMessage("Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}", params))
+		} else {
+			params["end"] = time.Unix(sub.EndTime, 0).Format(time.RFC3339)
+			RecordLog(userId, LogTypeTopup, common.NewMessage("Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}", params))
+		}
+	}
 	if mutation.GroupChanged {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("admin subscription creation"))
 		if !mutation.Queued && mutation.Subscription.UpgradeGroup != "" {

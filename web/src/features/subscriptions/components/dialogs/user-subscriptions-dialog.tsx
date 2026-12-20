@@ -67,6 +67,7 @@ import {
   formatTimestamp,
   formatWindowDuration,
   renewalPolicyDescription,
+  subscriptionSourceLabel,
 } from '../../lib'
 import type { PlanRecord, UserSubscriptionRecord } from '../../types'
 import { SubscriptionCycleUsageDialog } from './subscription-cycle-usage-dialog'
@@ -361,7 +362,8 @@ export function UserSubscriptionsDialog(props: Props) {
                             `#${sub.plan_id}`}
                         </div>
                         <div className='text-muted-foreground text-sm'>
-                          {t('Source')}: {sub.source || '-'}
+                          {t('Source')}:{' '}
+                          {subscriptionSourceLabel(sub.source, t)}
                         </div>
                         {(sub.route_groups || []).length > 0 && (
                           <div className='mt-1 flex flex-wrap gap-1'>

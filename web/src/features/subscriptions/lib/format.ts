@@ -93,6 +93,22 @@ export function formatTimestamp(ts: number): string {
   return dayjs(ts * 1000).format('YYYY-MM-DD HH:mm:ss')
 }
 
+export function subscriptionSourceLabel(
+  source: string | undefined,
+  t: TFunction
+): string {
+  switch (source) {
+    case 'admin':
+      return t('Admin grant')
+    case 'order':
+      return t('Order purchase')
+    case 'balance':
+      return t('Balance purchase')
+    default:
+      return source || '-'
+  }
+}
+
 export function formatPlanPrice(
   amount: number,
   currency: string,

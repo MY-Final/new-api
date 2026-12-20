@@ -26,6 +26,7 @@ export {
   formatWindowDuration,
   renewalPolicyLabel,
   renewalPolicyDescription,
+  subscriptionSourceLabel,
 } from './format'
 export {
   getPlanFormSchema,

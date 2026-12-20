@@ -9666,6 +9666,11 @@
     "Oldest": "最古",
     "Stale": "古いデータ",
     "{{days}} days": "{{days}} 日",
-    "First-token latency": "初回トークン時間"
+    "First-token latency": "初回トークン時間",
+    "Admin grant": "管理者付与",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "管理者がサブスクリプション {{plan}}（ID: {{subscription_id}}）を付与しました。有効期限：{{end}}",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "管理者がサブスクリプション {{plan}}（ID: {{subscription_id}}）を付与しました。開始予定：{{start}}",
+    "Balance purchase": "残高購入",
+    "Order purchase": "注文購入"
   }
 }

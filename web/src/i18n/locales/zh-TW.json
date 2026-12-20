@@ -9666,6 +9666,11 @@
     "Oldest": "最早",
     "Stale": "資料較舊",
     "{{days}} days": "{{days}} 天",
-    "First-token latency": "首字延遲"
+    "First-token latency": "首字延遲",
+    "Admin grant": "管理員贈送",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "管理員贈送了訂閱 {{plan}}（ID: {{subscription_id}}），到期時間：{{end}}",
+    "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "管理員贈送了訂閱 {{plan}}（ID: {{subscription_id}}），預計生效時間：{{start}}",
+    "Balance purchase": "餘額購買",
+    "Order purchase": "訂單購買"
   }
 }

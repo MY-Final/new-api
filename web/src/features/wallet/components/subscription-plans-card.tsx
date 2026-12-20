@@ -70,6 +70,7 @@ import {
   formatResetPeriod,
   formatWindowDuration,
   renewalPolicyLabel,
+  subscriptionSourceLabel,
 } from '@/features/subscriptions/lib'
 import type {
   PlanRecord,
@@ -575,6 +576,17 @@ export function SubscriptionPlansCard({
                           : `${t('Subscription')} #${subscription?.id}`}
                       </span>
                       {statusBadge}
+                      {subscription.source && (
+                        <StatusBadge
+                          label={subscriptionSourceLabel(
+                            subscription.source,
+                            t
+                          )}
+                          variant='neutral'
+                          size='sm'
+                          copyable={false}
+                        />
+                      )}
                     </div>
                     {isActive && (
                       <span className='bg-primary/10 text-primary shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums'>
