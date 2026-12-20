@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -95,16 +96,50 @@ func UpstreamCostRatio(info *relaycommon.RelayInfo) (*float64, string) {
 func appendCostDetail(other *model.LogOther, info *relaycommon.RelayInfo, original float64, charged int, tokenBilling bool) {
 	ratio, source := UpstreamCostRatio(info)
 	var resolved *float64
-	if ratio == nil && tokenBilling && info.ChannelMeta != nil && info.Sub2APIRate != nil {
-		select {
-		case rate := <-info.Sub2APIRate:
-			if rate != nil {
-				resolved, ratio, source = &rate.Base, &rate.Effective, "sub2api"
-			}
-		case <-time.After(150 * time.Millisecond):
+	if tokenBilling && info.ChannelMeta != nil && info.ChannelType == constant.ChannelTypeSub2API &&
+		info.ChannelSetting.UpstreamCostRatio == nil {
+		// Sub2API declares its multiplier against the original list price.
+		// Prefer it over the subscription plan estimate, which is based on the
+		// already discounted subscription charge.
+		if rate := info.ResolveSub2APIRate(150 * time.Millisecond); rate != nil {
+			resolved, ratio, source = &rate.Base, &rate.Effective, "sub2api"
 		}
 	}
 	setCostDetail(other, original, charged, ratio, source, resolved)
+}
+
+// requestBillingCostRatio converts the log's cost into a multiplier applied to
+// the subscription quota so subscription cost analytics use the same upstream
+// cost as the consume log.
+func requestBillingCostRatio(info *relaycommon.RelayInfo, allowSub2API bool) float64 {
+	if info == nil {
+		return 0
+	}
+	ratio, source := UpstreamCostRatio(info)
+	if ratio == nil && info.SubscriptionCostRatio > 0 {
+		ratio, source = &info.SubscriptionCostRatio, "subscription"
+	}
+	if allowSub2API && info.ChannelMeta != nil && info.ChannelType == constant.ChannelTypeSub2API &&
+		info.ChannelSetting.UpstreamCostRatio == nil && !info.PriceData.UsePrice && !isFixedPriceSettlement(info, nil) {
+		if rate := info.ResolveSub2APIRate(150 * time.Millisecond); rate != nil {
+			ratio, source = &rate.Effective, "sub2api"
+		}
+	}
+	if ratio == nil {
+		return 0
+	}
+	value := *ratio
+	if source != "subscription" {
+		groupRatio := info.PriceData.GroupRatioInfo.GroupRatio
+		if groupRatio <= 0 || math.IsNaN(groupRatio) || math.IsInf(groupRatio, 0) {
+			return 0
+		}
+		value /= groupRatio
+	}
+	if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0
+	}
+	return value
 }
 
 func setCostDetail(other *model.LogOther, original float64, charged int, ratio *float64, source string, resolved *float64) {

@@ -29,6 +29,7 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	hosttypes "github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -56,6 +57,8 @@ func TestRecordRequestBillingSnapshotsCostRatioOnlyForSubscriptionFunding(t *tes
 		subscriptionId int
 		wantPlanId     int
 		wantSource     string
+		upstreamRate   *relaycommon.Sub2APIBillingRate
+		groupRatio     float64
 		wantCostRatio  float64
 	}{
 		{
@@ -71,6 +74,20 @@ func TestRecordRequestBillingSnapshotsCostRatioOnlyForSubscriptionFunding(t *tes
 			wantCostRatio:  0.25,
 		},
 		{
+			name: "subscription converts Sub2API rate to charged quota",
+			funding: &SubscriptionFunding{
+				subscriptionId: subscription.Id,
+				ResetAt:        subscription.LastResetTime,
+				PlanId:         subscription.PlanId,
+			},
+			subscriptionId: subscription.Id,
+			wantPlanId:     subscription.PlanId,
+			wantSource:     BillingSourceSubscription,
+			upstreamRate:   &relaycommon.Sub2APIBillingRate{Base: 0.08, Effective: 0.1},
+			groupRatio:     0.25,
+			wantCostRatio:  0.4,
+		},
+		{
 			name:           "wallet does not record a cost ratio",
 			funding:        &WalletFunding{reserved: model.QuotaAllocation{Paid: 1000}},
 			subscriptionId: 0,
@@ -81,6 +98,13 @@ func TestRecordRequestBillingSnapshotsCostRatioOnlyForSubscriptionFunding(t *tes
 	}
 	for index, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			meta := &relaycommon.ChannelMeta{ChannelId: 1}
+			if tc.upstreamRate != nil {
+				rates := make(chan *relaycommon.Sub2APIBillingRate, 1)
+				rates <- tc.upstreamRate
+				meta.ChannelType = constant.ChannelTypeSub2API
+				meta.Sub2APIRate = rates
+			}
 			info := &relaycommon.RelayInfo{
 				UserId:                userID,
 				RequestId:             fmt.Sprintf("cost-ratio-request-%d", index),
@@ -89,7 +113,8 @@ func TestRecordRequestBillingSnapshotsCostRatioOnlyForSubscriptionFunding(t *tes
 				SubscriptionId:        tc.subscriptionId,
 				SubscriptionPlanId:    tc.wantPlanId,
 				SubscriptionCostRatio: 0.25,
-				ChannelMeta:           &relaycommon.ChannelMeta{ChannelId: 1},
+				ChannelMeta:           meta,
+				PriceData:             hosttypes.PriceData{GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: tc.groupRatio}},
 			}
 			session := &BillingSession{
 				billingID: fmt.Sprintf("billing-cost-ratio-%d", index),

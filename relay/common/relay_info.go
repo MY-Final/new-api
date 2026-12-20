@@ -68,6 +68,8 @@ type UsageSources struct {
 
 type ChannelMeta struct {
 	Sub2APIRate          <-chan *Sub2APIBillingRate `json:"-"`
+	sub2APIRateValue     *Sub2APIBillingRate
+	sub2APIRateResolved  bool
 	ChannelType          int
 	ChannelId            int
 	ChannelIsMultiKey    bool

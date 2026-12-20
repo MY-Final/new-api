@@ -17,8 +17,7 @@ type Adaptor struct {
 }
 
 func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (any, *types.NewAPIError) {
-	ratio, _ := service.UpstreamCostRatio(info)
-	if common.LogConsumeEnabled && ratio == nil && !info.PriceData.UsePrice &&
+	if common.LogConsumeEnabled && info.ChannelMeta != nil && info.ChannelSetting.UpstreamCostRatio == nil && !info.PriceData.UsePrice &&
 		info.RelayMode != relayconstant.RelayModeImagesGenerations && info.RelayMode != relayconstant.RelayModeImagesEdits {
 		// Capture the selected key before a retry can replace the channel metadata.
 		baseURL, key, settings := info.ChannelBaseUrl, info.ApiKey, info.ChannelSetting

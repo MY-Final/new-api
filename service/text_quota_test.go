@@ -345,25 +345,33 @@ func TestConsumeLogCostSources(t *testing.T) {
 	const userID, channelID = 73, 73
 	seedUser(t, userID, 1_000_000)
 	seedChannel(t, channelID)
+	upstreamRate := &relaycommon.Sub2APIBillingRate{Base: 0.08, Effective: 0.12}
 	for _, tc := range []struct {
 		name              string
 		channelRatio      *float64
 		subscriptionRatio float64
+		upstreamRate      *relaycommon.Sub2APIBillingRate
 		source            string
 		cost              float64
 	}{
-		{name: "effective rate includes peak pricing", source: "sub2api", cost: 120},
-		{name: "explicit zero overrides upstream", channelRatio: common.GetPointer(0.0), source: "channel", cost: 0},
-		{name: "subscription uses charged units", channelRatio: common.GetPointer(0.2), subscriptionRatio: 0.3, source: "subscription", cost: 150},
+		{name: "effective rate includes peak pricing", upstreamRate: upstreamRate, source: "sub2api", cost: 120},
+		{name: "explicit zero overrides upstream", channelRatio: common.GetPointer(0.0), upstreamRate: upstreamRate, source: "channel", cost: 0},
+		{name: "subscription plan estimate takes priority over channel ratio", channelRatio: common.GetPointer(0.2), subscriptionRatio: 0.3, upstreamRate: upstreamRate, source: "subscription", cost: 150},
+		{name: "subscription falls back to charged units without upstream rate", subscriptionRatio: 0.3, source: "subscription", cost: 150},
+		{name: "subscription prefers Sub2API effective rate on original units", subscriptionRatio: 0.3, upstreamRate: upstreamRate, source: "sub2api", cost: 120},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
-			rates := make(chan *relaycommon.Sub2APIBillingRate, 1)
-			rates <- &relaycommon.Sub2APIBillingRate{Base: 0.08, Effective: 0.12}
+			meta := &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeSub2API, ChannelId: channelID, ChannelSetting: dto.ChannelSettings{UpstreamCostRatio: tc.channelRatio}}
+			if tc.upstreamRate != nil {
+				rates := make(chan *relaycommon.Sub2APIBillingRate, 1)
+				rates <- tc.upstreamRate
+				meta.Sub2APIRate = rates
+			}
 			info := &relaycommon.RelayInfo{
 				UserId: userID, StartTime: time.Now(), OriginModelName: "cost-test", UsingGroup: "default",
-				ChannelMeta: &relaycommon.ChannelMeta{ChannelType: constant.ChannelTypeSub2API, ChannelId: channelID, Sub2APIRate: rates, ChannelSetting: dto.ChannelSettings{UpstreamCostRatio: tc.channelRatio}},
+				ChannelMeta: meta,
 				PriceData:   hosttypes.PriceData{ModelRatio: 1, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 0.5}},
 			}
 			if tc.subscriptionRatio > 0 {

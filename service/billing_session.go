@@ -3,7 +3,6 @@ package service
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -626,10 +625,7 @@ func (s *BillingSession) recordRequestBilling(c *gin.Context, quota int) error {
 	}
 	costRatio := 0.0
 	if s.funding.Source() == BillingSourceSubscription {
-		costRatio = s.relayInfo.SubscriptionCostRatio
-		if math.IsNaN(costRatio) || math.IsInf(costRatio, 0) || costRatio < 0 {
-			costRatio = 0
-		}
+		costRatio = requestBillingCostRatio(s.relayInfo, c.GetString(model.RequestBillingTaskContextKey) == "")
 	}
 	record := &model.RequestBilling{
 		Id: id, RequestId: requestId, UserId: s.relayInfo.UserId, Username: c.GetString("username"),
