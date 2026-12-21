@@ -18,7 +18,8 @@ const (
 	// TopicAnnouncements signals that the console announcements changed.
 	TopicAnnouncements = "announcements"
 	// TopicNotice signals that the console notice changed.
-	TopicNotice = "notice"
+	TopicNotice         = "notice"
+	TopicConsoleModules = "console-modules"
 
 	redisChannelPrefix = "new-api:console-events"
 
@@ -39,9 +40,17 @@ type Event struct {
 
 // optionTopics maps an option key to the console topic its change affects.
 var optionTopics = map[string]string{
-	"console_setting.announcements":         TopicAnnouncements,
-	"console_setting.announcements_enabled": TopicAnnouncements,
-	"Notice":                                TopicNotice,
+	"console_setting.announcements":             TopicAnnouncements,
+	"console_setting.announcements_enabled":     TopicAnnouncements,
+	"Notice":                                    TopicNotice,
+	"SidebarModulesAdmin":                       TopicConsoleModules,
+	"console_setting.quick_connect_enabled":     TopicConsoleModules,
+	"console_setting.quick_actions_enabled":     TopicConsoleModules,
+	"console_setting.setup_guide_enabled":       TopicConsoleModules,
+	"console_setting.usage_summary_enabled":     TopicConsoleModules,
+	"console_setting.spending_overview_enabled": TopicConsoleModules,
+	"console_setting.free_quota_panel_enabled":  TopicConsoleModules,
+	"console_setting.service_activity_enabled":  TopicConsoleModules,
 }
 
 type redisEvent struct {

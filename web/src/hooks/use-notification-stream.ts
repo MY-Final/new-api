@@ -48,6 +48,7 @@ export function useNotificationStream() {
 
     source.addEventListener('ready', resync)
     source.addEventListener('announcements', refreshStatus)
+    source.addEventListener('console-modules', refreshStatus)
     source.addEventListener('notice', refreshNotice)
 
     return () => source.close()

@@ -197,7 +197,6 @@ export type SystemTaskFilters = {
 }
 
 export type SiteSettings = {
-  
   Notice: string
   SystemName: string
   Logo: string
@@ -284,6 +283,13 @@ export type ContentSettings = {
   'console_setting.announcements_enabled': boolean
   'console_setting.faq_enabled': boolean
   'console_setting.uptime_kuma_enabled': boolean
+  'console_setting.quick_connect_enabled': boolean
+  'console_setting.quick_actions_enabled': boolean
+  'console_setting.setup_guide_enabled': boolean
+  'console_setting.usage_summary_enabled': boolean
+  'console_setting.spending_overview_enabled': boolean
+  'console_setting.free_quota_panel_enabled': boolean
+  'console_setting.service_activity_enabled': boolean
   DataExportEnabled: boolean
   DataExportDefaultTime: string
   DataExportInterval: number

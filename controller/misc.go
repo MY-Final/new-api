@@ -107,10 +107,17 @@ func GetStatus(c *gin.Context) {
 		"stripe_unit_price": setting.StripeUnitPrice,
 
 		// 面板启用开关
-		"api_info_enabled":      cs.ApiInfoEnabled,
-		"uptime_kuma_enabled":   cs.UptimeKumaEnabled,
-		"announcements_enabled": cs.AnnouncementsEnabled,
-		"faq_enabled":           cs.FAQEnabled,
+		"api_info_enabled":          cs.ApiInfoEnabled,
+		"uptime_kuma_enabled":       cs.UptimeKumaEnabled,
+		"announcements_enabled":     cs.AnnouncementsEnabled,
+		"faq_enabled":               cs.FAQEnabled,
+		"quick_connect_enabled":     cs.QuickConnectEnabled,
+		"quick_actions_enabled":     cs.QuickActionsEnabled,
+		"setup_guide_enabled":       cs.SetupGuideEnabled,
+		"usage_summary_enabled":     cs.UsageSummaryEnabled,
+		"spending_overview_enabled": cs.SpendingOverviewEnabled,
+		"free_quota_panel_enabled":  cs.FreeQuotaPanelEnabled,
+		"service_activity_enabled":  cs.ServiceActivityEnabled,
 
 		// 模块管理配置
 		"HeaderNavModules":    common.OptionMap["HeaderNavModules"],

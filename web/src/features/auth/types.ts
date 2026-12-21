@@ -208,6 +208,14 @@ export interface SystemStatus {
   contact?: ContactStatus
   log_export_enabled?: boolean
   log_max_range_days?: number
+  quick_connect_enabled?: boolean
+  quick_actions_enabled?: boolean
+  setup_guide_enabled?: boolean
+  usage_summary_enabled?: boolean
+  error_log_enabled?: boolean
+  spending_overview_enabled?: boolean
+  free_quota_panel_enabled?: boolean
+  service_activity_enabled?: boolean
   quota_remind_enabled?: boolean
   /** Site default low balance reminder threshold, in quota units */
   quota_remind_threshold?: number

@@ -21,6 +21,7 @@ import { createSectionRegistry } from '../utils/section-registry'
 import { AnnouncementsSection } from './announcements-section'
 import { ApiInfoSection } from './api-info-section'
 import { ChatSettingsSection } from './chat-settings-section'
+import { ConsoleModulesSection } from './console-modules-section'
 import { DashboardSection } from './dashboard-section'
 import { DrawingSettingsSection } from './drawing-settings-section'
 import { FAQSection } from './faq-section'
@@ -51,6 +52,13 @@ const CONTENT_SECTIONS = [
           ),
         }}
       />
+    ),
+  },
+  {
+    id: 'console-modules',
+    titleKey: 'Console modules',
+    build: (settings: ContentSettings) => (
+      <ConsoleModulesSection settings={settings} />
     ),
   },
   {

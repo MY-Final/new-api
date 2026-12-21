@@ -73,6 +73,12 @@ func TestPublishOptionChangeSendsMappedTopics(t *testing.T) {
 
 	PublishOptionChange("Notice")
 	assert.Equal(t, []string{TopicNotice}, receiveEvent(t, events).Topics)
+
+	PublishOptionChange("console_setting.free_quota_panel_enabled")
+	assert.Equal(t, []string{TopicConsoleModules}, receiveEvent(t, events).Topics)
+
+	PublishOptionChange("SidebarModulesAdmin")
+	assert.Equal(t, []string{TopicConsoleModules}, receiveEvent(t, events).Topics)
 }
 
 func TestPublishOptionChangeIgnoresUnmappedOptions(t *testing.T) {
