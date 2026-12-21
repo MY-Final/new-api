@@ -22,3 +22,26 @@ export function parseContextPrice(expression: string) {
   }
   return { threshold: Number(match[1]), prices }
 }
+export type ContextRules = Record<string, Record<string, ContextRule>>
+export function savedContextRules(rules: ContextRules) {
+  return Object.entries(rules).flatMap(([name, entries]) =>
+    Object.entries(entries).map(([group, rule]) => ({ name, group, rule }))
+  )
+}
+export function clearContextRules(
+  rules: ContextRules,
+  name: string,
+  groups: string[]
+) {
+  const next = { ...rules }
+  const entries = { ...rules[name] }
+  for (const group of groups) delete entries[group]
+  if (Object.keys(entries).length) next[name] = entries
+  else delete next[name]
+  return next
+}
+export function commonContextModels(names: string[], groups: string[][]) {
+  if (!groups.length) return []
+  const enabled = groups.map((group) => new Set(group))
+  return names.filter((name) => enabled.every((group) => group.has(name)))
+}
