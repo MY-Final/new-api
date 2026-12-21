@@ -174,6 +174,8 @@ Tasks that touch none of these (for example unrelated frontend work, authenticat
 
 ### Project Governance
 
+**发版规范：** 用户明确要求发版或 Publish 时，必须先阅读并遵循 [RELEASE.md](RELEASE.md)，统一使用 GitHub Actions 的 `Release (fork)` 工作流。仅要求提交、合并或推送分支时，不触发发版。
+
 **Protected project information:** The following project-related information is strictly protected and MUST NOT be modified, deleted, replaced, or removed under any circumstances:
 
 - Any references, mentions, branding, metadata, or attributions related to **nеw-аρi** (the project name/identity)
