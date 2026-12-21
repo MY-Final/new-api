@@ -19,14 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pin, Plus, Trash2, Save } from 'lucide-react'
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ClipboardEvent,
-} from 'react'
-import { useForm } from 'react-hook-form'
+import { useMemo, useRef, useState, type ClipboardEvent } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import * as z from 'zod'
@@ -113,10 +107,7 @@ type AnnouncementsSectionProps = {
 const announcementSchema = z.object({
   audience: z.string(),
   target: z.string(),
-  content: z
-    .string()
-    .min(1, 'Content is required')
-    .max(500, 'Content must be less than 500 characters'),
+  content: z.string().min(1, 'This field is required'),
   publishDate: z.string().min(1, 'Publish date is required'),
   type: z.enum(['default', 'ongoing', 'success', 'warning', 'error']),
   extra: z
@@ -140,7 +131,7 @@ const typeOptions = [
   },
   {
     value: 'ongoing',
-    label: 'Ongoing',
+    label: 'In Progress',
     color: 'bg-blue-500',
     badgeVariant: 'info' as const,
   },
@@ -164,6 +155,26 @@ const typeOptions = [
   },
 ]
 
+function parseAnnouncements(data: string): Announcement[] {
+  try {
+    const parsed: unknown = JSON.parse(data || '[]')
+    if (!Array.isArray(parsed)) return []
+    return parsed.map((item, index) => ({
+      ...item,
+      id: item.id || index + 1,
+      pinned: item.pinned === true,
+      images: Array.isArray(item.images)
+        ? item.images.filter(
+            (value: unknown): value is number =>
+              typeof value === 'number' && value > 0
+          )
+        : [],
+    }))
+  } catch {
+    return []
+  }
+}
+
 export function AnnouncementsSection({
   enabled,
   data,
@@ -174,9 +185,10 @@ export function AnnouncementsSection({
   const [stats, setStats] = useState<number>()
   const updateOption = useUpdateOption()
   const { status } = useStatus()
-  const [announcements, setAnnouncements] = useState<Announcement[]>([])
-  const [isEnabled, setIsEnabled] = useState(enabled)
-  const [hasChanges, setHasChanges] = useState(false)
+  const savedAnnouncements = useMemo(() => parseAnnouncements(data), [data])
+  const [draft, setDraft] = useState<Announcement[] | null>(null)
+  const announcements = draft ?? savedAnnouncements
+  const hasChanges = draft !== null
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [showDialog, setShowDialog] = useState(false)
   const [uploadingImages, setUploadingImages] = useState(false)
@@ -190,7 +202,7 @@ export function AnnouncementsSection({
     resolver: zodResolver(announcementSchema),
     defaultValues: {
       content: '',
-      publishDate: new Date().toISOString(),
+      publishDate: '',
       type: 'default',
       extra: '',
       pinned: false,
@@ -200,7 +212,7 @@ export function AnnouncementsSection({
     },
   })
 
-  const audience = form.watch('audience')
+  const audience = useWatch({ control: form.control, name: 'audience' })
   const labels: Record<string, string> = {
     all: t('All users'),
     users: t('User IDs'),
@@ -208,6 +220,19 @@ export function AnnouncementsSection({
     plan: t('Subscription Plan'),
     balance: t('Balance below'),
   }
+  const audienceItems = Object.entries(labels).map(([value, label]) => ({
+    value,
+    label,
+  }))
+  const typeItems = typeOptions.map((option) => ({
+    value: option.value,
+    label: (
+      <span className='flex items-center gap-2'>
+        <span className={`size-3 rounded-full ${option.color}`} />
+        {t(option.label)}
+      </span>
+    ),
+  }))
   const choices = useQuery({
     queryKey: ['announcement-targets', audience],
     enabled: showDialog && (audience === 'group' || audience === 'plan'),
@@ -222,32 +247,6 @@ export function AnnouncementsSection({
       )
     },
   })
-  useEffect(() => {
-    try {
-      const parsed = JSON.parse(data || '[]')
-      if (Array.isArray(parsed)) {
-        setAnnouncements(
-          parsed.map((item, idx) => ({
-            ...item,
-            id: item.id || idx + 1,
-            pinned: item.pinned === true,
-            images: Array.isArray(item.images)
-              ? item.images.filter(
-                  (value: unknown): value is number =>
-                    typeof value === 'number' && value > 0
-                )
-              : [],
-          }))
-        )
-      }
-    } catch {
-      setAnnouncements([])
-    }
-  }, [data])
-
-  useEffect(() => {
-    setIsEnabled(enabled)
-  }, [enabled])
 
   const handleToggleEnabled = async (checked: boolean) => {
     try {
@@ -255,7 +254,6 @@ export function AnnouncementsSection({
         key: 'console_setting.announcements_enabled',
         value: checked,
       })
-      setIsEnabled(checked)
       toast.success(t('Setting saved'))
     } catch (error) {
       handleServerError(error, t('Failed to update setting'))
@@ -312,17 +310,13 @@ export function AnnouncementsSection({
 
   const confirmDelete = () => {
     if (deleteTarget === 'single' && editingAnnouncement) {
-      setAnnouncements((prev) =>
-        prev.filter((item) => item.id !== editingAnnouncement.id)
+      setDraft(
+        announcements.filter((item) => item.id !== editingAnnouncement.id)
       )
-      setHasChanges(true)
       toast.success(t('Announcement deleted. Click "Save Settings" to apply.'))
     } else if (deleteTarget === 'batch') {
-      setAnnouncements((prev) =>
-        prev.filter((item) => !selectedIds.includes(item.id))
-      )
+      setDraft(announcements.filter((item) => !selectedIds.includes(item.id)))
       setSelectedIds([])
-      setHasChanges(true)
       toast.success(
         t('{{count}} announcements deleted. Click "Save Settings" to apply.', {
           count: selectedIds.length,
@@ -350,18 +344,17 @@ export function AnnouncementsSection({
     if (values.audience === 'all') values.target = ''
     if (imageUploadPending.current) return
     if (editingAnnouncement) {
-      setAnnouncements((prev) =>
-        prev.map((item) =>
+      setDraft(
+        announcements.map((item) =>
           item.id === editingAnnouncement.id ? { ...item, ...values } : item
         )
       )
       toast.success(t('Announcement updated. Click "Save Settings" to apply.'))
     } else {
       const newId = Math.max(...announcements.map((item) => item.id), 0) + 1
-      setAnnouncements((prev) => [...prev, { id: newId, ...values }])
+      setDraft([...announcements, { id: newId, ...values }])
       toast.success(t('Announcement added. Click "Save Settings" to apply.'))
     }
-    setHasChanges(true)
     setShowDialog(false)
   }
 
@@ -400,7 +393,7 @@ export function AnnouncementsSection({
         value: JSON.stringify(announcements),
       })
       void client.invalidateQueries({ queryKey: ['announcements'] })
-      setHasChanges(false)
+      setDraft((current) => (current === announcements ? null : current))
       toast.success(t('Announcements saved successfully'))
     } catch (error) {
       handleServerError(error, t('Failed to save announcements'))
@@ -451,7 +444,7 @@ export function AnnouncementsSection({
             </Button>
           </div>
           <SettingsSwitchField
-            checked={isEnabled}
+            checked={enabled}
             onCheckedChange={handleToggleEnabled}
             label={t('Enabled')}
             className='py-0'
@@ -515,19 +508,18 @@ export function AnnouncementsSection({
             {
               id: 'type',
               header: t('Type'),
-              cell: (announcement) => (
-                <StatusBadge
-                  label={
-                    typeOptions.find((opt) => opt.value === announcement.type)
-                      ?.label
-                  }
-                  variant={
-                    typeOptions.find((opt) => opt.value === announcement.type)
-                      ?.badgeVariant ?? 'neutral'
-                  }
-                  copyable={false}
-                />
-              ),
+              cell: (announcement) => {
+                const type = typeOptions.find(
+                  (opt) => opt.value === announcement.type
+                )
+                return (
+                  <StatusBadge
+                    label={t(type?.label ?? 'Default')}
+                    variant={type?.badgeVariant ?? 'neutral'}
+                    copyable={false}
+                  />
+                )
+              },
             },
             {
               id: 'audience',
@@ -627,7 +619,9 @@ export function AnnouncementsSection({
         <Form {...form}>
           <form
             id={ANNOUNCEMENT_FORM_ID}
-            onSubmit={form.handleSubmit(handleSubmitForm)}
+            onSubmit={(event) =>
+              void form.handleSubmit(handleSubmitForm)(event)
+            }
             onPaste={handlePaste}
             className='space-y-4'
           >
@@ -646,9 +640,6 @@ export function AnnouncementsSection({
                       {...field}
                     />
                   </FormControl>
-                  <FormDescription>
-                    {t('Maximum 500 characters. Supports Markdown and HTML.')}
-                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
@@ -677,7 +668,13 @@ export function AnnouncementsSection({
                 </FormItem>
               )}
             />
-            <div className='grid gap-3 sm:grid-cols-2'>
+            <div
+              className={
+                audience === 'all'
+                  ? undefined
+                  : 'grid items-start gap-3 sm:grid-cols-2'
+              }
+            >
               <FormField
                 control={form.control}
                 name='audience'
@@ -685,25 +682,28 @@ export function AnnouncementsSection({
                   <FormItem>
                     <FormLabel>{t('Audience')}</FormLabel>
                     <Select
-                      items={Object.entries(labels).map(([value, label]) => ({
-                        value,
-                        label,
-                      }))}
+                      items={audienceItems}
                       value={field.value}
                       onValueChange={(value) => {
+                        if (value === null || value === field.value) return
                         field.onChange(value)
                         form.setValue('target', '')
+                        form.clearErrors('target')
                       }}
                     >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {Object.entries(labels).map(([value, label]) => (
-                          <SelectItem key={value} value={value}>
-                            {label}
-                          </SelectItem>
-                        ))}
+                      <FormControl>
+                        <SelectTrigger className='w-full'>
+                          <SelectValue />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                          {audienceItems.map(({ value, label }) => (
+                            <SelectItem key={value} value={value}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
                       </SelectContent>
                     </Select>
                   </FormItem>
@@ -714,7 +714,7 @@ export function AnnouncementsSection({
                   control={form.control}
                   name='target'
                   render={({ field }) => (
-                    <FormItem>
+                    <FormItem className='min-w-0'>
                       <FormLabel>
                         {labels[audience]}{' '}
                         {audience === 'balance' && getCurrencyLabel()}
@@ -725,26 +725,35 @@ export function AnnouncementsSection({
                           value={field.value || null}
                           onValueChange={field.onChange}
                         >
-                          <SelectTrigger>
-                            <SelectValue placeholder={t('Select')} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {choices.data?.map((item) => (
-                              <SelectItem key={item.value} value={item.value}>
-                                {item.label}
-                              </SelectItem>
-                            ))}
+                          <FormControl>
+                            <SelectTrigger className='w-full min-w-0'>
+                              <SelectValue
+                                className='truncate'
+                                placeholder={t('Select')}
+                              />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              {choices.data?.map((item) => (
+                                <SelectItem key={item.value} value={item.value}>
+                                  {item.label}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
                           </SelectContent>
                         </Select>
                       ) : (
-                        <Input
-                          {...field}
-                          placeholder={
-                            audience === 'users' ? '12, 34, 56' : '0'
-                          }
-                          type={audience === 'users' ? 'text' : 'number'}
-                          step='any'
-                        />
+                        <FormControl>
+                          <Input
+                            {...field}
+                            placeholder={
+                              audience === 'users' ? '12, 34, 56' : '0'
+                            }
+                            type={audience === 'users' ? 'text' : 'number'}
+                            step='any'
+                          />
+                        </FormControl>
                       )}
                       <FormMessage />
                     </FormItem>
@@ -759,22 +768,12 @@ export function AnnouncementsSection({
                 <FormItem>
                   <FormLabel>{t('Type')}</FormLabel>
                   <Select
-                    items={typeOptions.map((option) => ({
-                      value: option.value,
-                      label: (
-                        <div className='flex items-center gap-2'>
-                          <div
-                            className={`h-3 w-3 rounded-full ${option.color}`}
-                          />
-                          {option.label}
-                        </div>
-                      ),
-                    }))}
+                    items={typeItems}
                     onValueChange={field.onChange}
                     value={field.value}
                   >
                     <FormControl>
-                      <SelectTrigger>
+                      <SelectTrigger className='w-full'>
                         <SelectValue
                           placeholder={t('Select announcement type')}
                         />
@@ -782,14 +781,9 @@ export function AnnouncementsSection({
                     </FormControl>
                     <SelectContent alignItemWithTrigger={false}>
                       <SelectGroup>
-                        {typeOptions.map((option) => (
+                        {typeItems.map((option) => (
                           <SelectItem key={option.value} value={option.value}>
-                            <div className='flex items-center gap-2'>
-                              <div
-                                className={`h-3 w-3 rounded-full ${option.color}`}
-                              />
-                              {option.label}
-                            </div>
+                            {option.label}
                           </SelectItem>
                         ))}
                       </SelectGroup>

@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -157,10 +158,17 @@ func TestConsoleImagesUploadServeAndCleanup(t *testing.T) {
 }
 
 func TestConsoleImageAnnouncementValidation(t *testing.T) {
+	longAnnouncement, err := common.Marshal([]map[string]any{{
+		"content": strings.Repeat("**公告** 🥚\n", 120), "publishDate": "2025-01-01T00:00:00Z", "images": []int{1},
+	}})
+	require.NoError(t, err)
+	assert.NoError(t, console_setting.ValidateConsoleSettings(string(longAnnouncement), "Announcements"))
 	assert.NoError(t, console_setting.ValidateConsoleSettings(`[{"content":"hello","publishDate":"2025-01-01T00:00:00Z"}]`, "Announcements"))
 	assert.NoError(t, console_setting.ValidateConsoleSettings(`[{"content":"hello","publishDate":"2025-01-01T00:00:00Z","images":[]}]`, "Announcements"))
 	assert.NoError(t, console_setting.ValidateConsoleSettings(`[{"content":"hello","publishDate":"2025-01-01T00:00:00Z","images":[1,2]}]`, "Announcements"))
 	for _, invalid := range []string{
+		`[{"content":"","publishDate":"2025-01-01T00:00:00Z"}]`,
+		fmt.Sprintf(`[{"content":"hello","publishDate":"2025-01-01T00:00:00Z","extra":"%s"}]`, strings.Repeat("a", 101)),
 		`[{"content":"hello","publishDate":"2025-01-01T00:00:00Z","images":"1"}]`,
 		`[{"content":"hello","publishDate":"2025-01-01T00:00:00Z","images":[0]}]`,
 		`[{"content":"hello","publishDate":"2025-01-01T00:00:00Z","images":[1.5]}]`,
