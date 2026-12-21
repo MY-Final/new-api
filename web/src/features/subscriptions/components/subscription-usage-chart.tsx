@@ -34,6 +34,7 @@ const LazyVChart = lazy(() =>
 
 interface SubscriptionUsageChartProps {
   data: SubscriptionUsageDaily[]
+  compact?: boolean
 }
 
 export function SubscriptionUsageChart(props: SubscriptionUsageChartProps) {
@@ -130,5 +131,9 @@ export function SubscriptionUsageChart(props: SubscriptionUsageChartProps) {
     )
   }
 
-  return <div className='h-60 p-1.5 sm:h-72 sm:p-2'>{content}</div>
+  return (
+    <div className={props.compact ? 'h-40' : 'h-60 p-1.5 sm:h-72 sm:p-2'}>
+      {content}
+    </div>
+  )
 }

@@ -20,6 +20,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { useStatus } from '@/hooks/use-status'
 import { api } from '@/lib/api'
+import { getModuleAccessFromStatus } from '@/lib/nav-modules'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 import { useNotificationStore } from '@/stores/notification-store'
@@ -114,9 +115,24 @@ export function useDashboardContentVisibility() {
   const hasStatus = Boolean(status)
 
   return {
-    apiInfo: hasStatus && status?.api_info_enabled !== false,
+    ready: hasStatus,
+    apiInfo:
+      Array.isArray(status?.api_info) &&
+      status.api_info.length > 0 &&
+      status.api_info_enabled !== false,
     announcements: hasStatus && status?.announcements_enabled !== false,
-    faq: hasStatus && status?.faq_enabled !== false,
+    faq:
+      Array.isArray(status?.faq) &&
+      status.faq.length > 0 &&
+      status.faq_enabled !== false,
     uptimeKuma: hasStatus && status?.uptime_kuma_enabled !== false,
+    quickConnect: status?.quick_connect_enabled === true,
+    pricing: getModuleAccessFromStatus(status, 'pricing').enabled,
+    quickActions: hasStatus && status?.quick_actions_enabled !== false,
+    setupGuide: hasStatus && status?.setup_guide_enabled !== false,
+    usageSummary: hasStatus && status?.usage_summary_enabled !== false,
+    spendingOverview: status?.spending_overview_enabled === true,
+    freeQuota: status?.free_quota_panel_enabled === true,
+    serviceActivity: status?.service_activity_enabled === true,
   }
 }

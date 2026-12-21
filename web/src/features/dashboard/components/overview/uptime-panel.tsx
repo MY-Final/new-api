@@ -108,6 +108,8 @@ export function UptimePanel() {
       })
   }
 
+  if (!groups.length) return null
+
   return (
     <PanelWrapper
       title={
@@ -120,8 +122,6 @@ export function UptimePanel() {
       }
       description={t('Service availability by monitor')}
       loading={loading}
-      empty={!groups.length}
-      emptyMessage={t('No uptime monitoring configured')}
       height='h-80'
       contentClassName='p-0'
       headerActions={

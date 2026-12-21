@@ -121,6 +121,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           icon: Activity,
         },
         {
+          title: t('API Keys'),
+          url: '/keys',
+          icon: Key,
+        },
+        {
           title: t('Dashboard'),
           url: '/dashboard/usage',
           activeUrls: [
@@ -132,11 +137,6 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             '/dashboard/daily-egg',
           ],
           icon: LayoutDashboard,
-        },
-        {
-          title: t('API Keys'),
-          url: '/keys',
-          icon: Key,
         },
         {
           title: t('Usage Logs'),
@@ -180,18 +180,9 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
       ],
     },
     {
-      id: 'personal',
-      title: t('Account'),
+      id: 'billing',
+      title: t('Billing'),
       items: [
-        {
-          title: t('My tickets'),
-          url: '/tickets',
-          icon: MessageSquare,
-          badge:
-            tickets.personal > 0
-              ? formatNumber(Math.min(tickets.personal, 99), locale)
-              : undefined,
-        },
         {
           title: t('Subscription Plans'),
           url: '/subscription-plans',
@@ -212,6 +203,21 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           title: t('Affiliate Rebates'),
           url: '/affiliate-rebates',
           icon: CircleDollarSign,
+        },
+      ],
+    },
+    {
+      id: 'personal',
+      title: t('Account'),
+      items: [
+        {
+          title: t('My tickets'),
+          url: '/tickets',
+          icon: MessageSquare,
+          badge:
+            tickets.personal > 0
+              ? formatNumber(Math.min(tickets.personal, 99), locale)
+              : undefined,
         },
         {
           title: t('Profile'),
@@ -409,13 +415,14 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const groupOrder = new Map([
     ['general', 0],
     ['chat', 1],
-    ['entertainment', 2],
-    ['personal', 3],
-    ['custom-pages', 4],
-    ['admin-relay', 5],
-    ['admin-users', 6],
-    ['admin-system', 7],
-    ['finance', 8],
+    ['billing', 2],
+    ['entertainment', 3],
+    ['personal', 4],
+    ['custom-pages', 5],
+    ['admin-relay', 6],
+    ['admin-users', 7],
+    ['admin-system', 8],
+    ['finance', 9],
   ])
   navGroups.sort(
     (a, b) =>

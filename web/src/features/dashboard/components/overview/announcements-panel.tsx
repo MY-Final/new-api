@@ -78,6 +78,8 @@ export function AnnouncementsPanel() {
   const [primaryExpanded, setPrimaryExpanded] = useState(false)
   const [showAllSecondary, setShowAllSecondary] = useState(false)
 
+  if (!list.length) return null
+
   const primary = list[0]
   const secondary = list.slice(1)
   const visibleSecondary = showAllSecondary
@@ -133,8 +135,6 @@ export function AnnouncementsPanel() {
         ) : undefined
       }
       loading={loading}
-      empty={!list.length}
-      emptyMessage={t('No announcements at this time')}
       height='h-24'
       className='rounded-xl shadow-none'
       contentClassName='p-0 sm:p-0'

@@ -293,7 +293,7 @@ function filterNavItems(
  *      stale historical value cannot lock them out of entries they have no
  *      UI to restore.
  */
-export function useSidebarConfig(navGroups: NavGroup[]): NavGroup[] {
+function useSidebarModules() {
   const { status } = useStatus()
   const { auth } = useAuthStore()
 
@@ -317,6 +317,11 @@ export function useSidebarConfig(navGroups: NavGroup[]): NavGroup[] {
     return parseUserSidebarConfig(auth?.user?.sidebar_modules)
   }, [auth?.user?.permissions?.sidebar_settings, auth?.user?.sidebar_modules])
 
+  return { adminConfig, userConfig }
+}
+
+export function useSidebarConfig(navGroups: NavGroup[]): NavGroup[] {
+  const { adminConfig, userConfig } = useSidebarModules()
   const filteredNavGroups = useMemo(
     () =>
       navGroups
@@ -336,17 +341,14 @@ export function useSidebarConfig(navGroups: NavGroup[]): NavGroup[] {
  * config. Used by entries living outside the sidebar (e.g. the profile
  * dropdown's wallet link) so they honour the same "wallet display" toggle.
  */
-export function useIsSidebarModuleVisible(url: string): boolean {
-  const { status } = useStatus()
-  const { auth } = useAuthStore()
-
-  const adminConfig = parseSidebarConfig(
-    status?.SidebarModulesAdmin as string | null | undefined
+export function useSidebarModuleVisibility() {
+  const { adminConfig, userConfig } = useSidebarModules()
+  return useMemo(
+    () => (url: string) => isModuleEnabled(url, adminConfig, userConfig),
+    [adminConfig, userConfig]
   )
-  const userConfig =
-    auth?.user?.permissions?.sidebar_settings === false
-      ? null
-      : parseUserSidebarConfig(auth?.user?.sidebar_modules)
+}
 
-  return isModuleEnabled(url, adminConfig, userConfig)
+export function useIsSidebarModuleVisible(url: string): boolean {
+  return useSidebarModuleVisibility()(url)
 }

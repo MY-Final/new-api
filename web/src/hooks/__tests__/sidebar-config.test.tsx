@@ -441,15 +441,21 @@ describe('Custom pages sidebar group', () => {
 describe('subscription plans sidebar entry', () => {
   it('shows a dedicated purchase entry for regular users', () => {
     const { result } = sidebarFor(undefined, undefined, true, [], ROLE.USER)
-    const personal = result.current.find((group) => group.id === 'personal')
+    const billing = result.current.find((group) => group.id === 'billing')
+    expect(billing?.items.map((item) => item.title)).toEqual([
+      'Subscription Plans',
+      'Wallet',
+      'Usage Statistics',
+      'Affiliate Rebates',
+    ])
     expect(
-      personal?.items.find((item) => item.title === 'Subscription Plans')
+      billing?.items.find((item) => item.title === 'Subscription Plans')
     ).toMatchObject({
       title: 'Subscription Plans',
       url: '/subscription-plans',
     })
     expect(
-      personal?.items
+      billing?.items
         .filter((item) => checkIsActive('/subscription-plans', item))
         .map((item) => item.title)
     ).toEqual(['Subscription Plans'])

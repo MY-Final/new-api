@@ -21,6 +21,7 @@ import { ArrowUpRight, WalletCards } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { buttonVariants } from '@/components/ui/button'
+import { useIsSidebarModuleVisible } from '@/hooks/use-sidebar-config'
 import { formatQuotaPrecise } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
@@ -31,6 +32,7 @@ import { StatCard } from '../ui/stat-card'
 export function PersonalBalanceCard(props: { compact?: boolean }) {
   const { t } = useTranslation()
   const quota = useAuthStore((state) => state.auth.user?.quota)
+  const showWallet = useIsSidebarModuleVisible('/wallet')
   useSystemConfigStore((state) => state.config.currency)
   const balance = quota == null ? Number.NaN : Number(quota)
   const hasDebt = balance < 0
@@ -60,20 +62,22 @@ export function PersonalBalanceCard(props: { compact?: boolean }) {
         className='h-full justify-start'
         error={!Number.isFinite(balance)}
         action={
-          <Link
-            to='/wallet'
-            aria-label={t('Go to Wallet')}
-            title={t('Go to Wallet')}
-            className={buttonVariants({
-              variant: 'ghost',
-              size: props.compact ? 'xs' : 'icon-xs',
-            })}
-          >
-            {props.compact && (
-              <span className='hidden sm:inline'>{t('Top-up')}</span>
-            )}
-            <ArrowUpRight aria-hidden='true' />
-          </Link>
+          showWallet && (
+            <Link
+              to='/wallet'
+              aria-label={t('Go to Wallet')}
+              title={t('Go to Wallet')}
+              className={buttonVariants({
+                variant: 'ghost',
+                size: props.compact ? 'xs' : 'icon-xs',
+              })}
+            >
+              {props.compact && (
+                <span className='hidden sm:inline'>{t('Top-up')}</span>
+              )}
+              <ArrowUpRight aria-hidden='true' />
+            </Link>
+          )
         }
       />
     </section>

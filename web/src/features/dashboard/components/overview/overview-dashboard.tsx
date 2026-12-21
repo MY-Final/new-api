@@ -31,6 +31,7 @@ import {
   FileText,
   KeyRound,
   ListChecks,
+  PlugZap,
   RadioTower,
   ShieldCheck,
   TerminalSquare,
@@ -38,10 +39,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { EmptyState } from '@/components/empty-state'
 import { SectionPageLayout } from '@/components/layout'
 import {
   CardStaggerContainer,
@@ -49,24 +51,32 @@ import {
 } from '@/components/page-transition'
 import { Button } from '@/components/ui/button'
 import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
-import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
+import { fetchConnectionKey, getApiKeys } from '@/features/keys/api'
+import { useApiAddresses } from '@/features/keys/hooks/use-api-addresses'
+import { useKeyModels } from '@/features/keys/hooks/use-key-models'
+import {
+  canConnect,
+  clientConfig,
+  connectBaseUrl,
+  environmentCommand,
+  preferredShell,
+} from '@/features/keys/lib/quick-connect'
 import type { ApiKey } from '@/features/keys/types'
-import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { getUserModels } from '@/lib/api'
-import { handleServerError } from '@/lib/handle-server-error'
+import { useSidebarModuleVisibility } from '@/hooks/use-sidebar-config'
+import { copyToClipboard } from '@/lib/copy-to-clipboard'
 import { MOTION_TRANSITION } from '@/lib/motion'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
-import {
-  useApiInfo,
-  useDashboardContentVisibility,
-} from '../../hooks/use-status-data'
+import { useDashboardContentVisibility } from '../../hooks/use-status-data'
 import { AnnouncementsPanel } from './announcements-panel'
 import { ApiInfoPanel } from './api-info-panel'
 import { FAQPanel } from './faq-panel'
+import { FreeQuotaPanel } from './free-quota-panel'
+import { ServiceActivityPanel } from './service-activity-panel'
+import { SpendingPanel } from './spending-panel'
 import { SummaryCards } from './summary-cards'
 import { UptimePanel } from './uptime-panel'
 
@@ -112,9 +122,7 @@ interface QuickAction {
 interface RequestExample {
   endpoint: string
   model: string
-  keyName: string
-  keyId?: number
-  displayKey: string
+  apiKey?: ApiKey
   ready: boolean
 }
 
@@ -139,49 +147,6 @@ function saveSetupGuideExpanded(expanded: boolean): void {
     SETUP_GUIDE_VISIBILITY_STORAGE_KEY,
     expanded ? 'expanded' : 'collapsed'
   )
-}
-
-function getCurrentOrigin(): string {
-  if (typeof window === 'undefined') return ''
-  return window.location.origin
-}
-
-function normalizeEndpoint(sourceUrl?: string): string {
-  const fallback = `${getCurrentOrigin()}/v1/chat/completions`
-  const trimmed = sourceUrl?.trim()
-  if (!trimmed) return fallback
-
-  const withoutTrailingSlash = trimmed.replace(/\/+$/, '')
-  if (withoutTrailingSlash.endsWith('/v1/chat/completions')) {
-    return withoutTrailingSlash
-  }
-  if (withoutTrailingSlash.endsWith('/v1')) {
-    return `${withoutTrailingSlash}/chat/completions`
-  }
-  return `${withoutTrailingSlash}/v1/chat/completions`
-}
-
-function getPreferredKey(keys: ApiKey[]): ApiKey | null {
-  return keys.find((item) => item.status === 1) ?? keys[0] ?? null
-}
-
-function formatDisplayKey(key?: string): string {
-  if (!key) return 'sk-...'
-  if (key.length <= 14) return key
-  return `${key.slice(0, 7)}...${key.slice(-4)}`
-}
-
-function buildCurlCommand(args: {
-  endpoint: string
-  apiKey: string
-  model: string
-}): string {
-  return [
-    `curl ${args.endpoint} \\`,
-    '  -H "Content-Type: application/json" \\',
-    `  -H "Authorization: Bearer ${args.apiKey}" \\`,
-    `  -d '{"model":"${args.model}","messages":[{"role":"user","content":"Say hello in one sentence."}]}'`,
-  ].join('\n')
 }
 
 function SetupGuideBackdrop(props: { compact?: boolean }) {
@@ -252,6 +217,11 @@ function StartStepItem(props: {
 
       <Link
         to={props.step.to}
+        search={
+          props.step.to === '/keys' && !props.step.completed
+            ? { action: 'create' }
+            : {}
+        }
         className='bg-background/70 hover:bg-muted/50 focus-visible:ring-ring flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left shadow-xs transition-colors outline-none focus-visible:ring-2'
       >
         <span className='flex min-w-0 items-start gap-2.5'>
@@ -286,38 +256,44 @@ function RequestPreview(props: {
   const { t } = useTranslation()
   const shouldReduceMotion = useReducedMotion()
   const [isCopying, setIsCopying] = useState(false)
-  const { copyToClipboard } = useCopyToClipboard({ notify: false })
-  const previewCurl = buildCurlCommand({
-    endpoint: props.example.endpoint,
-    apiKey: props.example.displayKey,
-    model: props.example.model,
-  })
+  const pending = useRef<AbortController | null>(null)
+  useEffect(
+    () => () => pending.current?.abort(),
+    [props.example.apiKey?.id, props.example.endpoint, props.example.model]
+  )
+  const shell = preferredShell()
+  const previewCurl = clientConfig(
+    'cURL',
+    shell,
+    props.example.endpoint,
+    props.example.model
+  )
   const previewLines = previewCurl.split('\n')
   const handleCopyRequest = async () => {
-    if (!props.example.keyId || isCopying) return
+    if (!props.example.ready || !props.example.apiKey || isCopying) return
 
     setIsCopying(true)
+    const controller = new AbortController()
+    pending.current = controller
     try {
-      const result = await fetchTokenKey(props.example.keyId)
-      const key = result.success && result.data?.key ? result.data.key : ''
-      if (!key) {
-        handleServerError(result, t('Failed to copy to clipboard'))
-        return
-      }
-
-      const realCurl = buildCurlCommand({
-        endpoint: props.example.endpoint,
-        apiKey: `sk-${key}`,
-        model: props.example.model,
-      })
+      const secret = await fetchConnectionKey(
+        props.example.apiKey,
+        controller.signal
+      )
+      const realCurl = [
+        environmentCommand(shell, 'KUNCODE_API_KEY', secret),
+        previewCurl,
+      ].join('\n')
       const copied = await copyToClipboard(realCurl)
       if (copied) {
         toast.success(t('Copied to clipboard'))
       } else {
         toast.error(t('Failed to copy to clipboard'))
       }
-    } catch (error) {
-      handleServerError(error, t('Failed to copy to clipboard'))
+    } catch {
+      if (!controller.signal.aborted) {
+        toast.error(t('Failed to copy to clipboard'))
+      }
     } finally {
       setIsCopying(false)
     }
@@ -349,8 +325,8 @@ function RequestPreview(props: {
               {t('First API request')}
             </div>
             <div className='text-muted-foreground truncate text-xs'>
-              {props.example.ready
-                ? props.example.keyName
+              {props.example.apiKey
+                ? `${props.example.apiKey.name} · ${shell}`
                 : t('Create an API key to unlock the real request')}
             </div>
           </div>
@@ -362,14 +338,24 @@ function RequestPreview(props: {
             className='h-7 gap-1.5 px-2 text-xs'
             disabled={isCopying}
             onClick={handleCopyRequest}
-            aria-label={t('Copy ready-to-run curl')}
+            aria-label={t('Copy command with API key')}
+            title={t('Copy command with API key')}
           >
             <Copy data-icon='inline-start' />
-            {isCopying ? t('Loading') : t('Copy')}
+            {isCopying ? t('Loading') : t('Copy with key')}
           </Button>
         ) : (
-          <Button size='sm' variant='outline' render={<Link to='/keys' />}>
-            {t('Create API Key')}
+          <Button
+            size='sm'
+            variant='outline'
+            render={
+              <Link
+                to='/keys'
+                search={props.example.apiKey ? {} : { action: 'create' }}
+              />
+            }
+          >
+            {props.example.apiKey ? t('API Keys') : t('Create API Key')}
           </Button>
         )}
       </div>
@@ -466,13 +452,25 @@ export function OverviewDashboard() {
   const setupGuideId = useId()
   const setupGuideToggleRef = useRef<HTMLButtonElement>(null)
   const user = useAuthStore((state) => state.auth.user)
-  const { items: apiInfoItems } = useApiInfo()
+  const { addresses } = useApiAddresses('relay')
+  const visible = useSidebarModuleVisibility()
   const {
+    ready,
     apiInfo: showApiInfoPanel,
     announcements: showAnnouncementsPanel,
     faq: showFAQPanel,
     uptimeKuma: showUptimePanel,
+    quickConnect,
+    pricing,
+    quickActions: showQuickActions,
+    setupGuide,
+    usageSummary,
+    spendingOverview,
+    freeQuota,
+    serviceActivity,
   } = useDashboardContentVisibility()
+  const showGuide = setupGuide && visible('/keys')
+  const showConnect = quickConnect && visible('/keys')
   const [manualSetupGuideExpanded, setManualSetupGuideExpanded] = useState<
     boolean | null
   >(() => getSavedSetupGuideExpanded())
@@ -484,6 +482,7 @@ export function OverviewDashboard() {
 
   const apiKeysQuery = useQuery({
     queryKey: ['dashboard', 'overview', 'api-keys', user?.id],
+    enabled: Boolean(user) && showGuide,
     queryFn: async () => {
       const result = requireServerSuccess(await getApiKeys({ p: 1, size: 10 }))
       return result.success ? (result.data?.items ?? []) : []
@@ -491,21 +490,15 @@ export function OverviewDashboard() {
     staleTime: 60 * 1000,
   })
 
-  const modelsQuery = useQuery({
-    queryKey: ['dashboard', 'overview', 'user-models', user?.id],
-    queryFn: async () => {
-      const result = requireServerSuccess(await getUserModels())
-      return result.success ? (result.data ?? []) : []
-    },
-    staleTime: 5 * 60 * 1000,
-  })
-
-  const preferredKey = useMemo(
-    () => getPreferredKey(apiKeysQuery.data ?? []),
-    [apiKeysQuery.data]
+  const preferredKey = apiKeysQuery.data?.find((item) =>
+    canConnect(item, apiKeysQuery.dataUpdatedAt)
   )
-
-  const startSteps = useMemo<StartStep[]>(
+  const setupGuideExpanded = showGuide && manualSetupGuideExpanded === true
+  const modelsQuery = useKeyModels(
+    setupGuideExpanded ? preferredKey : undefined,
+    'cURL'
+  )
+  const allSteps = useMemo<StartStep[]>(
     () => [
       {
         title: t('Create API Key'),
@@ -531,6 +524,7 @@ export function OverviewDashboard() {
     ],
     [preferredKey, remainQuota, requestCount, t, usedQuota]
   )
+  const startSteps = allSteps.filter((step) => visible(step.to))
 
   const quickActions = useMemo<QuickAction[]>(
     () => [
@@ -539,6 +533,18 @@ export function OverviewDashboard() {
         description: t('Create a key for your app or service'),
         to: '/keys',
         icon: KeyRound,
+      },
+      {
+        title: t('Top-up'),
+        description: t('Keep enough balance before production traffic'),
+        to: '/wallet',
+        icon: CreditCard,
+      },
+      {
+        title: t('Playground'),
+        description: t('Verify routing with Playground or your client'),
+        to: '/playground',
+        icon: TerminalSquare,
       },
       {
         title: t('Channels'),
@@ -570,16 +576,19 @@ export function OverviewDashboard() {
     [t]
   )
 
-  const visibleQuickActions = useMemo(
-    () => quickActions.filter((action) => !action.adminOnly || isAdmin),
-    [isAdmin, quickActions]
-  )
+  const visibleQuickActions = showQuickActions
+    ? quickActions.filter(
+        (action) =>
+          (action.to === '/pricing' ? pricing : visible(action.to)) &&
+          (!action.adminOnly || isAdmin)
+      )
+    : []
 
   const heroSignals = useMemo<HeroSignal[]>(
     () => [
       {
-        label: t('Route active'),
-        value: apiInfoItems.length > 0 ? t('Online') : t('Current domain'),
+        label: t('API address'),
+        value: addresses[0]?.route || t('Default API address'),
         icon: RadioTower,
         tone: 'info',
       },
@@ -591,36 +600,29 @@ export function OverviewDashboard() {
       },
       {
         label: t('Model selected'),
-        value: modelsQuery.data?.[0] ?? t('Loading'),
+        value:
+          modelsQuery.data?.[0] ??
+          (modelsQuery.isLoading ? t('Loading') : t('No models found')),
         icon: Timer,
         tone: 'chart-4',
       },
     ],
-    [apiInfoItems.length, modelsQuery.data, preferredKey, t]
+    [addresses, modelsQuery.data, modelsQuery.isLoading, preferredKey, t]
   )
 
   const requestExample = useMemo<RequestExample>(() => {
-    const endpoint = normalizeEndpoint(apiInfoItems[0]?.url)
-    const model = modelsQuery.data?.[0] ?? 'gpt-4o-mini'
-    const keyName = preferredKey?.name ?? t('No API key yet')
-    const ready = Boolean(preferredKey?.id && model)
-
+    const endpoint = connectBaseUrl(addresses[0]?.url ?? '')
+    const model = modelsQuery.data?.[0]
     return {
-      endpoint,
-      model,
-      keyName,
-      keyId: preferredKey?.id,
-      displayKey: preferredKey
-        ? formatDisplayKey(`sk-${preferredKey.key}`)
-        : 'sk-...',
-      ready,
+      endpoint: endpoint ?? 'https://api.example.com/v1',
+      model: model ?? 'MODEL_ID',
+      apiKey: preferredKey,
+      ready: Boolean(preferredKey?.id && model && endpoint),
     }
-  }, [apiInfoItems, modelsQuery.data, preferredKey, t])
-
+  }, [addresses, modelsQuery.data, preferredKey])
   const completedStepCount = startSteps.filter((step) => step.completed).length
   const setupComplete = completedStepCount === startSteps.length
-  const setupStatusReady = apiKeysQuery.isFetched && Boolean(user)
-  const setupGuideExpanded = manualSetupGuideExpanded ?? false
+  const setupStatusReady = showGuide && apiKeysQuery.isFetched && Boolean(user)
   const informationPanelCount = [
     showFAQPanel,
     showApiInfoPanel,
@@ -640,6 +642,15 @@ export function OverviewDashboard() {
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Overview')}</SectionPageLayout.Title>
       <SectionPageLayout.Actions>
+        {showConnect && (
+          <Button
+            size='sm'
+            render={<Link to='/keys' search={{ action: 'connect' }} />}
+          >
+            <PlugZap aria-hidden='true' />
+            {t('Quick connect')}
+          </Button>
+        )}
         {setupStatusReady && setupComplete && (
           <Button
             ref={setupGuideToggleRef}
@@ -655,17 +666,17 @@ export function OverviewDashboard() {
         )}
       </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
-        <div className='flex min-w-0 flex-col gap-4'>
+        <div className='peer flex min-w-0 flex-col gap-4'>
           {showAnnouncementsPanel && <AnnouncementsPanel />}
-          <SummaryCards />
-          <nav aria-label={t('Quick actions')} className='flex flex-wrap gap-2'>
-            {visibleQuickActions.map((action) => (
-              <CompactQuickAction key={action.title} action={action} />
-            ))}
-          </nav>
           <div id={setupGuideId} hidden={!setupGuideExpanded}>
             {setupGuideExpanded && (
-              <CardStaggerContainer className='grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]'>
+              <CardStaggerContainer
+                className={cn(
+                  'grid items-stretch gap-4',
+                  visibleQuickActions.length > 0 &&
+                    'xl:grid-cols-[minmax(0,1fr)_22rem]'
+                )}
+              >
                 <CardStaggerItem className='bg-card h-full overflow-hidden rounded-2xl border shadow-xs'>
                   <div className='relative h-full overflow-hidden p-4 sm:p-5'>
                     <SetupGuideBackdrop />
@@ -700,7 +711,15 @@ export function OverviewDashboard() {
                               <ChevronUp data-icon='inline-start' />
                               {t('Hide setup guide')}
                             </Button>
-                            <Button size='sm' render={<Link to='/keys' />}>
+                            <Button
+                              size='sm'
+                              render={
+                                <Link
+                                  to='/keys'
+                                  search={{ action: 'create' }}
+                                />
+                              }
+                            >
                               <KeyRound data-icon='inline-start' />
                               {t('Create API Key')}
                             </Button>
@@ -727,27 +746,29 @@ export function OverviewDashboard() {
                   </div>
                 </CardStaggerItem>
 
-                <CardStaggerItem className='bg-card h-full rounded-2xl border p-4 shadow-xs sm:p-5'>
-                  <div className='flex h-full flex-col gap-4'>
-                    <div className='flex flex-col gap-1'>
-                      <div className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
-                        {t('Recommended actions')}
+                {visibleQuickActions.length > 0 && (
+                  <CardStaggerItem className='bg-card h-full rounded-2xl border p-4 shadow-xs sm:p-5'>
+                    <div className='flex h-full flex-col gap-4'>
+                      <div className='flex flex-col gap-1'>
+                        <div className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
+                          {t('Recommended actions')}
+                        </div>
+                        <h3 className='text-lg font-semibold tracking-tight'>
+                          {t('Keep the platform ready')}
+                        </h3>
                       </div>
-                      <h3 className='text-lg font-semibold tracking-tight'>
-                        {t('Keep the platform ready')}
-                      </h3>
+                      <div className='grid gap-2'>
+                        {visibleQuickActions.map((action) => (
+                          <QuickActionItem key={action.title} action={action} />
+                        ))}
+                      </div>
                     </div>
-                    <div className='grid gap-2'>
-                      {visibleQuickActions.map((action) => (
-                        <QuickActionItem key={action.title} action={action} />
-                      ))}
-                    </div>
-                  </div>
-                </CardStaggerItem>
+                  </CardStaggerItem>
+                )}
               </CardStaggerContainer>
             )}
           </div>
-          {!setupGuideExpanded && !setupComplete && (
+          {setupStatusReady && !setupGuideExpanded && !setupComplete && (
             <CardStaggerContainer>
               <CardStaggerItem className='bg-card overflow-hidden rounded-2xl border shadow-xs'>
                 <div className='relative overflow-hidden px-4 py-3 sm:px-5'>
@@ -797,10 +818,30 @@ export function OverviewDashboard() {
             </CardStaggerContainer>
           )}
 
+          {usageSummary && <SummaryCards />}
+          {visibleQuickActions.length > 0 && (
+            <nav
+              aria-label={t('Quick actions')}
+              className='flex flex-wrap gap-2'
+            >
+              {visibleQuickActions.map((action) => (
+                <CompactQuickAction key={action.title} action={action} />
+              ))}
+            </nav>
+          )}
+          {user && (spendingOverview || freeQuota) && (
+            <div className='grid min-w-0 gap-4 empty:hidden xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] [&>section:only-child]:col-span-full'>
+              {spendingOverview && (
+                <SpendingPanel key={user.id} userId={user.id} />
+              )}
+              {freeQuota && <FreeQuotaPanel userId={user.id} />}
+            </div>
+          )}
+          {user && serviceActivity && <ServiceActivityPanel />}
           {informationPanelCount > 0 && (
             <div
               className={cn(
-                'grid min-w-0 grid-cols-1 gap-4',
+                'grid min-w-0 grid-cols-1 gap-4 empty:hidden [&>div:only-child]:col-span-full',
                 informationPanelCount > 1 && 'lg:grid-cols-2'
               )}
             >
@@ -814,14 +855,38 @@ export function OverviewDashboard() {
                   <ApiInfoPanel />
                 </div>
               )}
-              {showUptimePanel && (
-                <div className='min-w-0'>
-                  <UptimePanel />
-                </div>
-              )}
+              {showUptimePanel && <UptimePanel />}
             </div>
           )}
         </div>
+        {ready &&
+          !usageSummary &&
+          !spendingOverview &&
+          !visibleQuickActions.length && (
+            <div className='peer-has-[>:not(:empty)]:hidden'>
+              <EmptyState
+                icon={Activity}
+                title={t('No overview panels to display')}
+                description={t('Choose a feature from the navigation menu.')}
+                action={
+                  user?.role === ROLE.SUPER_ADMIN &&
+                  visible('/system-settings') && (
+                    <Button
+                      variant='outline'
+                      render={
+                        <Link
+                          to='/system-settings/content/$section'
+                          params={{ section: 'console-modules' }}
+                        />
+                      }
+                    >
+                      {t('Console modules')}
+                    </Button>
+                  )
+                }
+              />
+            </div>
+          )}
       </SectionPageLayout.Content>
     </SectionPageLayout>
   )

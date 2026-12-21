@@ -79,7 +79,17 @@ beforeEach(() => {
           data: {
             success: true,
             data: {
-              items: [{ id: 1, name: 'App key', key: 'masked', status: 1 }],
+              items: [
+                {
+                  id: 1,
+                  name: 'App key',
+                  key: 'masked',
+                  status: 1,
+                  expired_time: -1,
+                  unlimited_quota: true,
+                  remain_quota: 0,
+                },
+              ],
             },
           },
         }
@@ -488,7 +498,9 @@ describe('overview usage and content', () => {
         request_count: 1,
       })
       await renderOverview()
-      expect(await screen.findByText('Latest platform update')).toBeVisible()
+      await waitFor(() =>
+        expect(screen.getByText('Latest platform update')).toBeVisible()
+      )
       expect(screen.getByText('https://api.example.com')).toBeVisible()
       const question = screen.getByRole('button', {
         name: 'How do I get started?',
@@ -587,8 +599,8 @@ describe('overview setup guide', () => {
     expect(
       within(actions).queryByRole('button', { name: 'Channels' })
     ).not.toBeInTheDocument()
-    const panel = document.getElementById(
-      toggle.getAttribute('aria-controls') ?? ''
+    const panel = document.querySelector(
+      `[id="${toggle.getAttribute('aria-controls')}"]`
     )
     expect(panel).toBeInTheDocument()
     expect(panel).not.toBeVisible()
@@ -604,7 +616,7 @@ describe('overview setup guide', () => {
     await user.keyboard('{Enter}')
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(
-      document.getElementById(toggle.getAttribute('aria-controls') ?? '')
+      document.querySelector(`[id="${toggle.getAttribute('aria-controls')}"]`)
     ).toBeVisible()
     expect(
       screen.getByRole('heading', {
