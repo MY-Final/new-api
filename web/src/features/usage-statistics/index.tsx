@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { KeyRound } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,36 +29,57 @@ import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
+import { useSidebarModuleVisibility } from '@/hooks/use-sidebar-config'
+import { ROLE } from '@/lib/roles'
 import { dateToUnixTimestamp, getRollingDateRange } from '@/lib/time'
+import { useAuthStore } from '@/stores/auth-store'
 
-import { getMyUsage } from './api'
+import { getMyUsage, type PersonalUsageRange } from './api'
 import { TodayUsageStrip, UsageOverview } from './components/usage-overview'
+import { UsageReceipt } from './components/usage-receipt'
 import { UsageRequestsTable } from './components/usage-requests-table'
-import { getDefaultUsageRange, isRangeCoveringToday } from './lib/usage-range'
+import {
+  getDefaultUsageRange,
+  getUsageMonthRange,
+  isRangeCoveringToday,
+} from './lib/usage-range'
 
 const MAX_USAGE_RANGE_DAYS = 31
 
-export function UsageStatistics() {
+export function UsageStatistics({
+  period,
+}: {
+  period?: 'month' | 'previous' | 'all'
+}) {
+  const navigate = useNavigate({ from: '/usage/' })
   const { t } = useTranslation()
-  const [range, setRange] = useState(() => getDefaultUsageRange())
-  const selectedParams = useMemo(
-    () => ({
-      start_timestamp: dateToUnixTimestamp(range.start),
-      end_timestamp: dateToUnixTimestamp(range.end),
-    }),
-    [range]
-  )
-  const todayParams = useMemo(() => {
-    const today = getRollingDateRange(0)
-    return {
-      start_timestamp: dateToUnixTimestamp(today.start),
-      end_timestamp: dateToUnixTimestamp(today.end),
-    }
-  }, [])
-  const showTodayStrip = !isRangeCoveringToday(range)
+  const user = useAuthStore((state) => state.auth.user)
+  const userId = user?.id
+  const visible = useSidebarModuleVisibility()
+  const [todayRange] = useState(() => getRollingDateRange(0))
+  const [customRange, setCustomRange] = useState(() => getDefaultUsageRange())
+  const selectedRange = useMemo(() => {
+    if (!period) return customRange
+    if (period === 'all') return undefined
+    return getUsageMonthRange(
+      period === 'month' ? 'current' : 'previous',
+      todayRange.end
+    )
+  }, [period, customRange, todayRange])
+  const todayParams = {
+    start_timestamp: dateToUnixTimestamp(todayRange.start),
+    end_timestamp: dateToUnixTimestamp(todayRange.end),
+  }
+  const selectedParams: PersonalUsageRange = selectedRange
+    ? {
+        start_timestamp: dateToUnixTimestamp(selectedRange.start),
+        end_timestamp: dateToUnixTimestamp(selectedRange.end),
+      }
+    : { all_time: true, end_timestamp: todayParams.end_timestamp }
+  const showTodayStrip = !selectedRange || !isRangeCoveringToday(selectedRange)
 
   const todayQuery = useQuery({
-    queryKey: ['usage-statistics', 'my', 'today', todayParams],
+    queryKey: ['usage-statistics', 'my', userId, 'today', todayParams],
     queryFn: async () => {
       const result = await getMyUsage(todayParams)
       if (!result.success || !result.data) {
@@ -70,7 +91,7 @@ export function UsageStatistics() {
     enabled: showTodayStrip,
   })
   const usageQuery = useQuery({
-    queryKey: ['usage-statistics', 'my', selectedParams],
+    queryKey: ['usage-statistics', 'my', userId, selectedParams],
     queryFn: async () => {
       const result = await getMyUsage(selectedParams)
       if (!result.success || !result.data) {
@@ -79,6 +100,7 @@ export function UsageStatistics() {
       return result.data
     },
     staleTime: 30_000,
+    ...(period === 'all' && { refetchOnWindowFocus: false, retry: false }),
   })
 
   const handleRangeChange = (nextRange: { start?: Date; end?: Date }) => {
@@ -93,11 +115,15 @@ export function UsageStatistics() {
       )
       return
     }
-    setRange({ start: nextRange.start, end: nextRange.end })
+    setCustomRange({ start: nextRange.start, end: nextRange.end })
+    if (period) void navigate({ search: {} })
   }
 
   const today = todayQuery.data?.summary
-  const hasUsage = (usageQuery.data?.summary.request_count ?? 0) > 0
+  const summary = usageQuery.data?.summary
+  const hasUsage = Boolean(
+    summary?.request_count || summary?.consumed_quota || summary?.refunded_quota
+  )
   let usageContent: ReactNode
   if (usageQuery.isError) {
     usageContent = (
@@ -112,7 +138,13 @@ export function UsageStatistics() {
       />
     )
   } else if (usageQuery.data && hasUsage) {
-    usageContent = <UsageOverview data={usageQuery.data} range={range} />
+    const firstDay = usageQuery.data.daily[0]?.day
+    const timeline =
+      selectedRange ??
+      (firstDay
+        ? { start: new Date(`${firstDay}T00:00:00Z`), end: todayRange.end }
+        : undefined)
+    usageContent = <UsageOverview data={usageQuery.data} range={timeline} />
   } else if (usageQuery.data) {
     usageContent = (
       <EmptyState
@@ -123,7 +155,11 @@ export function UsageStatistics() {
           'Usage appears here after you make your first API request.'
         )}
         action={
-          <Button render={<Link to='/keys' />}>{t('Create API Key')}</Button>
+          visible('/keys') && (
+            <Button render={<Link to='/keys' search={{ action: 'create' }} />}>
+              {t('Create API Key')}
+            </Button>
+          )
         }
       />
     )
@@ -159,32 +195,74 @@ export function UsageStatistics() {
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Usage Statistics')}</SectionPageLayout.Title>
-      <SectionPageLayout.Actions>
-        <CompactDateTimeRangePicker
-          start={range.start}
-          end={range.end}
-          onChange={handleRangeChange}
-          maxRangeDays={MAX_USAGE_RANGE_DAYS}
-          className='w-full sm:w-80'
-        />
-      </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <div className='mx-auto w-full max-w-7xl space-y-6'>
-          {showTodayStrip && <TodayUsageStrip summary={today} />}
+          <div
+            className='flex flex-wrap items-center gap-2'
+            role='group'
+            aria-label={t('Date Range')}
+          >
+            {(
+              [
+                ['all', t('All time')],
+                ['month', t('Current month')],
+                ['previous', t('Previous month')],
+              ] as const
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                size='sm'
+                variant={period === value ? 'default' : 'outline'}
+                aria-pressed={period === value}
+                onClick={() => void navigate({ search: { period: value } })}
+              >
+                {label}
+              </Button>
+            ))}
+            <CompactDateTimeRangePicker
+              start={selectedRange?.start}
+              end={selectedRange?.end}
+              onChange={handleRangeChange}
+              maxRangeDays={MAX_USAGE_RANGE_DAYS}
+              className='w-full sm:w-auto sm:max-w-full'
+            />
+            <UsageReceipt
+              data={
+                hasUsage && !usageQuery.isError ? usageQuery.data : undefined
+              }
+              range={selectedRange}
+            />
+          </div>
+          {showTodayStrip && today && <TodayUsageStrip summary={today} />}
 
           {usageContent}
 
-          {(!usageQuery.data || hasUsage) && (
-            <section className='space-y-3'>
-              <h3 className='text-sm font-semibold'>{t('Request Details')}</h3>
-              <UsageRequestsTable
-                key={`${selectedParams.start_timestamp}-${selectedParams.end_timestamp}`}
-                endpoint='/api/statistics/my/requests'
-                params={selectedParams}
-                queryKey='my-requests'
-              />
-            </section>
-          )}
+          {!usageQuery.isError &&
+            usageQuery.data &&
+            usageQuery.data.summary.request_count > 0 && (
+              <section className='space-y-3'>
+                <h3 className='text-sm font-semibold'>
+                  {t('Request Details')}
+                </h3>
+                <UsageRequestsTable
+                  key={`${userId}-${selectedParams.start_timestamp}-${selectedParams.end_timestamp}`}
+                  endpoint='/api/statistics/my/requests'
+                  params={selectedParams}
+                  queryKey={`my-requests-${userId}`}
+                  logs={
+                    visible('/usage-logs')
+                      ? {
+                          ...(selectedRange ?? { end: todayRange.end }),
+                          username:
+                            user && user.role >= ROLE.ADMIN
+                              ? user.username
+                              : undefined,
+                        }
+                      : undefined
+                  }
+                />
+              </section>
+            )}
         </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>

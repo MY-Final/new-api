@@ -107,6 +107,94 @@ func TestGetMyUsageIgnoresUserIDQueryParameter(t *testing.T) {
 	require.Equal(t, int64(30), response.Data.Summary.UserCost)
 }
 
+func TestMyUsageAllTime(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "history-self", Password: "password123", Role: common.RoleCommonUser, AffCode: "history-self"}
+	require.NoError(t, db.Create(&user).Error)
+	const cutoff = 90 * 86400
+	for _, entry := range []model.Log{
+		{UserId: user.Id, CreatedAt: 1000, Type: model.LogTypeConsume, Quota: 30, ModelName: "early", RequestId: "old"},
+		{UserId: user.Id, CreatedAt: cutoff, Type: model.LogTypeConsume, Quota: 70, ModelName: "late", RequestId: "new"},
+		{UserId: user.Id, CreatedAt: cutoff + 1, Type: model.LogTypeConsume, Quota: 100, RequestId: "later"},
+		{UserId: user.Id + 1, CreatedAt: 2000, Type: model.LogTypeConsume, Quota: 500, RequestId: "other"},
+	} {
+		require.NoError(t, model.LOG_DB.Create(&entry).Error)
+	}
+	query := fmt.Sprintf("all_time=true&end_timestamp=%d&user_id=%d", cutoff, user.Id+1)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Set("id", user.Id)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/statistics/my/?"+query, nil)
+	GetMyUsageStatistics(ctx)
+	var response userUsageResponse
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.True(t, response.Success, response.Message)
+	require.NotNil(t, response.Data)
+	assert.Equal(t, int64(2), response.Data.Summary.RequestCount)
+	assert.Equal(t, int64(100), response.Data.Summary.UserCost)
+	assert.Len(t, response.Data.Daily, 2)
+	assert.Len(t, response.Data.Models, 2)
+
+	recorder = httptest.NewRecorder()
+	ctx, _ = gin.CreateTestContext(recorder)
+	ctx.Set("id", user.Id)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/statistics/my/requests?"+query+"&p=2&page_size=1", nil)
+	GetMyUsageRequests(ctx)
+	var details struct {
+		Success bool                    `json:"success"`
+		Data    model.UserUsageRequests `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &details))
+	require.True(t, details.Success)
+	assert.EqualValues(t, 2, details.Data.Total)
+	require.Len(t, details.Data.Items, 1)
+	assert.Equal(t, "early", details.Data.Items[0].ModelName)
+
+	for _, invalid := range []struct {
+		query string
+		id    int
+		admin bool
+	}{
+		{query, 0, false}, {query, user.Id, true}, {query + "&start_timestamp=1", user.Id, false},
+		{"all_time=true&end_timestamp=-1", user.Id, false},
+		{"start_timestamp=1&end_timestamp=7776000", user.Id, false},
+	} {
+		ctx, _ = gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/statistics/my/?"+invalid.query, nil)
+		_, ok := parseUsageStatisticsFilter(ctx, invalid.id, invalid.admin)
+		assert.False(t, ok)
+	}
+}
+
+func TestGetMyUsageGroupCosts(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "receipt-user", Password: "password123", Role: common.RoleCommonUser, AffCode: "receipt-user"}
+	require.NoError(t, db.Create(&user).Error)
+	for _, entry := range []model.Log{
+		{UserId: user.Id, CreatedAt: 1010, Type: model.LogTypeConsume, Group: "fast", ModelName: "shared", Quota: 60},
+		{UserId: user.Id, CreatedAt: 1020, Type: model.LogTypeConsume, Group: "fast", ModelName: "shared", Quota: 10},
+		{UserId: user.Id, CreatedAt: 1030, Type: model.LogTypeRefund, Group: "fast", ModelName: "shared", Quota: 20},
+		{UserId: user.Id, CreatedAt: 1040, Type: model.LogTypeConsume, Group: "standard", ModelName: "shared", Quota: 30},
+		{UserId: user.Id, CreatedAt: 1050, Type: model.LogTypeConsume, Group: "standard", ModelName: "free"},
+		{UserId: user.Id, CreatedAt: 1060, Type: model.LogTypeRefund, ModelName: "legacy", Quota: 5},
+		{UserId: user.Id + 1, CreatedAt: 1070, Type: model.LogTypeConsume, Group: "private", ModelName: "shared", Quota: 1000},
+		{UserId: user.Id, CreatedAt: 2001, Type: model.LogTypeConsume, Group: "future", ModelName: "shared", Quota: 1000},
+	} {
+		require.NoError(t, model.LOG_DB.Create(&entry).Error)
+	}
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Set("id", user.Id)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/statistics/my/?start_timestamp=1000&end_timestamp=2000", nil)
+	GetMyUsageStatistics(ctx)
+	var response userUsageResponse
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.True(t, response.Success, response.Message)
+	require.NotNil(t, response.Data)
+	assert.Equal(t, int64(75), response.Data.Summary.NetQuota)
+	assert.Equal(t, map[string]map[string]int64{"fast": {"shared": 50}, "standard": {"shared": 30, "free": 0}, "": {"legacy": -5}}, response.Data.GroupModelQuota)
+}
+
 func TestGetMyUsageRequestsHidesChannelInfoAndIgnoresChannelFilter(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Channel{}))

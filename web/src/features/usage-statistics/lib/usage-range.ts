@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import dayjs from '@/lib/dayjs'
 import { getNormalizedDateRange, getStartOfDay } from '@/lib/time'
 
 export interface UsageDateRange {
@@ -24,6 +25,18 @@ export interface UsageDateRange {
 }
 
 const DAY_MS = 86_400_000
+
+export function getUsageMonthRange(
+  month: 'current' | 'previous',
+  now: Date
+): UsageDateRange {
+  const start = dayjs(now).startOf('month')
+  if (month === 'current') return { start: start.toDate(), end: now }
+  return {
+    start: start.subtract(1, 'month').toDate(),
+    end: start.subtract(1, 'millisecond').toDate(),
+  }
+}
 
 /**
  * Default statistics window: the last seven calendar days including today so

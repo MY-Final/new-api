@@ -54,9 +54,15 @@ export async function getAdminUserUsage(
   return response.data
 }
 
+export type PersonalUsageRange =
+  | { all_time: true; end_timestamp: number; start_timestamp?: never }
+  | { start_timestamp: number; end_timestamp: number; all_time?: never }
+
 export async function getUserUsageRequests(
   endpoint: string,
-  params: UsageStatisticsParams
+  params:
+    | UsageStatisticsParams
+    | (PersonalUsageRange & { p: number; page_size: number })
 ) {
   const response = await api.get<{
     success: boolean
@@ -66,7 +72,7 @@ export async function getUserUsageRequests(
   return response.data
 }
 
-export async function getMyUsage(params: UsageStatisticsParams) {
+export async function getMyUsage(params: PersonalUsageRange) {
   const response = await api.get<{
     success: boolean
     message?: string

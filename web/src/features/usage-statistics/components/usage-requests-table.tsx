@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { CopyButton } from '@/components/copy-button'
 import { DataTableServerPagination } from '@/components/data-table'
 import { ErrorState } from '@/components/error-state'
+import { LogsDrilldownLink } from '@/components/logs-drilldown-link'
 import { StatusBadge } from '@/components/status-badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -34,22 +35,25 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import {
-  formatNumber,
-  formatQuota,
-  formatTimestamp,
-} from '@/lib/format'
+import { formatNumber, formatLogQuota, formatTimestamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { getUserUsageRequests, type UsageStatisticsParams } from '../api'
+import {
+  getUserUsageRequests,
+  type UsageStatisticsParams,
+  type PersonalUsageRange,
+} from '../api'
 
 const SKELETON_ROWS = ['row-1', 'row-2', 'row-3', 'row-4', 'row-5']
 
 interface UsageRequestsTableProps {
   endpoint: string
-  params: Omit<UsageStatisticsParams, 'p' | 'page_size' | 'sort_by'>
+  params:
+    | Omit<UsageStatisticsParams, 'p' | 'page_size' | 'sort_by'>
+    | PersonalUsageRange
   queryKey: string
   showChannel?: boolean
+  logs?: { start?: Date; end: Date; username?: string }
 }
 
 export function UsageRequestsTable(props: UsageRequestsTableProps) {
@@ -145,7 +149,7 @@ export function UsageRequestsTable(props: UsageRequestsTableProps) {
         key={`${item.created_at}-${item.request_id}`}
         className='hover:bg-muted/30 transition-colors'
       >
-        <TableCell className='text-muted-foreground whitespace-nowrap text-xs tabular-nums'>
+        <TableCell className='text-muted-foreground text-xs whitespace-nowrap tabular-nums'>
           {formatTimestamp(item.created_at)}
         </TableCell>
         <TableCell className='hidden max-w-44 xl:table-cell'>
@@ -237,7 +241,23 @@ export function UsageRequestsTable(props: UsageRequestsTableProps) {
           {formatNumber(item.total_tokens)}
         </TableCell>
         <TableCell className='text-foreground text-right font-mono text-xs font-semibold tabular-nums'>
-          {formatQuota(item.user_cost)}
+          <div className='inline-flex items-center justify-end gap-1'>
+            {formatLogQuota(item.user_cost)}
+            {props.logs && item.request_id && (
+              <LogsDrilldownLink
+                username={props.logs.username}
+                start={
+                  props.logs.start ?? new Date((item.created_at - 60) * 1000)
+                }
+                end={
+                  props.logs.start
+                    ? props.logs.end
+                    : new Date((item.created_at + 60) * 1000)
+                }
+                requestId={item.request_id}
+              />
+            )}
+          </div>
         </TableCell>
       </TableRow>
     ))

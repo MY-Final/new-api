@@ -21,10 +21,26 @@ import { describe, expect, it } from 'vitest'
 import {
   buildDailyTimeline,
   getDefaultUsageRange,
+  getUsageMonthRange,
   isRangeCoveringToday,
 } from '../usage-range'
 
 describe('usage statistics date range', () => {
+  it('uses local midnight through the present for the current report', () => {
+    const now = new Date(2026, 0, 1, 10, 30)
+    expect(getUsageMonthRange('current', now)).toEqual({
+      start: new Date(2026, 0, 1),
+      end: now,
+    })
+  })
+
+  it('includes February 29 but no March usage in the previous report', () => {
+    expect(getUsageMonthRange('previous', new Date(2024, 2, 31))).toEqual({
+      start: new Date(2024, 1, 1),
+      end: new Date(2024, 1, 29, 23, 59, 59, 999),
+    })
+  })
+
   it('defaults to the last seven calendar days including today', () => {
     const now = new Date(2026, 8, 18, 14, 30, 0)
     const range = getDefaultUsageRange(now)

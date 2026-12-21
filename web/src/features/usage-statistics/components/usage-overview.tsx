@@ -44,7 +44,9 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { toIntlLocale } from '@/i18n/languages'
 import {
+  formatLogQuota,
   formatNumber,
   formatPercent,
   formatQuota,
@@ -129,47 +131,48 @@ export function TodayUsageStrip(props: { summary?: UserUsageAggregate }) {
 }
 
 export function SummaryMetrics(props: { summary: UserUsageAggregate }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const metrics: UsageMetricProps[] = [
     {
       label: t('Requests'),
-      value: formatNumber(props.summary.request_count),
+      value: formatNumber(props.summary.request_count, locale),
       icon: Hash,
       tone: 'info',
     },
     {
       label: t('Input Tokens'),
-      value: formatNumber(props.summary.input_tokens),
+      value: formatNumber(props.summary.input_tokens, locale),
       icon: ArrowDownToLine,
       tone: 'chart-2',
     },
     {
       label: t('Output Tokens'),
-      value: formatNumber(props.summary.output_tokens),
+      value: formatNumber(props.summary.output_tokens, locale),
       icon: ArrowUpFromLine,
       tone: 'chart-3',
     },
     {
       label: t('Cache Read'),
-      value: formatNumber(props.summary.cache_read_tokens),
+      value: formatNumber(props.summary.cache_read_tokens, locale),
       icon: Database,
       tone: 'chart-4',
     },
     {
       label: t('Cache Write'),
-      value: formatNumber(props.summary.cache_write_tokens),
+      value: formatNumber(props.summary.cache_write_tokens, locale),
       icon: Database,
       tone: 'chart-5',
     },
     {
       label: t('Reasoning'),
-      value: formatNumber(props.summary.reasoning_tokens),
+      value: formatNumber(props.summary.reasoning_tokens, locale),
       icon: Brain,
       tone: 'chart-4',
     },
     {
       label: t('Total Tokens'),
-      value: formatNumber(props.summary.total_tokens),
+      value: formatNumber(props.summary.total_tokens, locale),
       icon: Sigma,
       tone: 'chart-5',
     },
@@ -456,6 +459,32 @@ export function UsageOverview(props: UsageOverviewProps) {
       <section className='space-y-3'>
         <h3 className='text-sm font-semibold'>{summaryTitle}</h3>
         <SummaryMetrics summary={props.data.summary} />
+        <dl className='bg-muted/30 grid grid-cols-2 gap-3 rounded-xl border p-4 sm:grid-cols-4'>
+          {[
+            [
+              t('Gross spending'),
+              formatLogQuota(props.data.summary.consumed_quota),
+            ],
+            [t('Refunded'), formatLogQuota(props.data.summary.refunded_quota)],
+            [t('Net spending'), formatLogQuota(props.data.summary.net_quota)],
+            [
+              t('Average charge per request'),
+              props.data.summary.request_count > 0
+                ? formatLogQuota(
+                    props.data.summary.consumed_quota /
+                      props.data.summary.request_count
+                  )
+                : '—',
+            ],
+          ].map(([label, value]) => (
+            <div key={label} className='min-w-0 space-y-1'>
+              <dt className='text-muted-foreground text-xs'>{label}</dt>
+              <dd className='text-sm font-semibold break-all tabular-nums'>
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section className='space-y-3'>
@@ -488,7 +517,9 @@ export function UsageOverview(props: UsageOverviewProps) {
       <section>
         <ModelUsageTable
           data={props.data.models}
-          header={<h3 className='text-sm font-semibold'>{t('Model Ranking')}</h3>}
+          header={
+            <h3 className='text-sm font-semibold'>{t('Model Ranking')}</h3>
+          }
         />
       </section>
     </div>

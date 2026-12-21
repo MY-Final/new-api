@@ -88,10 +88,11 @@ type UserUsageModel struct {
 }
 
 type UserUsage struct {
-	User    UserUsageUser      `json:"user"`
-	Summary UserUsageAggregate `json:"summary"`
-	Daily   []UserUsageDaily   `json:"daily"`
-	Models  []UserUsageModel   `json:"models"`
+	User            UserUsageUser               `json:"user"`
+	Summary         UserUsageAggregate          `json:"summary"`
+	Daily           []UserUsageDaily            `json:"daily"`
+	Models          []UserUsageModel            `json:"models"`
+	GroupModelQuota map[string]map[string]int64 `json:"group_model_quota,omitempty"`
 }
 
 // UserUsageRequest is a sanitized, paginated view of one successful API call.
@@ -161,14 +162,15 @@ type UserUsageDailyActivity struct {
 }
 
 type UserUsageFilter struct {
-	BillingSource  string
-	UserID         int
-	Start          int64
-	End            int64
-	Username       string
-	ModelName      string
-	ChannelID      int
-	IncludeChannel bool
+	BillingSource     string
+	UserID            int
+	Start             int64
+	End               int64
+	Username          string
+	ModelName         string
+	ChannelID         int
+	IncludeChannel    bool
+	IncludeGroupCosts bool
 }
 
 type usageLogOther struct {
@@ -305,8 +307,12 @@ func usageAggregateFromMetrics(metrics usageMetrics) UserUsageAggregate {
 }
 
 func usageLogQuery(filter UserUsageFilter) *gorm.DB {
+	columns := []string{"id", "user_id", "created_at", "type", "username", "model_name", "quota", "prompt_tokens", "completion_tokens", "channel_id", "request_id", "other"}
+	if filter.IncludeGroupCosts {
+		columns = append(columns, "group")
+	}
 	query := LOG_DB.Table("logs").
-		Select("id, user_id, created_at, type, username, model_name, quota, prompt_tokens, completion_tokens, channel_id, request_id, other").
+		Select(columns).
 		Where("type IN ?", []int{LogTypeConsume, LogTypeRefund})
 	if filter.UserID > 0 {
 		query = query.Where("user_id = ?", filter.UserID)
@@ -371,9 +377,20 @@ func GetUserUsageWithFilter(filter UserUsageFilter) (*UserUsage, error) {
 	var total usageMetrics
 	daily := make(map[string]usageMetrics)
 	models := make(map[string]usageMetrics)
+	if filter.IncludeGroupCosts {
+		usage.GroupModelQuota = make(map[string]map[string]int64)
+	}
 	err := forEachUsageLog(filter, func(log Log) {
 		metrics := usageLogMetrics(&log)
 		addUsageMetrics(&total, metrics)
+		if filter.IncludeGroupCosts {
+			group := usage.GroupModelQuota[log.Group]
+			if group == nil {
+				group = make(map[string]int64)
+				usage.GroupModelQuota[log.Group] = group
+			}
+			group[log.ModelName] += metrics.ConsumedQuota - metrics.RefundedQuota
+		}
 		day := time.Unix(log.CreatedAt, 0).UTC().Format("2006-01-02")
 		dayMetrics := daily[day]
 		addUsageMetrics(&dayMetrics, metrics)

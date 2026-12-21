@@ -57,6 +57,22 @@ func parseUsageStatisticsRange(c *gin.Context) (int64, int64, bool) {
 }
 
 func parseUsageStatisticsFilter(c *gin.Context, userID int, allowAdminFilters bool) (model.UserUsageFilter, bool) {
+	if c.Query("all_time") == "true" {
+		if allowAdminFilters || userID <= 0 || c.Query("start_timestamp") != "" {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return model.UserUsageFilter{}, false
+		}
+		end := time.Now().Unix()
+		if value := c.Query("end_timestamp"); value != "" {
+			until, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || until <= 0 {
+				common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+				return model.UserUsageFilter{}, false
+			}
+			end = min(end, until)
+		}
+		return model.UserUsageFilter{UserID: userID, End: end, ModelName: c.Query("model_name")}, true
+	}
 	startTimestamp, endTimestamp, ok := parseUsageStatisticsRange(c)
 	if !ok {
 		return model.UserUsageFilter{}, false
@@ -164,6 +180,7 @@ func GetMyUsageStatistics(c *gin.Context) {
 	if !ok {
 		return
 	}
+	filter.IncludeGroupCosts = true
 	usage, err := model.GetUserUsageWithFilter(filter)
 	if err != nil {
 		common.ApiError(c, err)

@@ -151,6 +151,7 @@ export interface UserUsageModel extends UserUsageAggregate {
 }
 
 export interface UserUsage {
+  group_model_quota?: Record<string, Record<string, number>>
   user: UserUsageUser
   summary: UserUsageAggregate
   daily: UserUsageDaily[]

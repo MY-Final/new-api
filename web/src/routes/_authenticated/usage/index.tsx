@@ -17,9 +17,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute } from '@tanstack/react-router'
+import { z } from 'zod'
 
 import { UsageStatistics } from '@/features/usage-statistics'
 
 export const Route = createFileRoute('/_authenticated/usage/')({
-  component: UsageStatistics,
+  validateSearch: z.object({
+    period: z.enum(['month', 'previous', 'all']).optional().catch(undefined),
+  }),
+  component: UsagePage,
 })
+
+function UsagePage() {
+  const { period } = Route.useSearch()
+  return <UsageStatistics period={period} />
+}
