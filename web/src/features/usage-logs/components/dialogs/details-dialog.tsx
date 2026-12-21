@@ -70,7 +70,10 @@ import {
 import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
 import { PolicyDecisionRecord } from '@/features/system-settings/request-policies/decision-record'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { formatBillingCurrencyFromUSD } from '@/lib/currency'
+import {
+  formatBillingCurrencyFromUSD,
+  getCurrencyDisplay,
+} from '@/lib/currency'
 import { formatLogQuota, formatTokens, formatUseTime } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -85,6 +88,8 @@ import {
   getInputTokenBreakdown,
   formatUsageTokenCount,
   getTieredBillingSummary,
+  estimatedCacheReadSavingsUSD,
+  logChargeQuota,
   hasAnyCacheTokens,
   isViolationFeeLog,
   getFirstResponseTimeColor,
@@ -210,7 +215,21 @@ function BillingBreakdown(props: {
   const rows: Array<{ label: string; value: string }> = []
   const priceOpts = { digitsLarge: 4, digitsSmall: 6, abbreviate: false }
   const fmtPrice = (usd: number) => formatBillingCurrencyFromUSD(usd, priceOpts)
-  const baseInputUSD = other.model_ratio != null ? other.model_ratio * 2.0 : 0
+  const { quotaPerUnit } = getCurrencyDisplay().config
+  const baseInputUSD = ((other.model_ratio ?? 0) * 1_000_000) / quotaPerUnit
+  const charge = logChargeQuota(log.quota, other)
+  if (
+    other.billing_source === 'subscription' ||
+    other.billing_source === 'wallet'
+  ) {
+    rows.push({
+      label: t('Billing Source'),
+      value:
+        other.billing_source === 'subscription'
+          ? t('Subscription')
+          : t('Wallet'),
+    })
+  }
 
   if (isTieredExpr) {
     rows.push({
@@ -272,15 +291,22 @@ function BillingBreakdown(props: {
 
   if (
     !isTieredExpr &&
+    !isPerCall &&
+    baseInputUSD > 0 &&
+    other.cache_tokens &&
+    other.cache_ratio != null &&
+    other.cache_ratio !== 1
+  ) {
+    rows.push({
+      label: t('Cache Read'),
+      value: `${fmtPrice(baseInputUSD * other.cache_ratio)}/M`,
+    })
+  }
+  if (
+    !isTieredExpr &&
     (isClaude || hasCacheWrite12h) &&
     hasAnyCacheTokens(other)
   ) {
-    if (other.cache_ratio != null && other.cache_ratio !== 1) {
-      rows.push({
-        label: t('Cache Read'),
-        value: `${fmtPrice(baseInputUSD * other.cache_ratio)}/M`,
-      })
-    }
     if (
       other.cache_creation_ratio != null &&
       other.cache_creation_ratio !== 1
@@ -343,6 +369,19 @@ function BillingBreakdown(props: {
         value: `${fmtPrice(baseInputUSD * other.image_ratio)}/M`,
       })
     }
+  }
+
+  const savings = estimatedCacheReadSavingsUSD(
+    other,
+    tieredSummary,
+    effectiveGR,
+    quotaPerUnit
+  )
+  if (savings != null && charge > 0) {
+    rows.push({
+      label: t('Estimated cache read savings'),
+      value: fmtPrice(savings),
+    })
   }
 
   if (other.web_search && other.web_search_call_count) {
@@ -417,11 +456,7 @@ function BillingBreakdown(props: {
           ))}
         </>
       )}
-      <DetailRow
-        label={t('Total Cost')}
-        value={formatLogQuota(log.quota)}
-        mono
-      />
+      <DetailRow label={t('Total Cost')} value={formatLogQuota(charge)} mono />
     </DetailSection>
   )
 }

@@ -36,7 +36,7 @@ import { formatMultiplier } from '@/features/subscriptions/lib/format'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatLogQuota, formatQuotaPrecise } from '@/lib/format'
 
-import { hasToolSurcharge } from '../lib/format'
+import { hasToolSurcharge, logChargeQuota } from '../lib/format'
 import type { LogOtherData } from '../types'
 
 interface LogCostDisplayProps {
@@ -92,9 +92,7 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
     channel: t('Channel'),
     subscription: t('Subscription'),
   }
-  const quota = isSubscription
-    ? (props.other?.subscription_consumed ?? props.quota)
-    : props.quota
+  const quota = logChargeQuota(props.quota, props.other)
   const charge = formatLogQuota(quota)
   const estimated =
     detail?.upstream_cost_quota != null

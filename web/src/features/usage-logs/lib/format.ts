@@ -37,6 +37,84 @@ import { buildQuotaAuditOperation } from './quota-audit-operation'
 
 export { normalizeTierLabel }
 
+export function logChargeQuota(
+  quota: number,
+  other: LogOtherData | null
+): number {
+  if (other?.billing_source === 'subscription') {
+    return other.subscription_consumed ?? quota
+  }
+  return quota
+}
+
+export function estimatedCacheReadSavingsUSD(
+  other: LogOtherData,
+  tier: TieredBillingSummary | null,
+  groupRatio: number | undefined,
+  quotaPerUnit: number
+): number | null {
+  const tokens = other.cache_tokens
+  if (
+    !tokens ||
+    !Number.isSafeInteger(tokens) ||
+    tokens < 0 ||
+    !groupRatio ||
+    groupRatio < 0
+  ) {
+    return null
+  }
+  if (
+    other.usage_sources &&
+    (!other.usage_sources.final ||
+      other.usage_sources.cache_tokens !== 'upstream')
+  ) {
+    return null
+  }
+  if (
+    other.billing_unit === 'request' ||
+    other.fixed_price != null ||
+    other.image ||
+    other.image_cache_tokens ||
+    other.audio ||
+    other.usage_facts ||
+    other.empty_failure
+  ) {
+    return null
+  }
+  if (other.request_rules?.some((rule) => rule.matched)) return null
+
+  let difference: number
+  if (other.billing_mode === 'tiered_expr') {
+    const input = tier?.priceEntries.find(
+      (entry) => entry.field === 'inputPrice'
+    )?.price
+    const cache = tier?.priceEntries.find(
+      (entry) => entry.field === 'cacheReadPrice'
+    )?.price
+    if (input == null || cache == null) return null
+    difference = (input - cache) / 1_000_000
+  } else {
+    if (
+      other.billing_mode ||
+      (other.model_price ?? -1) >= 0 ||
+      !other.model_ratio ||
+      other.model_ratio < 0
+    ) {
+      return null
+    }
+    if (
+      other.cache_ratio == null ||
+      other.cache_ratio < 0 ||
+      quotaPerUnit <= 0
+    ) {
+      return null
+    }
+    difference = (other.model_ratio * (1 - other.cache_ratio)) / quotaPerUnit
+  }
+  const savings = tokens * difference * groupRatio
+  return Number.isFinite(savings) && savings > 0 ? savings : null
+}
+
 export function formatUsageTokenCount(
   count: number,
   source: UsageSource | undefined,
