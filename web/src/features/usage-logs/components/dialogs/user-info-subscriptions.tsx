@@ -8,13 +8,7 @@ import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   getAdminPlans,
   getUserSubscriptions,
@@ -40,7 +34,14 @@ function SubscriptionField(props: { label: string; children: ReactNode }) {
   )
 }
 
-export function UserInfoSubscriptions(props: { user: UserInfo }) {
+export function UserInfoSubscriptions(props: {
+  user: UserInfo
+  children: (slots: {
+    manage: ReactNode
+    summary: ReactNode
+    details: ReactNode
+  }) => ReactNode
+}) {
   const { t } = useTranslation()
   const [manageOpen, setManageOpen] = useState(false)
   const subscriptionsQuery = useQuery({
@@ -69,22 +70,24 @@ export function UserInfoSubscriptions(props: { user: UserInfo }) {
     meta: { errorToast: false },
   })
 
-  return (
+  const active = subscriptionsQuery.data?.subscriptions ?? []
+  const names = active.map(
+    (subscription) =>
+      subscriptionsQuery.data?.plans.find(
+        (record) => record.plan.id === subscription.plan_id
+      )?.plan.title || `#${subscription.plan_id}`
+  )
+  let summary: ReactNode = names.join(' · ') || t('No active subscriptions')
+  if (subscriptionsQuery.isFetching) {
+    summary = <span role='status'>{t('Loading...')}</span>
+  } else if (subscriptionsQuery.isError) summary = t('Failed to load')
+  const details = (
     <Card size='sm'>
       <CardHeader className='border-b'>
         <CardTitle className='flex items-center gap-2'>
           <CreditCard className='text-muted-foreground size-4' />
           {t('Current Subscriptions')}
         </CardTitle>
-        <CardAction>
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={() => setManageOpen(true)}
-          >
-            {t('Manage Subscriptions')}
-          </Button>
-        </CardAction>
       </CardHeader>
       <CardContent>
         {subscriptionsQuery.isFetching && (
@@ -207,12 +210,29 @@ export function UserInfoSubscriptions(props: { user: UserInfo }) {
             )
           })}
       </CardContent>
+    </Card>
+  )
+  return (
+    <>
+      {props.children({
+        summary,
+        manage: (
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => setManageOpen(true)}
+          >
+            {t('Manage Subscriptions')}
+          </Button>
+        ),
+        details,
+      })}{' '}
       <UserSubscriptionsDialog
         open={manageOpen}
         onOpenChange={setManageOpen}
         user={{ id: props.user.id, username: props.user.username }}
         onSuccess={() => void subscriptionsQuery.refetch()}
       />
-    </Card>
+    </>
   )
 }

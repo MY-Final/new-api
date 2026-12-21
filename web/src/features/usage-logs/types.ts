@@ -647,6 +647,16 @@ export interface FetchLogsConfig {
 // ============================================================================
 
 export interface UserInfo {
+  usable_groups?: Record<
+    string,
+    { ratio: number | 'auto'; original_ratio?: number }
+  >
+  group_limits?: Record<string, { rpm: number; daily_quota: number }>
+  billing_preference?:
+    | 'wallet_first'
+    | 'subscription_first'
+    | 'wallet_only'
+    | 'subscription_only'
   id: number
   username: string
   display_name?: string

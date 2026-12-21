@@ -482,9 +482,11 @@ func GetUser(c *gin.Context) {
 	user.GroupRates, user.GroupLimits = settings.GroupRates, settings.GroupLimits
 	response := struct {
 		*model.User
-		WalletUsedQuota       *int `json:"wallet_used_quota,omitempty"`
-		SubscriptionUsedQuota *int `json:"subscription_used_quota,omitempty"`
-	}{User: user}
+		UsableGroups          map[string]map[string]any `json:"usable_groups"`
+		BillingPreference     string                    `json:"billing_preference"`
+		WalletUsedQuota       *int                      `json:"wallet_used_quota,omitempty"`
+		SubscriptionUsedQuota *int                      `json:"subscription_used_quota,omitempty"`
+	}{User: user, UsableGroups: usableGroupsForUser(user.Group, user.Id, settings), BillingPreference: common.NormalizeBillingPreference(settings.BillingPreference)}
 	if breakdown, err := model.GetUserUsageBreakdown(user.Id, user.UsedQuota, user.RequestCount); err != nil {
 		common.SysError(common.LogText("failed to load user usage breakdown: %s", err.Error()))
 	} else {

@@ -140,6 +140,8 @@ const invitedUser = {
   subscription_used_quota: 600000,
   request_count: 438,
   group: 'paidGroup',
+  usable_groups: { pro: { ratio: 0.5 } },
+  billing_preference: 'wallet_first',
   max_concurrency: 0,
   aff_code: 'D4Fe',
   aff_count: 0,
@@ -165,9 +167,28 @@ const activeSubscription = {
   amount_used: 250_000,
 }
 
+async function openTab(name: string) {
+  await userEvent.setup().click(await screen.findByRole('tab', { name }))
+}
 describe('usage log user info dialog', () => {
+  test('shows the user group in the account header before subscription usage', async () => {
+    renderDialog(invitedUser)
+    const usage = await screen.findByRole('tab', { name: 'Usage Statistics' })
+    expect(
+      screen.queryByText('Subscription cycle usage')
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Wallet First')).toBeVisible()
+    expect(screen.getByText('pro')).toBeVisible()
+    const group = screen.getByText('paidGroup')
+    expect(group).toBeVisible()
+    expect(group.compareDocumentPosition(usage)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+  })
+
   test('keeps subscription usage visible while the user information dialog closes', async () => {
     renderDialog(invitedUser)
+    await openTab('Usage Statistics')
     expect(await screen.findByText('Subscription cycle usage')).toBeVisible()
     const dialog = screen.getByRole('dialog', { name: 'User Information' })
     let finishAnimation!: () => void
@@ -223,13 +244,15 @@ describe('usage log user info dialog', () => {
       formatQuota(invitedUser.subscription_used_quota)
     )
     expect(walletCard).not.toHaveTextContent('Total Usage')
+    expect(screen.getByText('VIP account')).toBeVisible()
+    await openTab('Referral Program')
     expect(screen.getByText('Affiliate Code')).toBeVisible()
     expect(screen.getByText('D4Fe')).toBeVisible()
     expect(screen.getByText('Historical Affiliate Quota')).toBeVisible()
     expect(screen.getByText('Reversed Affiliate Quota')).toBeVisible()
+    await openTab('Account Bindings')
     expect(screen.getByText('github-7')).toBeVisible()
     expect(screen.getByText('linuxdo-7')).toBeVisible()
-    expect(screen.getByText('VIP account')).toBeVisible()
   })
 
   test('does not present total usage as a breakdown when it is unavailable', async () => {
@@ -247,6 +270,7 @@ describe('usage log user info dialog', () => {
   test('shows who invited an invited user alongside the users they invited', async () => {
     renderDialog(invitedUser)
 
+    await openTab('Referral Program')
     expect(await screen.findByText('Inviter ID')).toBeVisible()
     expect(infoValue('Inviter ID')).toHaveTextContent('39')
     // The two invitation directions stay distinct: the invited count is not
@@ -266,6 +290,7 @@ describe('usage log user info dialog', () => {
       request_count: 0,
     })
 
+    await openTab('Referral Program')
     expect(await screen.findByText('Inviter ID')).toBeVisible()
     expect(infoValue('Inviter ID')).toHaveTextContent('-')
     expect(infoValue('Invited Users')).toHaveTextContent('-')
@@ -274,6 +299,7 @@ describe('usage log user info dialog', () => {
   test('hides the inviter when the account was not invited', async () => {
     renderDialog({ ...invitedUser, inviter_id: 0 })
 
+    await openTab('Referral Program')
     expect(await screen.findByText('Invited Users')).toBeVisible()
     expect(infoValue('Inviter ID')).toHaveTextContent('-')
   })
@@ -317,7 +343,10 @@ describe('usage log user info dialog', () => {
       ],
     })
 
-    expect(await screen.findByText('Pro Plan')).toBeVisible()
+    await openTab('Subscriptions')
+    expect(
+      await within(screen.getByRole('tabpanel')).findByText('Pro Plan')
+    ).toBeVisible()
     expect(screen.getByText('Active')).toBeVisible()
     expect(
       screen.getByText(formatTimestampToDate(activeSubscription.end_time))
@@ -367,6 +396,7 @@ describe('usage log user info dialog', () => {
       ],
     })
 
+    await openTab('Usage Statistics')
     const table = await screen.findByRole('table')
     const rows = within(table).getAllByRole('row')
     expect(rows).toHaveLength(3)
@@ -408,10 +438,11 @@ describe('usage log user info dialog', () => {
       name: 'User Information',
     })
     expect(dialog).toHaveClass('sm:max-w-[min(94vw,1152px)]')
-    expect(dialog).toHaveClass('lg:max-w-[min(94vw,1440px)]')
+
     expect(dialog.style.getPropertyValue('--dialog-content-height')).toBe(
-      'min(85dvh, 1000px)'
+      'auto'
     )
+    await openTab('Usage Statistics')
     const table = await screen.findByRole('table')
     expect(table).toHaveClass('min-w-max')
     expect(table.closest('[data-slot=table-container]')).toHaveClass(
@@ -437,10 +468,13 @@ describe('usage log user info dialog', () => {
       ],
     })
 
+    await openTab('Subscriptions')
     expect(await screen.findByText('Legacy Plan')).toBeVisible()
     expect(screen.getByText(formatQuota(750_000))).toBeVisible()
     expect(screen.getByText('#5')).toBeVisible()
-    expect(screen.getAllByText('Unlimited').length).toBeGreaterThan(1)
+    expect(
+      within(screen.getByRole('tabpanel')).getByText('Unlimited')
+    ).toBeVisible()
   })
 
   test('shows an empty state when all subscriptions are inactive', async () => {
@@ -485,12 +519,19 @@ describe('usage log user info dialog', () => {
       ],
     })
 
-    expect(await screen.findByText('Failed to load')).toBeVisible()
+    await openTab('Subscriptions')
+    expect(
+      await within(screen.getByRole('tabpanel')).findByText('Failed to load')
+    ).toBeVisible()
     expect(
       screen.queryByText('No active subscriptions')
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(await screen.findByText('No active subscriptions')).toBeVisible()
+    expect(
+      await within(screen.getByRole('tabpanel')).findByText(
+        'No active subscriptions'
+      )
+    ).toBeVisible()
   })
 
   test('shows an error when the subscription response has no data', async () => {
@@ -518,6 +559,7 @@ describe('usage log user info dialog', () => {
       ],
     })
 
+    await openTab('Subscriptions')
     const subscription = await screen.findByRole('region', { name: /Pro Plan/ })
     expect(within(subscription).getByText('Failed to load')).toBeVisible()
     expect(

@@ -84,6 +84,33 @@ func setupManageUserTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestUserDetailGroupAccess(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.RequestBilling{}))
+	user := model.User{Username: "detail-group", Group: "default", Role: common.RoleCommonUser}
+	user.SetSetting(dto.UserSetting{BillingPreference: "wallet_first", GroupRates: map[string]float64{"default": 0.7, "not-available": 0.5}})
+	require.NoError(t, db.Create(&user).Error)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	id := strconv.Itoa(user.Id)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/user/"+id, nil)
+	ctx.Params = gin.Params{{Key: "id", Value: id}}
+	ctx.Set("role", common.RoleRootUser)
+	GetUser(ctx)
+	var response struct {
+		Success bool
+		Data    struct {
+			Groups     map[string]map[string]any `json:"usable_groups"`
+			Preference string                    `json:"billing_preference"`
+		}
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+	require.True(t, response.Success)
+	assert.Equal(t, "wallet_first", response.Data.Preference)
+	assert.Equal(t, 0.7, response.Data.Groups["default"]["ratio"])
+	assert.NotContains(t, response.Data.Groups, "not-available")
+}
+
 func TestUpdateUserGroupPolicy(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	user := model.User{Username: "rates-user", Role: common.RoleAdminUser, DisplayName: "Original", MaxConcurrency: 7}
