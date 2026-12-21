@@ -30,6 +30,7 @@ import {
   Bird,
   Link,
   Loader2,
+  PlugZap,
 } from 'lucide-react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -65,6 +66,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { updateApiKeyStatus } from '../api'
 import { API_KEY_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import { buildAstrLinkImportUrl, getAstrLinkModelGroups } from '../lib'
+import { canConnect } from '../lib/quick-connect'
 import { apiKeySchema } from '../types'
 import { useApiKeys } from './api-keys-provider'
 
@@ -83,10 +85,12 @@ function getServerAddress(): string {
 
 type DataTableRowActionsProps<TData> = {
   row: Row<TData>
+  now: number
 }
 
 export function DataTableRowActions<TData>({
   row,
+  now,
 }: DataTableRowActionsProps<TData>) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -415,6 +419,17 @@ export function DataTableRowActions<TData>({
         contentClassName='w-[200px]'
         modal={false}
       >
+        {status?.quick_connect_enabled === true && (
+          <DropdownMenuItem
+            disabled={!canConnect(apiKey, now)}
+            onClick={() => setOpen({ type: 'quick-connect', keyId: apiKey.id })}
+          >
+            {t('Quick connect')}
+            <DropdownMenuShortcut>
+              <PlugZap size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem
           disabled={isRealKeyLoading}
           onClick={async () => {

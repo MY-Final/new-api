@@ -17,7 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
+import { canConnect } from './lib/quick-connect'
 import type {
   ApiKey,
   ApiResponse,
@@ -129,10 +131,23 @@ export async function updateApiKeyGroup(
 
 // Fetch the real (unmasked) key for a token by ID
 export async function fetchTokenKey(
-  id: number
+  id: number,
+  signal?: AbortSignal
 ): Promise<{ success: boolean; message?: string; data?: { key: string } }> {
-  const res = await api.post(`/api/token/${id}/key`)
+  const path = `/api/token/${id}/key`
+  const res = signal
+    ? await api.post(path, undefined, { signal })
+    : await api.post(path)
   return res.data
+}
+
+export async function fetchConnectionKey(apiKey: ApiKey, signal: AbortSignal) {
+  if (!canConnect(apiKey, Date.now())) throw new Error('API key unavailable')
+  const result = requireServerSuccess(await fetchTokenKey(apiKey.id, signal))
+  signal.throwIfAborted()
+  const key = result.data?.key
+  if (!key) throw new Error('API key unavailable')
+  return key.startsWith('sk-') ? key : `sk-${key}`
 }
 
 // Batch fetch real (unmasked) keys for multiple tokens

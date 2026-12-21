@@ -506,6 +506,13 @@ func TestListModelsIncludesTieredBillingModel(t *testing.T) {
 	require.NotContains(t, ids, "zz-tiered-missing-expr-model")
 	require.NotContains(t, ids, "zz-unpriced-model")
 
+	connectRecorder := httptest.NewRecorder()
+	connect, _ := gin.CreateTestContext(connectRecorder)
+	connect.Request = httptest.NewRequest(http.MethodGet, "/api/user/models?group=default&connect=true", nil)
+	connect.Set("id", 1001)
+	GetUserModels(connect)
+	assert.Equal(t, []string{"zz-tiered-visible-model"}, decodeUserModelsResponse(t, connectRecorder))
+
 	pricingByName := pricingByModelName(model.GetPricing())
 	visiblePricing, ok := pricingByName["zz-tiered-visible-model"]
 	require.True(t, ok)

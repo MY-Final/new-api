@@ -100,6 +100,7 @@ export interface SearchApiKeysParams {
 }
 
 export interface CreatedApiKey {
+  id?: number
   name: string
   key: string
 }
@@ -136,6 +137,7 @@ export type ApiKeysDialogType =
   | 'update'
   | 'delete'
   | 'batch-delete'
+  | { type: 'quick-connect'; keyId?: number }
   | 'cc-switch'
   | 'magpie'
   | 'created'

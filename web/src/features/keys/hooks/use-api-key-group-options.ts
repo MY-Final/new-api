@@ -33,8 +33,8 @@ import {
 } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { getGroupHealth } from '../api'
 import type { ApiKeyGroupOption } from '../components/api-key-group-combobox'
+import { useGroupHealth } from './use-group-health'
 
 const EMPTY_GROUP_OPTIONS: ApiKeyGroupOption[] = []
 const EMPTY_SUBSCRIPTION_RATIOS: Record<string, number> = {}
@@ -116,16 +116,7 @@ export function useApiKeyGroupOptions(enabled?: boolean): {
   const enrich = Boolean(userId) && enabled !== false
   const { data: categories, isPending: loadingCategories } =
     useGroupCategories(enrich)
-  const health = useQuery({
-    queryKey: ['key-group-health', userId],
-    queryFn: async () =>
-      requireServerSuccess(await getGroupHealth()).data ?? {},
-    enabled: enrich,
-    staleTime: 30_000,
-    refetchInterval: 30_000,
-    retry: false,
-    meta: { errorToast: false },
-  })
+  const health = useGroupHealth(enrich)
   const catalog = useQuery({
     queryKey: ['pricing', userId],
     queryFn: async () => requireServerSuccess(await getPricing()),

@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
 import React, { useState, useCallback, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -28,7 +29,7 @@ import type { ApiKey, ApiKeysDialogType, CreatedApiKey } from '../types'
 
 type ApiKeysContextType = {
   open: ApiKeysDialogType | null
-  setOpen: (str: ApiKeysDialogType | null) => void
+  setOpen: (dialog: ApiKeysDialogType | null) => void
   currentRow: ApiKey | null
   setCurrentRow: React.Dispatch<React.SetStateAction<ApiKey | null>>
   refreshTrigger: number
@@ -47,9 +48,17 @@ type ApiKeysContextType = {
 
 const ApiKeysContext = React.createContext<ApiKeysContextType | null>(null)
 
-export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
+export function ApiKeysProvider(props: {
+  children: React.ReactNode
+  initialAction?: 'create' | 'connect'
+}) {
   const { t } = useTranslation()
-  const [open, setOpen] = useDialogState<ApiKeysDialogType>(null)
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useDialogState<ApiKeysDialogType>(
+    props.initialAction === 'connect'
+      ? { type: 'quick-connect' }
+      : (props.initialAction ?? null)
+  )
   const [currentRow, setCurrentRow] = useState<ApiKey | null>(null)
   const [refreshTrigger, setRefreshTrigger] = useState(0)
   const [createdKeys, setCreatedKeys] = useState<CreatedApiKey[]>([])
@@ -74,7 +83,10 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
 
   const triggerRefresh = useCallback(() => {
     setRefreshTrigger((prev) => prev + 1)
-  }, [])
+    void queryClient.invalidateQueries({
+      queryKey: ['dashboard', 'overview', 'api-keys'],
+    })
+  }, [queryClient])
 
   const resolveRealKey = useCallback(
     async (id: number): Promise<string | null> => {
@@ -178,7 +190,7 @@ export function ApiKeysProvider({ children }: { children: React.ReactNode }) {
         markKeyCopied,
       }}
     >
-      {children}
+      {props.children}
     </ApiKeysContext>
   )
 }

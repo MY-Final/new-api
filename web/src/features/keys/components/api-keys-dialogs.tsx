@@ -16,6 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { lazy, Suspense, useEffect } from 'react'
+
+import { LoadingState } from '@/components/loading-state'
+import { useStatus } from '@/hooks/use-status'
+
 import { ApiKeyCreatedDialog } from './api-key-created-dialog'
 import { ApiKeysDeleteDialog } from './api-keys-delete-dialog'
 import { ApiKeysMutateDrawer } from './api-keys-mutate-drawer'
@@ -23,9 +28,19 @@ import { useApiKeys } from './api-keys-provider'
 import { CCSwitchDialog } from './dialogs/cc-switch-dialog'
 import { MagpieImportDialog } from './dialogs/magpie-import-dialog'
 
+const QuickConnectDialog = lazy(async () => ({
+  default: (await import('./dialogs/quick-connect-dialog')).QuickConnectDialog,
+}))
+
 export function ApiKeysDialogs() {
   const { open, setOpen, currentRow, resolvedKey, setCreatedKeys } =
     useApiKeys()
+  const { status } = useStatus()
+  const quickConnect = status?.quick_connect_enabled === true
+  const connect = typeof open === 'object' && open?.type === 'quick-connect'
+  useEffect(() => {
+    if (status && !quickConnect && connect) setOpen(null)
+  }, [status, quickConnect, connect, setOpen])
 
   return (
     <>
@@ -36,6 +51,14 @@ export function ApiKeysDialogs() {
       />
       <ApiKeyCreatedDialog
         open={open === 'created'}
+        onConnect={
+          quickConnect
+            ? (id) => {
+                setCreatedKeys([])
+                setOpen({ type: 'quick-connect', keyId: id })
+              }
+            : undefined
+        }
         onOpenChange={(isOpen) => {
           if (isOpen) return
           // Drop the raw key from memory as soon as the dialog closes.
@@ -43,6 +66,15 @@ export function ApiKeysDialogs() {
           setOpen(null)
         }}
       />
+      {quickConnect && connect && (
+        <Suspense fallback={<LoadingState inline />}>
+          <QuickConnectDialog
+            initialKeyId={open.keyId}
+            onClose={() => setOpen(null)}
+            onCreate={() => setOpen('create')}
+          />
+        </Suspense>
+      )}
       <ApiKeysDeleteDialog />
       <CCSwitchDialog
         open={open === 'cc-switch'}

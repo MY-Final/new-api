@@ -34,11 +34,12 @@ export type ApiAddress = {
  * they match the API 节点 row on the keys page; dashboard API shortcuts are a
  * legacy fallback, then the server address/current origin as a final fallback.
  */
-export function useApiAddresses(): {
+export function useApiAddresses(purpose?: 'relay'): {
   addresses: ApiAddress[]
   loading: boolean
 } {
   const { t } = useTranslation()
+  const relayOnly = purpose === 'relay'
   const { status, loading } = useStatus()
   const { items } = useApiInfo()
   const serverAddress =
@@ -56,17 +57,19 @@ export function useApiAddresses(): {
       url: endpoint.url,
       route: endpoint.name || undefined,
     }))
-  } else if (items.length) {
+  } else if (!relayOnly && items.length) {
     addresses = items.map((item) => ({
       url: item.url,
       route: item.route,
       description: item.description,
     }))
   } else {
+    const useServer =
+      serverAddress && !(relayOnly && serverAddress === 'http://localhost:3000')
     addresses = [
       {
-        url: serverAddress || window.location.origin,
-        route: serverAddress ? t('Default API address') : t('Current domain'),
+        url: useServer ? serverAddress : window.location.origin,
+        route: useServer ? t('Default API address') : t('Current domain'),
       },
     ]
   }

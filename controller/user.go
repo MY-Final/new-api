@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -754,10 +755,15 @@ func GetUserModels(c *gin.Context) {
 			groupsToQuery = []string{group}
 		}
 	}
+	models := service.GetGroupsEnabledModels(groupsToQuery)
+	if c.Query("connect") == "true" {
+		policy := modelListPolicy{acceptUnsetPrice: operation_setting.SelfUseModeEnabled || user.GetSetting().AcceptUnsetRatioModel}
+		models = slices.DeleteFunc(models, func(name string) bool { return !policy.allows(name) })
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",
-		"data":    service.GetGroupsEnabledModels(groupsToQuery),
+		"data":    models,
 	})
 }
 

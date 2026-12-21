@@ -49,6 +49,20 @@ function Fixture() {
 }
 
 describe('searchable single selection', () => {
+  it('uses native button semantics and opens the option list once from the keyboard', async () => {
+    render(<Fixture />)
+    const user = userEvent.setup()
+    const trigger = screen.getByRole('button', { name: 'Provider' })
+    expect(trigger).toHaveAttribute('type', 'button')
+    expect(trigger).not.toHaveAttribute('role', 'button')
+    trigger.focus()
+    await user.keyboard(' ')
+    expect(screen.getByRole('listbox')).toBeVisible()
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await user.keyboard('{Escape}')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it.each(['dialog', 'sheet'] as const)(
     'keeps the options closed when a %s autofocuses the input, then opens on click',
     async (container) => {

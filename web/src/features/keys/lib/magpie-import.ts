@@ -11,7 +11,7 @@ function toAnthropicBaseURL(address: string): string {
   return url.toString().replace(/\/$/, '')
 }
 
-export async function fetchMagpieModels(
+export async function fetchEndpointModels(
   address: string,
   key: string,
   signal?: AbortSignal
@@ -21,6 +21,8 @@ export async function fetchMagpieModels(
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${key}` },
     cache: 'no-store',
+    redirect: 'error',
+    credentials: 'omit',
     signal,
   })
   if (!response.ok) {
@@ -31,8 +33,13 @@ export async function fetchMagpieModels(
   if (body.success === false) {
     throw new Error(body.message || 'Failed to load models')
   }
-  return (body.data ?? []).map((model: { id: string }) => model.id)
+  if (!Array.isArray(body.data)) throw new Error('Failed to load models')
+  return body.data.flatMap((model: { id?: string } | null) =>
+    typeof model?.id === 'string' && model.id ? [model.id] : []
+  )
 }
+
+export { fetchEndpointModels as fetchMagpieModels }
 
 export function buildMagpieImportURL(input: {
   name: string

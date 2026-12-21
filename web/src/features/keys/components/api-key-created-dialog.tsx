@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { CircleCheckBig, KeyRound } from 'lucide-react'
+import { CircleCheckBig, KeyRound, PlugZap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
@@ -36,6 +36,7 @@ import { useApiKeys } from './api-keys-provider'
 interface ApiKeyCreatedDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onConnect?: (keyId?: number) => void
 }
 
 /**
@@ -63,7 +64,18 @@ export function ApiKeyCreatedDialog(props: ApiKeyCreatedDialogProps) {
       contentClassName='sm:max-w-lg'
       bodyClassName='space-y-4'
       footer={
-        <Button onClick={() => props.onOpenChange(false)}>{t('Done')}</Button>
+        <>
+          {props.onConnect && (
+            <Button
+              variant='outline'
+              onClick={() => props.onConnect?.(createdKeys[0]?.id)}
+            >
+              <PlugZap aria-hidden='true' />
+              {t('Quick connect')}
+            </Button>
+          )}
+          <Button onClick={() => props.onOpenChange(false)}>{t('Done')}</Button>
+        </>
       }
     >
       <div className='space-y-4'>

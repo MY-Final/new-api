@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { getRouteApi } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -25,10 +27,22 @@ import { ApiKeysPrimaryButtons } from './components/api-keys-primary-buttons'
 import { ApiKeysProvider } from './components/api-keys-provider'
 import { ApiKeysTable } from './components/api-keys-table'
 
+const route = getRouteApi('/_authenticated/keys/')
+
 export function ApiKeys() {
   const { t } = useTranslation()
+  const { action } = route.useSearch()
+  const navigate = route.useNavigate()
+  useEffect(() => {
+    if (action) {
+      void navigate({
+        search: (previous) => ({ ...previous, action: undefined }),
+        replace: true,
+      })
+    }
+  }, [action, navigate])
   return (
-    <ApiKeysProvider>
+    <ApiKeysProvider initialAction={action}>
       <SectionPageLayout fixedContent>
         <SectionPageLayout.Title>{t('API Keys')}</SectionPageLayout.Title>
         <SectionPageLayout.Actions>

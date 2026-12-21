@@ -304,6 +304,7 @@ export function ApiKeysMutateDrawer({
             successCount++
             if (result.data?.key) {
               created.push({
+                id: result.data.id,
                 name: result.data.name || data.name || '',
                 key: result.data.key.startsWith('sk-')
                   ? result.data.key

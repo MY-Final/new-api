@@ -234,7 +234,7 @@ function ApiKeysMobileList({
               <div className='min-w-0 flex-1 [&_button:first-child]:max-w-full [&_button:first-child]:truncate [&_button:first-child]:px-0'>
                 <ApiKeyCell apiKey={apiKey} />
               </div>
-              <DataTableRowActions row={row} />
+              <DataTableRowActions row={row} now={now} />
             </div>
 
             <div className='min-w-0 space-y-3 py-1'>

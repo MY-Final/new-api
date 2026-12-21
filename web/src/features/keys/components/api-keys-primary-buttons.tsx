@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronDown, Globe, Plus } from 'lucide-react'
+import { ChevronDown, Globe, PlugZap, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { LoadingState } from '@/components/loading-state'
@@ -27,6 +27,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { useStatus } from '@/hooks/use-status'
 
 import { useApiAddresses } from '../hooks/use-api-addresses'
 import { ApiAddressList } from './api-address-list'
@@ -35,6 +36,7 @@ import { useApiKeys } from './api-keys-provider'
 export function ApiKeysPrimaryButtons() {
   const { t } = useTranslation()
   const { setOpen } = useApiKeys()
+  const { status } = useStatus()
   const { loading } = useApiAddresses()
 
   return (
@@ -57,6 +59,16 @@ export function ApiKeysPrimaryButtons() {
           )}
         </PopoverContent>
       </Popover>
+      {status?.quick_connect_enabled === true && (
+        <Button
+          variant='outline'
+          size='sm'
+          onClick={() => setOpen({ type: 'quick-connect' })}
+        >
+          <PlugZap aria-hidden='true' />
+          {t('Quick connect')}
+        </Button>
+      )}
       <Button size='sm' onClick={() => setOpen('create')}>
         <Plus className='h-4 w-4' />
         {t('Create API Key')}
