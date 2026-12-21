@@ -72,7 +72,7 @@ export function useAnnouncements() {
     },
   })
   const publicItems = (status?.announcements ?? []) as AnnouncementItem[]
-  const visible = userId && Array.isArray(query.data) ? query.data : publicItems
+  const visible = userId ? (query.data ?? []) : publicItems
   const items = sortAnnouncements(enabled ? visible : [])
   const readKeys =
     userId && Array.isArray(query.data)

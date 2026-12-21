@@ -19,7 +19,13 @@ For commercial licensing, please contact support@quantumnous.com
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pin, Plus, Trash2, Save } from 'lucide-react'
-import { useMemo, useRef, useState, type ClipboardEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+} from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -81,13 +87,16 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { SettingsSwitchField } from '../components/settings-form-layout'
 import { SettingsSection } from '../components/settings-section'
 import { useUpdateOption } from '../hooks/use-update-option'
+import { nextReminder, type Reminder } from '../lib/announcement-reminders'
 import {
   appendConsoleImages,
   consoleImageFilesFromClipboard,
 } from '../lib/console-images'
 import { AnnouncementImagesField } from './announcement-images-field'
+import { AnnouncementReminders } from './announcement-reminders'
 
 type Announcement = {
+  reminders?: Reminder[]
   id: number
   audience?: string
   target?: string
@@ -183,6 +192,12 @@ export function AnnouncementsSection({
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const client = useQueryClient()
   const [stats, setStats] = useState<number>()
+  const [reminding, setReminding] = useState<Announcement>()
+  const [now, setNow] = useState(() => dayjs().unix())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(dayjs().unix()), 5000)
+    return () => clearInterval(timer)
+  }, [])
   const updateOption = useUpdateOption()
   const { status } = useStatus()
   const savedAnnouncements = useMemo(() => parseAnnouncements(data), [data])
@@ -344,6 +359,14 @@ export function AnnouncementsSection({
     if (values.audience === 'all') values.target = ''
     if (imageUploadPending.current) return
     if (editingAnnouncement) {
+      if (
+        editingAnnouncement.reminders?.some(
+          (plan) => plan.start <= dayjs(values.publishDate).unix()
+        )
+      ) {
+        form.setError('publishDate', { message: t('Invalid reminder time') })
+        return
+      }
       setDraft(
         announcements.map((item) =>
           item.id === editingAnnouncement.id ? { ...item, ...values } : item
@@ -386,13 +409,16 @@ export function AnnouncementsSection({
     void handleImageUpload(files)
   }
 
-  const handleSaveAll = async () => {
+  const handleSaveAll = async (items: Announcement[]) => {
     try {
       await updateOption.mutateAsync({
         key: 'console_setting.announcements',
-        value: JSON.stringify(announcements),
+        value: JSON.stringify(items),
       })
       void client.invalidateQueries({ queryKey: ['announcements'] })
+      void client.invalidateQueries({ queryKey: ['readers'] })
+      setNow(dayjs().unix())
+      setReminding(undefined)
       setDraft((current) => (current === announcements ? null : current))
       toast.success(t('Announcements saved successfully'))
     } catch (error) {
@@ -434,7 +460,7 @@ export function AnnouncementsSection({
               {selectedIds.length})
             </Button>
             <Button
-              onClick={handleSaveAll}
+              onClick={() => handleSaveAll(announcements)}
               size='sm'
               variant='secondary'
               disabled={!hasChanges || updateOption.isPending}
@@ -491,11 +517,13 @@ export function AnnouncementsSection({
               cell: (announcement) => (
                 <div className='flex flex-col gap-1'>
                   <span className='text-sm font-medium'>
-                    {formatTimestampRelative(
-                      new Date(announcement.publishDate).getTime(),
-                      'milliseconds',
-                      locale
-                    )}
+                    {dayjs(announcement.publishDate).unix() > now
+                      ? t('Pending activation')
+                      : formatTimestampRelative(
+                          new Date(announcement.publishDate).getTime(),
+                          'milliseconds',
+                          locale
+                        )}
                   </span>
                   <span className='text-muted-foreground text-xs'>
                     {dayjs(announcement.publishDate).format(
@@ -539,6 +567,36 @@ export function AnnouncementsSection({
                   {t('Read status')}
                 </Button>
               ),
+            },
+            {
+              id: 'reminders',
+              header: t('Next reminder'),
+              cell: (item) => {
+                const next = item.reminders
+                  ?.map((plan) => nextReminder(plan, now))
+                  .filter(Boolean)
+                  .sort((left, right) => left - right)[0]
+                return (
+                  <div className='flex flex-col items-start gap-1'>
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      disabled={hasChanges || updateOption.isPending}
+                      onClick={() => {
+                        setNow(dayjs().unix())
+                        setReminding(item)
+                      }}
+                    >
+                      {t('Remind again')}
+                    </Button>
+                    {next ? (
+                      <span className='text-muted-foreground text-xs'>
+                        {dayjs.unix(next).format('YYYY-MM-DD HH:mm:ss')}
+                      </span>
+                    ) : null}
+                  </div>
+                )
+              },
             },
             {
               id: 'extra',
@@ -660,9 +718,7 @@ export function AnnouncementsSection({
                     />
                   </FormControl>
                   <FormDescription>
-                    {t(
-                      'Date and time when this announcement should be displayed'
-                    )}
+                    {t('Select a future time to schedule publication.')}
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -856,6 +912,24 @@ export function AnnouncementsSection({
         </Form>
       </Dialog>
 
+      {reminding && (
+        <AnnouncementReminders
+          now={now}
+          published={reminding.publishDate}
+          plans={reminding.reminders ?? []}
+          pending={updateOption.isPending}
+          close={() => setReminding(undefined)}
+          save={(reminders) =>
+            void handleSaveAll(
+              (JSON.parse(data) as Announcement[]).map((item, index) =>
+                savedAnnouncements[index].id === reminding.id
+                  ? { ...item, reminders }
+                  : item
+              )
+            )
+          }
+        />
+      )}
       <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -881,6 +955,7 @@ export function AnnouncementsSection({
 }
 
 type ReaderStats = {
+  rounds?: { at: number }[]
   total: number
   read: number
   items: { id: number; username: string; read_at: number }[]
@@ -890,19 +965,24 @@ function Readers({ id, onClose }: { id: number; onClose: () => void }) {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [filter, setFilter] = useState('read')
   const [page, setPage] = useState(1)
+  const [at, setAt] = useState<number>()
   const { data, isError } = useQuery({
-    queryKey: ['readers', id, filter, page],
+    queryKey: ['readers', id, filter, page, at],
     queryFn: async () =>
       requireServerSuccess(
         (
           await api.get<{ success: boolean; data: ReaderStats }>(
             '/api/option/announcement_readers',
-            { params: { id, filter, p: page, size: 20 } }
+            { params: { id, filter, p: page, size: 20, at } }
           )
         ).data
       ).data,
   })
   const read = data?.read ?? 0
+  const rounds = (data?.rounds ?? []).map((round) => ({
+    value: round.at,
+    label: dayjs.unix(round.at).format('YYYY-MM-DD HH:mm:ss'),
+  }))
   const unread = (data?.total ?? 0) - read
   const count = filter === 'read' ? read : unread
   return (
@@ -931,6 +1011,31 @@ function Readers({ id, onClose }: { id: number; onClose: () => void }) {
         </>
       }
     >
+      {rounds.length > 1 && (
+        <Select
+          items={rounds}
+          value={at ?? rounds[0].value}
+          onValueChange={(value) => {
+            if (value) {
+              setAt(value)
+              setPage(1)
+            }
+          }}
+        >
+          <SelectTrigger aria-label={t('Read status')} className='mb-3 w-full'>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false}>
+            <SelectGroup>
+              {rounds.map((round) => (
+                <SelectItem key={round.value} value={round.value}>
+                  {round.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      )}
       <div className='mb-3 flex gap-2'>
         {['read', 'unread'].map((key) => (
           <Button

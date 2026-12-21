@@ -318,6 +318,7 @@ export interface ProcessedUserChartData {
 
 export interface AnnouncementItem {
   read_key?: string
+  reminder_at?: number
   read_at?: number
   id?: number
   content: string

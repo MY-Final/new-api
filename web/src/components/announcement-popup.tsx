@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { Megaphone } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AnnouncementImages } from '@/components/announcement-images'
@@ -27,7 +26,6 @@ import { Button } from '@/components/ui/button'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
 import { getAnnouncementKey } from '@/features/dashboard/lib/announcements'
-import type { AnnouncementItem } from '@/features/dashboard/types'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -47,49 +45,39 @@ const TYPE_CHIP_CLASS: Record<string, string> = {
   error: 'bg-destructive/10 text-destructive',
 }
 
-// Auto-popup shown once per page load when an announcement the user has not
-// seen yet exists. Dismissing marks that announcement read so it stays closed
-// until a newer announcement is published.
 export function AnnouncementPopup() {
   const { t } = useTranslation()
   const { items, loading, readKeys, markRead } = useAnnouncements()
-  const [open, setOpen] = useState(false)
-  const [active, setActive] = useState<AnnouncementItem | null>(null)
-
-  // Newest announcement by publish date. Pinned ordering is ignored on
-  // purpose so a pinned older announcement cannot mask a fresh one. Only this
-  // newest announcement may auto-popup: once it is read, older unread items
-  // stay in the panel and the notification bell instead of popping up one by
-  // one on every page load.
-  const latest = useMemo(() => {
-    if (loading || items.length === 0) return undefined
-    return items.reduce((left, right) => {
-      const leftTime = Date.parse(left.publishDate ?? '') || 0
-      const rightTime = Date.parse(right.publishDate ?? '') || 0
-      return rightTime > leftTime ? right : left
-    })
-  }, [items, loading])
-
-  useEffect(() => {
-    if (loading || active || !latest) return
-    if (readKeys.includes(getAnnouncementKey(latest))) return
-    setActive(latest)
-    setOpen(true)
-  }, [loading, active, latest, readKeys])
-
+  const newest = items.reduce<(typeof items)[number] | undefined>(
+    (latest, item) =>
+      !latest ||
+      Date.parse(item.publishDate ?? '') > Date.parse(latest.publishDate ?? '')
+        ? item
+        : latest,
+    undefined
+  )
+  const active = loading
+    ? undefined
+    : items
+        .filter(
+          (item) =>
+            (item === newest || item.reminder_at) &&
+            !readKeys.includes(getAnnouncementKey(item))
+        )
+        .sort(
+          (left, right) =>
+            (right.reminder_at || Date.parse(right.publishDate ?? '') / 1000) -
+            (left.reminder_at || Date.parse(left.publishDate ?? '') / 1000)
+        )[0]
   const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen)
-    if (!nextOpen && active) {
-      markRead([getAnnouncementKey(active)])
-      setActive(null)
-    }
+    if (!nextOpen && active) markRead([getAnnouncementKey(active)])
   }
 
   const type = active?.type ?? 'default'
 
   return (
     <Dialog
-      open={open}
+      open={!!active}
       onOpenChange={handleOpenChange}
       contentClassName='sm:max-w-lg'
       headerClassName='from-info/10 rounded-xl bg-gradient-to-r to-transparent p-3'

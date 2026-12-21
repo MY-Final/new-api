@@ -5,7 +5,7 @@ import { expect, it, onTestFinished } from 'vitest'
 
 import { AnnouncementsSection } from '../content/announcements-section'
 
-async function openAnnouncementForm() {
+async function openAnnouncementForm(data = '[]') {
   const user = userEvent.setup()
   const client = new QueryClient({
     defaultOptions: {
@@ -24,12 +24,32 @@ async function openAnnouncementForm() {
   )
   render(
     <QueryClientProvider client={client}>
-      <AnnouncementsSection enabled data='[]' />
+      <AnnouncementsSection enabled data={data} />
     </QueryClientProvider>
   )
-  await user.click(screen.getByRole('button', { name: 'Add Announcement' }))
+  if (data === '[]') {
+    await user.click(screen.getByRole('button', { name: 'Add Announcement' }))
+  }
   return user
 }
+
+it('requires confirmation before scheduling a weekly reminder', async () => {
+  const user = await openAnnouncementForm(
+    JSON.stringify([
+      {
+        id: 1,
+        content: 'News',
+        type: 'default',
+        publishDate: '2020-01-01T00:00:00Z',
+      },
+    ])
+  )
+  await user.click(screen.getByRole('button', { name: 'Remind again' }))
+  await user.click(screen.getByRole('combobox', { name: 'Repeat' }))
+  await user.click(await screen.findByRole('option', { name: 'Weekly' }))
+  await user.click(screen.getByRole('button', { name: 'Next' }))
+  expect(await screen.findByRole('alertdialog')).toHaveTextContent('Weekly')
+})
 
 it('opens full-width announcement menus without covering their triggers', async () => {
   const user = await openAnnouncementForm()
