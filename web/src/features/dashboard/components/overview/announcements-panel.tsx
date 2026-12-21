@@ -16,10 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Megaphone, Pin } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Megaphone,
+  Pin,
+} from 'lucide-react'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { RichContent } from '@/components/rich-content'
+import { Button } from '@/components/ui/button'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
@@ -33,20 +41,28 @@ import { cn } from '@/lib/utils'
 import { PanelWrapper } from '../ui/panel-wrapper'
 import { AnnouncementDetailModal } from './announcement-detail-dialog'
 
+const SECONDARY_PREVIEW_LIMIT = 2
+
 const AnnouncementStatusDot = memo(function AnnouncementStatusDot(props: {
   type?: string
 }) {
   return (
-    <span className='relative flex w-3 shrink-0 justify-center'>
-      <span
-        className={cn(
-          'mt-[5px] inline-block size-2.5 shrink-0 rounded-full',
-          getAnnouncementColorClass(props.type)
-        )}
-      />
-    </span>
+    <span
+      className={cn(
+        'inline-block size-2.5 shrink-0 rounded-full',
+        getAnnouncementColorClass(props.type)
+      )}
+    />
   )
 })
+
+function isLongAnnouncement(content: string): boolean {
+  return (
+    content.length > 160 ||
+    content.includes('|') ||
+    content.split(/\r?\n/).length > 4
+  )
+}
 
 export function AnnouncementsPanel() {
   const { t } = useTranslation()
@@ -59,6 +75,21 @@ export function AnnouncementsPanel() {
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [primaryExpanded, setPrimaryExpanded] = useState(false)
+  const [showAllSecondary, setShowAllSecondary] = useState(false)
+
+  const primary = list[0]
+  const secondary = list.slice(1)
+  const visibleSecondary = showAllSecondary
+    ? secondary
+    : secondary.slice(0, SECONDARY_PREVIEW_LIMIT)
+  const unreadCount = list.filter(
+    (item) => !readAnnouncementKeys.includes(getAnnouncementKey(item))
+  ).length
+  const primaryRead = primary
+    ? readAnnouncementKeys.includes(getAnnouncementKey(primary))
+    : true
+  const primaryLong = primary ? isLongAnnouncement(primary.content) : false
 
   const handleAnnouncementClick = (item: AnnouncementItem) => {
     markRead([getAnnouncementKey(item)])
@@ -76,85 +107,171 @@ export function AnnouncementsPanel() {
           {t('Announcements')}
         </span>
       }
+      headerActions={
+        list.length > 0 ? (
+          <div className='flex items-center gap-2'>
+            {unreadCount > 0 && (
+              <span className='text-muted-foreground text-xs'>
+                {t('{{count}} unread', { count: unreadCount })}
+              </span>
+            )}
+            {secondary.length > SECONDARY_PREVIEW_LIMIT && (
+              <Button
+                type='button'
+                variant='ghost'
+                size='sm'
+                className='h-7 px-2 text-xs'
+                aria-expanded={showAllSecondary}
+                onClick={() => setShowAllSecondary((expanded) => !expanded)}
+              >
+                {showAllSecondary
+                  ? t('Collapse')
+                  : `${t('View all')} (${list.length})`}
+              </Button>
+            )}
+          </div>
+        ) : undefined
+      }
       loading={loading}
       empty={!list.length}
       emptyMessage={t('No announcements at this time')}
-      height='h-12'
+      height='h-24'
       className='rounded-xl shadow-none'
       contentClassName='p-0 sm:p-0'
     >
-      <ScrollArea className='[&_[data-slot=scroll-area-viewport]]:max-h-44'>
-        <div>
-          {list.map((item: AnnouncementItem, idx: number) => {
-            const key = item.id ?? `announcement-${idx}`
-            const announcementKey = getAnnouncementKey(item)
-            const read = readAnnouncementKeys.includes(announcementKey)
-            const isLast = idx === list.length - 1
-            let railClassName = ''
-            if (idx === 0) {
-              railClassName = 'bottom-0 top-[22px] sm:top-[24px]'
-            } else if (isLast) {
-              railClassName = 'top-0 h-[22px] sm:h-[24px]'
-            } else {
-              railClassName = 'bottom-0 top-0'
-            }
-            return (
-              <button
-                key={key}
-                type='button'
-                onClick={() => handleAnnouncementClick(item)}
-                className='group hover:bg-muted/40 relative flex w-full gap-3 px-4 py-3 text-left transition-colors sm:px-5'
-              >
-                {list.length > 1 && (
+      {primary && (
+        <>
+          <article className='px-4 py-4 sm:px-5'>
+            <div className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
+              <AnnouncementStatusDot type={primary.type} />
+              {primary.pinned && (
+                <span className='text-warning inline-flex items-center gap-1 font-medium'>
+                  <Pin className='size-3.5' aria-hidden='true' />
+                  {t('Pinned')}
+                </span>
+              )}
+              {!primaryRead && (
+                <span className='text-primary inline-flex items-center gap-1 font-medium'>
                   <span
+                    className='bg-primary inline-block size-1.5 rounded-full'
                     aria-hidden='true'
-                    className={cn(
-                      'absolute left-[22px] w-px bg-border sm:left-[26px]',
-                      railClassName
-                    )}
                   />
-                )}
-                <AnnouncementStatusDot type={item.type} />
-                <div className='flex min-w-0 flex-1 flex-col gap-1'>
-                  <div className='flex min-w-0 items-start gap-1.5'>
-                    {item.pinned ? (
-                      <span title={t('Pinned')} className='mt-0.5 shrink-0'>
-                        <Pin
-                          className='text-warning size-3.5'
-                          aria-hidden='true'
-                        />
-                      </span>
-                    ) : null}
-                    {!read ? (
-                      <span className='bg-primary mt-[7px] size-1.5 shrink-0 rounded-full'>
-                        <span className='sr-only'>{t('Unread')}</span>
-                      </span>
-                    ) : null}
-                    <p
-                      className={cn(
-                        'line-clamp-2 text-sm leading-5',
-                        !read && 'font-medium'
-                      )}
+                  {t('Unread')}
+                </span>
+              )}
+              {primary.publishDate && (
+                <time>
+                  {formatDateTimeObject(new Date(primary.publishDate))}
+                </time>
+              )}
+            </div>
+
+            <div
+              className={cn(
+                'relative mt-2',
+                primaryLong && !primaryExpanded && 'max-h-56 overflow-hidden'
+              )}
+            >
+              <RichContent
+                breaks
+                content={primary.content}
+                className='text-sm'
+              />
+              {primaryLong && !primaryExpanded && (
+                <div
+                  className='from-card pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t to-transparent'
+                  aria-hidden='true'
+                />
+              )}
+            </div>
+
+            <div className='mt-3 flex flex-wrap items-center gap-2'>
+              {primaryLong && (
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  aria-expanded={primaryExpanded}
+                  onClick={() => setPrimaryExpanded((expanded) => !expanded)}
+                >
+                  {primaryExpanded ? (
+                    <ChevronUp data-icon='inline-start' />
+                  ) : (
+                    <ChevronDown data-icon='inline-start' />
+                  )}
+                  {primaryExpanded ? t('Show less') : t('Show more')}
+                </Button>
+              )}
+              <Button
+                type='button'
+                variant='ghost'
+                size='sm'
+                onClick={() => handleAnnouncementClick(primary)}
+              >
+                {t('View details')}
+                <ChevronRight data-icon='inline-end' />
+              </Button>
+            </div>
+          </article>
+
+          {visibleSecondary.length > 0 && (
+            <ScrollArea
+              className={cn(
+                'border-t',
+                showAllSecondary &&
+                  '[&_[data-slot=scroll-area-viewport]]:max-h-72'
+              )}
+            >
+              <div>
+                {visibleSecondary.map((item, index) => {
+                  const key = item.id ?? `announcement-${index + 1}`
+                  const read = readAnnouncementKeys.includes(
+                    getAnnouncementKey(item)
+                  )
+                  return (
+                    <button
+                      key={key}
+                      type='button'
+                      onClick={() => handleAnnouncementClick(item)}
+                      className='group hover:bg-muted/40 flex w-full items-center gap-3 border-b px-4 py-3 text-left transition-colors last:border-b-0 sm:px-5'
                     >
-                      {getPreviewText(item.content, 120)}
-                    </p>
-                  </div>
-                  <div className='flex items-center justify-between'>
-                    {item.publishDate && (
-                      <time className='text-muted-foreground/60 text-xs'>
-                        {formatDateTimeObject(new Date(item.publishDate))}
-                      </time>
-                    )}
-                    <span className='text-muted-foreground/40 text-xs opacity-0 transition-opacity group-hover:opacity-100'>
-                      {t('Click for details')}
-                    </span>
-                  </div>
-                </div>
-              </button>
-            )
-          })}
-        </div>
-      </ScrollArea>
+                      <AnnouncementStatusDot type={item.type} />
+                      {item.pinned && (
+                        <Pin
+                          className='text-warning size-3.5 shrink-0'
+                          aria-label={t('Pinned')}
+                        />
+                      )}
+                      {!read && (
+                        <span className='bg-primary inline-block size-1.5 shrink-0 rounded-full'>
+                          <span className='sr-only'>{t('Unread')}</span>
+                        </span>
+                      )}
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 truncate text-sm',
+                          !read && 'font-medium'
+                        )}
+                      >
+                        {getPreviewText(item.content, 100)}
+                      </span>
+                      {item.publishDate && (
+                        <time className='text-muted-foreground/60 hidden shrink-0 text-xs sm:inline'>
+                          {formatDateTimeObject(new Date(item.publishDate))}
+                        </time>
+                      )}
+                      <ChevronRight
+                        className='text-muted-foreground/40 size-4 shrink-0 transition-transform group-hover:translate-x-0.5'
+                        aria-hidden='true'
+                      />
+                    </button>
+                  )
+                })}
+              </div>
+            </ScrollArea>
+          )}
+        </>
+      )}
 
       <AnnouncementDetailModal
         open={isDialogOpen}

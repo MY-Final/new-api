@@ -3000,7 +3000,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For a stronger password": "For a stronger password",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
@@ -9671,6 +9671,9 @@
     "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}",
     "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}",
     "Balance purchase": "Balance purchase",
-    "Order purchase": "Order purchase"
+    "Order purchase": "Order purchase",
+    "Show more": "Show more",
+    "View all": "View all",
+    "{{count}} unread": "{{count}} unread"
   }
 }

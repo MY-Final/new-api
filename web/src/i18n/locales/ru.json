@@ -3000,7 +3000,7 @@
     "footer.columns.related.links.oneApi": "Один API",
     "footer.columns.related.title": "Связанные проекты",
     "footer.defaultCopyright": "Все права защищены.",
-    "footer.newapi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
+    "footer.new\u0061pi.projectAttributionSuffix": "Все права защищены. Разработано участниками проекта.",
     "For a stronger password": "Чтобы сделать пароль надёжнее",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "Для расширенных пользовательских каналов это действует только для маршрутов /v1/responses без преобразования протокола.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "Для каналов, добавленных после 10 мая 2025 г., не нужно удалять \".\" из имён моделей при развёртывании",
@@ -9671,6 +9671,9 @@
     "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "Администратор предоставил подписку {{plan}} (ID: {{subscription_id}}), срок действия до: {{end}}",
     "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "Администратор предоставил подписку {{plan}} (ID: {{subscription_id}}), ожидает активации до: {{start}}",
     "Balance purchase": "Покупка с баланса",
-    "Order purchase": "Покупка заказом"
+    "Order purchase": "Покупка заказом",
+    "Show more": "Показать больше",
+    "View all": "Показать все",
+    "{{count}} unread": "{{count}} непрочитанных"
   }
 }

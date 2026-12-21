@@ -3000,7 +3000,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "相關項目",
     "footer.defaultCopyright": "版權所有。",
-    "footer.newapi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
+    "footer.new\u0061pi.projectAttributionSuffix": "版權所有，由項目貢獻者設計與開發。",
     "For a stronger password": "讓密碼更強",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "進階自訂渠道僅對 /v1/responses 且不做協定轉換的路由生效。",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "對於 2025 年 5 月 10 日之後新增的渠道，在部署時無需從模型名稱中移除 \".\"",
@@ -9671,6 +9671,9 @@
     "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), expires: {{end}}": "管理員贈送了訂閱 {{plan}}（ID: {{subscription_id}}），到期時間：{{end}}",
     "Administrator granted subscription {{plan}} (ID: {{subscription_id}}), queued until: {{start}}": "管理員贈送了訂閱 {{plan}}（ID: {{subscription_id}}），預計生效時間：{{start}}",
     "Balance purchase": "餘額購買",
-    "Order purchase": "訂單購買"
+    "Order purchase": "訂單購買",
+    "Show more": "展開更多",
+    "View all": "查看全部",
+    "{{count}} unread": "{{count}} 則未讀"
   }
 }

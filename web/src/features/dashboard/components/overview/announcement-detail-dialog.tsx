@@ -53,11 +53,11 @@ export function AnnouncementDetailModal({
           ? `${t('Published:')} ${formatDateTimeObject(new Date(announcement.publishDate))}`
           : undefined
       }
-      contentClassName='sm:max-w-lg'
+      contentClassName='sm:max-w-2xl'
       contentHeight='auto'
       bodyClassName='space-y-4'
     >
-      <ScrollArea className='max-h-[min(58vh,520px)] pr-4'>
+      <ScrollArea className='max-h-[min(64vh,640px)] pr-4'>
         <div className='space-y-4'>
           {announcement?.content && (
             <div>
