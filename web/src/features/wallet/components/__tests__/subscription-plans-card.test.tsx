@@ -241,8 +241,10 @@ test('shows a retry action on a failed query and retains previous results on ref
   })
   await user.click(await screen.findByRole('button', { name: 'Retry' }))
   const area = await screen.findByRole('region', { name: 'My Subscriptions' })
+  expect(within(area).getByText(/Use only the subscription/)).toBeVisible()
   await user.click(within(area).getByRole('button', { name: 'Refresh' }))
   expect(await screen.findByText('Failed to load subscriptions')).toBeVisible()
+  expect(within(area).queryByText(/Use only the subscription/)).toBeNull()
   expect(
     within(area).getByText('Professional · Subscription #42')
   ).toBeVisible()
@@ -250,7 +252,7 @@ test('shows a retry action on a failed query and retains previous results on ref
 })
 
 test.each(['subscription_first', 'subscription_only'] as const)(
-  'shows that expired subscriptions block paid requests in %s',
+  'explains the payment source after expiry in %s',
   async (preference) => {
     await renderPlans({
       plans: [],
@@ -258,6 +260,7 @@ test.each(['subscription_first', 'subscription_only'] as const)(
         {
           ...empty,
           billing_preference: preference,
+          wallet_after_expiry: true,
           all_subscriptions: [expired],
         },
       ],
@@ -266,10 +269,70 @@ test.each(['subscription_first', 'subscription_only'] as const)(
     const area = await screen.findByRole('region', { name: 'My Subscriptions' })
     expect(within(area).getByText('Subscription #43')).toBeVisible()
     expect(within(area).getByText('Expired')).toBeVisible()
-    expect(within(area).getByText(/Requests will be rejected/)).toBeVisible()
+    const rejected = within(area).queryByText(/Requests will be rejected/)
+    if (preference === 'subscription_only') {
+      expect(rejected).toBeVisible()
+      expect(within(area).queryByText(/Your plans have expired/)).toBeNull()
+    } else {
+      expect(rejected).toBeNull()
+      expect(
+        within(area).getByText(/Your plans have expired/)
+      ).toHaveTextContent(/wallet/)
+      expect(within(area).getByRole('combobox')).toHaveTextContent(
+        'Subscription First'
+      )
+    }
     expect(screen.getByText('No plans available')).toBeVisible()
+    await userEvent.setup().click(within(area).getByRole('combobox'))
+    const choice =
+      preference === 'subscription_first'
+        ? 'Subscription Only'
+        : 'Subscription First'
+    expect(screen.getByRole('option', { name: choice })).not.toHaveAttribute(
+      'aria-disabled',
+      'true'
+    )
   }
 )
+
+test('protects the wallet while all active plans are out of quota', async () => {
+  const exhausted = {
+    subscription: {
+      ...active.subscription,
+      amount_used: active.subscription.amount_total,
+    },
+  }
+  const limited = {
+    subscription: {
+      ...active.subscription,
+      id: 47,
+      quota_windows: [
+        {
+          quota_limit: 100,
+          used: 100,
+          remaining: 0,
+          window_seconds: 3600,
+          next_release_at: 4102444000,
+          sort_order: 0,
+        },
+      ],
+    },
+  }
+  await renderPlans({
+    responses: [
+      {
+        billing_preference: 'subscription_first',
+        subscriptions: [exhausted, limited],
+        all_subscriptions: [expired, exhausted, limited],
+      },
+    ],
+  })
+  const area = await screen.findByRole('region', { name: 'My Subscriptions' })
+  expect(
+    within(area).getByText(/All active plans are out of quota/)
+  ).toHaveTextContent(/wallet will not be charged/)
+  expect(within(area).queryByText(/Your plans have expired/)).toBeNull()
+})
 
 test('lets a single subscription and its long name use the available width', async () => {
   const title = 'Professional subscription with a particularly long plan name'
@@ -327,6 +390,7 @@ test('keeps billing preferences editable when no plans or subscriptions exist', 
   expect(await screen.findByText('No plans available')).toBeVisible()
   expect(screen.queryByRole('region', { name: 'My Subscriptions' })).toBeNull()
   expect(screen.getByText(/Requests will be rejected/)).toBeVisible()
+  expect(screen.queryByText(/Use only the subscription/)).toBeNull()
   await user.click(screen.getByRole('combobox'))
   await user.click(screen.getByRole('option', { name: 'Wallet Only' }))
   await waitFor(() =>

@@ -785,6 +785,27 @@ test('request refunds show their own label instead of async task refund', () => 
   expect(screen.queryByText('Async task refund')).not.toBeInTheDocument()
 })
 
+test('explains a wallet charge after expiry in personal log details', async () => {
+  const log = makeLog({
+    billing_source: 'wallet',
+    billing_fallback_reason: 'subscription_expired',
+  })
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <DetailsDialog
+          log={log}
+          isAdmin={false}
+          isRoot={false}
+          open
+          onOpenChange={() => undefined}
+        />
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+  expect(await screen.findByText('Wallet (subscription expired)')).toBeVisible()
+})
+
 test('only admins can open a request refund from consumption log details', async () => {
   const lookup = vi
     .spyOn(financeApi, 'getRequestBillings')

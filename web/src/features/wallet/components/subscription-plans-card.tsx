@@ -125,7 +125,7 @@ function getBillingPreferenceDescription(
   switch (preference) {
     case 'subscription_first':
       return t(
-        'Before your first subscription, requests use the wallet. After that, only eligible plans are used unless you select the wallet.'
+        'The wallet is used before your first subscription and after all plans expire naturally. While a plan is active, insufficient quota or an uncovered group will not trigger wallet charges.'
       )
     case 'wallet_first':
       return t(
@@ -159,6 +159,24 @@ export function SubscriptionPlansCard({
   const subscriptions = useQuery({
     queryKey: subscriptionKey,
     queryFn: fetchSelfSubscription,
+    refetchInterval: ({ state }) => {
+      const plans = state.data?.subscriptions
+      if (!plans?.length || state.status === 'error') return false
+      const now = Date.now()
+      let nextUpdate = now + 86_400_000
+      for (const { subscription } of plans) {
+        nextUpdate = Math.min(nextUpdate, subscription.end_time * 1000)
+        const reset = (subscription.next_reset_time ?? 0) * 1000
+        if (reset > now) nextUpdate = Math.min(nextUpdate, reset)
+        for (const window of subscription.quota_windows ?? []) {
+          const release = window.next_release_at * 1000
+          if (window.remaining === 0 && release > now) {
+            nextUpdate = Math.min(nextUpdate, release)
+          }
+        }
+      }
+      return Math.max(5000, nextUpdate - now + 1000)
+    },
     meta: { errorToast: false },
   })
   const planQuery = useQuery({
@@ -234,11 +252,12 @@ export function SubscriptionPlansCard({
 
   const hasActive = activeSubscriptions.length > 0
   const hasAny = allSubscriptions.length > 0
+  const snapshotTime = subscriptions.dataUpdatedAt / 1000
   const expiredCount = allSubscriptions.filter(
     ({ subscription }) =>
       subscription.status === 'expired' ||
       (subscription.status === 'active' &&
-        subscription.end_time <= Date.now() / 1000)
+        subscription.end_time <= snapshotTime)
   ).length
   const selectedPlanId = selectedPlan?.plan.id
   const samePlan = activeSubscriptions.find(
@@ -252,10 +271,44 @@ export function SubscriptionPlansCard({
         : end,
     0
   )
-  const disablePref = !hasActive
-  const isSubPref =
-    billingPreference === 'subscription_first' ||
-    billingPreference === 'subscription_only'
+  const walletAfterExpiry =
+    !hasActive && subscriptions.data?.wallet_after_expiry === true
+  const disablePref = !hasActive && !walletAfterExpiry
+  const subscriptionFirst = billingPreference === 'subscription_first'
+  const subscriptionOnly = billingPreference === 'subscription_only'
+  const allPlansExhausted =
+    hasActive &&
+    activeSubscriptions.every(({ subscription }) => {
+      if (subscription.quota_windows?.length) {
+        return subscription.quota_windows.some(
+          (window) => window.remaining === 0
+        )
+      }
+      return (
+        subscription.amount_total > 0 &&
+        subscription.amount_used >= subscription.amount_total
+      )
+    })
+  let billingNotice = getBillingPreferenceDescription(billingPreference, t)
+  if (subscriptionFirst && walletAfterExpiry) {
+    billingNotice = t(
+      'Your plans have expired. Paid requests now use your wallet at the normal group rate. Subscription First resumes automatically when a new plan takes effect.'
+    )
+  } else if (
+    !hasActive &&
+    (subscriptionOnly || (subscriptionFirst && hasAny))
+  ) {
+    billingNotice = t(
+      'Preference saved as {{pref}}, but no active subscription. Requests will be rejected.',
+      {
+        pref: getBillingPreferenceLabel(billingPreference, t),
+      }
+    )
+  } else if (allPlansExhausted && (subscriptionFirst || subscriptionOnly)) {
+    billingNotice = t(
+      'All active plans are out of quota. Your wallet will not be charged. Check the reset time or change your billing preference to keep using paid models.'
+    )
+  }
 
   const purchaseCounts = useMemo(() => {
     if (subscriptions.data?.purchase_counts) {
@@ -283,8 +336,7 @@ export function SubscriptionPlansCard({
   const getRemainingDays = (sub: UserSubscriptionRecord) => {
     const endTime = sub?.subscription?.end_time || 0
     if (!endTime) return 0
-    const now = Date.now() / 1000
-    return Math.max(0, Math.ceil((endTime - now) / 86400))
+    return Math.max(0, Math.ceil((endTime - snapshotTime) / 86400))
   }
 
   const getUsagePercent = (sub: UserSubscriptionRecord) => {
@@ -357,11 +409,6 @@ export function SubscriptionPlansCard({
               </>
             )}
           </span>
-          {!hasAny && (
-            <span className='text-muted-foreground hidden text-xs md:inline'>
-              · {getBillingPreferenceDescription(billingPreference, t)}
-            </span>
-          )}
         </div>
         <div className='flex w-full items-center gap-2 sm:w-auto'>
           <Select
@@ -456,27 +503,12 @@ export function SubscriptionPlansCard({
           {t('Failed to load subscriptions')}
         </p>
       )}
-      {disablePref &&
-        isSubPref &&
-        (hasAny || billingPreference === 'subscription_only') && (
-          <p className='text-muted-foreground mt-2 text-xs'>
-            {t(
-              'Preference saved as {{pref}}, but no active subscription. Requests will be rejected.',
-              { pref: getBillingPreferenceLabel(billingPreference, t) }
-            )}
-          </p>
-        )}
-      {hasAny && (
-        <p className='text-muted-foreground mt-2 text-xs leading-5'>
-          {getBillingPreferenceDescription(billingPreference, t)}
+      {!subscriptions.isError && (
+        <p className='mt-2 text-xs leading-5' role='status'>
+          {billingNotice}
         </p>
       )}
-      {!hasAny && (
-        <p className='text-muted-foreground mt-1.5 text-xs leading-5 md:hidden'>
-          {getBillingPreferenceDescription(billingPreference, t)}
-        </p>
-      )}
-      {hasActive && (
+      {!subscriptions.isError && hasActive && (
         <p className='text-muted-foreground mt-2 text-xs leading-5'>
           {t(
             'Subscription payments use each plan route multiplier. Wallet payments use the normal route multiplier and do not consume subscription quota.'
@@ -515,8 +547,7 @@ export function SubscriptionPlansCard({
                 ''
               const remainDays = getRemainingDays(sub)
               const usagePercent = getUsagePercent(sub)
-              const now = Date.now() / 1000
-              const isExpired = (subscription?.end_time || 0) <= now
+              const isExpired = (subscription?.end_time || 0) <= snapshotTime
               const isQueued = subscription.status === 'queued'
               const isCancelled = subscription?.status === 'cancelled'
               const isActive = subscription?.status === 'active' && !isExpired

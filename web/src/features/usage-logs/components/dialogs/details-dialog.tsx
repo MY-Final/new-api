@@ -222,12 +222,16 @@ function BillingBreakdown(props: {
     other.billing_source === 'subscription' ||
     other.billing_source === 'wallet'
   ) {
+    const walletLabel =
+      other.billing_fallback_reason === 'subscription_expired'
+        ? t('Wallet (subscription expired)')
+        : t('Wallet')
     rows.push({
       label: t('Billing Source'),
       value:
         other.billing_source === 'subscription'
           ? t('Subscription')
-          : t('Wallet'),
+          : walletLabel,
     })
   }
 

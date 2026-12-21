@@ -319,6 +319,7 @@ export interface SubscriptionResetResult {
 
 export interface SelfSubscriptionData {
   billing_preference: string
+  wallet_after_expiry?: boolean
   purchase_counts?: Record<number, number>
   subscriptions: UserSubscriptionRecord[]
   all_subscriptions: UserSubscriptionRecord[]

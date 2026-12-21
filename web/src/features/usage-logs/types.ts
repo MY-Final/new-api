@@ -364,6 +364,7 @@ export interface LogOtherData {
   po?: string[]
   request_plugins?: RequestPluginRecordItem[]
   billing_source?: string
+  billing_fallback_reason?: string
   billing_preference?: string
   group?: string
   stream_status?: {
