@@ -114,6 +114,7 @@ func cancelPreviousGroupBilling(info *relaycommon.RelayInfo) *types.NewAPIError 
 		info.Billing = nil
 	}
 	info.BillingSource = ""
+	info.WalletAfterExpiry = false
 	info.BillingGroup = ""
 	info.SubscriptionUsageRequestId = ""
 	info.SubscriptionPreConsumed = 0

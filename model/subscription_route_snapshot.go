@@ -30,9 +30,45 @@ type userSubscriptionRouteSnapshot struct {
 	UserId       int
 	NextExpiry   int64
 	HasExhausted bool
-	HasHistory   bool
+	WalletPolicy SubscriptionWalletPolicy
 	RouteGroups  []string
 	Groups       map[string][]ActiveSubscriptionRoute
+}
+
+type SubscriptionWalletPolicy struct {
+	hasHistory       bool
+	HasActive        bool
+	blocked          bool
+	lastExpiry       int64
+	lastCancellation int64
+}
+
+func (policy *SubscriptionWalletPolicy) Observe(subscription *UserSubscription, now int64) {
+	policy.hasHistory = true
+	if subscription.Status == "active" && subscription.EndTime > now {
+		policy.HasActive = true
+		return
+	}
+	if subscription.EndTime <= 0 || subscription.EndTime > now {
+		policy.blocked = true
+		return
+	}
+	switch subscription.Status {
+	case "active", "expired":
+		policy.lastExpiry = max(policy.lastExpiry, subscription.EndTime)
+	case "cancelled":
+		policy.lastCancellation = max(policy.lastCancellation, subscription.EndTime)
+	default:
+		policy.blocked = true
+	}
+}
+
+func (policy SubscriptionWalletPolicy) WalletAfterExpiry() bool {
+	return !policy.HasActive && !policy.blocked && policy.lastExpiry > policy.lastCancellation
+}
+
+func (policy SubscriptionWalletPolicy) AllowsWallet() bool {
+	return !policy.hasHistory || policy.WalletAfterExpiry()
 }
 
 // getUserSubscriptionRouteSnapshot returns the request-scoped subscription
@@ -77,9 +113,9 @@ func loadUserSubscriptionRouteSnapshot(userId int) (*userSubscriptionRouteSnapsh
 		Groups:      make(map[string][]ActiveSubscriptionRoute),
 	}
 	var subscriptions []UserSubscription
-	latest := DB.Model(&UserSubscription{}).Select("MAX(id)").Where("user_id = ?", userId)
+	latest := DB.Model(&UserSubscription{}).Select("MAX(end_time)").Where("user_id = ?", userId)
 	if err := DB.Select("id", "status", "end_time", "max_output_tokens", "max_concurrency", "amount_total", "amount_used", "next_reset_time").
-		Where("user_id = ? AND (status = ? OR id = (?))", userId, "active", latest).
+		Where("user_id = ? AND (status NOT IN ? OR status IS NULL OR end_time = (?) OR end_time <= 0 OR end_time IS NULL)", userId, []string{"expired", "cancelled"}, latest).
 		Order("end_time asc, id asc").
 		Find(&subscriptions).Error; err != nil {
 		return nil, err
@@ -87,11 +123,10 @@ func loadUserSubscriptionRouteSnapshot(userId int) (*userSubscriptionRouteSnapsh
 	if len(subscriptions) == 0 {
 		return snapshot, nil
 	}
-	snapshot.HasHistory = true
-
 	now := common.GetTimestamp()
 	active := make([]UserSubscription, 0, len(subscriptions))
 	for _, subscription := range subscriptions {
+		snapshot.WalletPolicy.Observe(&subscription, now)
 		if subscription.Status != "active" {
 			continue
 		}
@@ -166,11 +201,16 @@ func GetActiveSubscriptionRouteGroupsWithContext(c *gin.Context, userId int) ([]
 }
 
 func HasSubscriptionHistoryWithContext(c *gin.Context, userId int) (bool, error) {
+	policy, err := SubscriptionWalletPolicyWithContext(c, userId)
+	return policy.hasHistory, err
+}
+
+func SubscriptionWalletPolicyWithContext(c *gin.Context, userId int) (SubscriptionWalletPolicy, error) {
 	snapshot, err := getUserSubscriptionRouteSnapshot(c, userId)
 	if err != nil {
-		return false, err
+		return SubscriptionWalletPolicy{}, err
 	}
-	return snapshot.HasHistory, nil
+	return snapshot.WalletPolicy, nil
 }
 
 func GetActiveSubscriptionRoutesWithContext(c *gin.Context, userId int, groupName string) ([]ActiveSubscriptionRoute, error) {

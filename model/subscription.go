@@ -47,6 +47,9 @@ const (
 )
 
 var (
+	ErrNoActiveSubscription           = errors.New("no active subscription")
+	ErrSubscriptionGroupNotCovered    = errors.New("subscription does not cover group")
+	ErrSubscriptionQuotaInsufficient  = errors.New("subscription quota insufficient")
 	ErrSubscriptionOrderNotFound      = errors.New("subscription order not found")
 	ErrSubscriptionOrderStatusInvalid = errors.New("subscription order status invalid")
 	ErrSubscriptionPlanInUse          = common.NewMessage("Subscription plans that have user subscriptions or orders cannot be deleted. Disable the plan instead.")
@@ -1852,8 +1855,9 @@ func PreConsumeSubscriptionForRoute(requestId string, userId int, subscriptionId
 			return err
 		}
 		if len(subs) == 0 {
-			return errors.New("no active subscription")
+			return ErrNoActiveSubscription
 		}
+		covered := false
 		var blocked *SubscriptionWindowLimitError
 		for _, sub := range subs {
 			hasRouteGroup, err := UserSubscriptionHasRouteGroupTx(tx, sub.Id, usingGroup)
@@ -1863,6 +1867,7 @@ func PreConsumeSubscriptionForRoute(requestId string, userId int, subscriptionId
 			if !hasRouteGroup {
 				continue
 			}
+			covered = true
 			plan, err := getSubscriptionPlanByIdTx(tx, sub.PlanId)
 			if err != nil {
 				return err
@@ -1935,7 +1940,10 @@ func PreConsumeSubscriptionForRoute(requestId string, userId int, subscriptionId
 		if blocked != nil {
 			return blocked
 		}
-		return fmt.Errorf("subscription quota insufficient, need=%d", amount)
+		if !covered {
+			return ErrSubscriptionGroupNotCovered
+		}
+		return fmt.Errorf("%w, need=%d", ErrSubscriptionQuotaInsufficient, amount)
 	})
 	if err != nil {
 		return nil, err
@@ -2161,7 +2169,7 @@ func adjustSubscriptionUsage(requestId string, delta int64, enforceBudget bool) 
 			if enforceBudget {
 				now := getDBTimestampTx(tx)
 				if subscription.Status != "active" || subscription.EndTime <= now {
-					return errors.New("no active subscription")
+					return ErrNoActiveSubscription
 				}
 				windows, err := LoadUserSubscriptionQuotaWindowsTx(tx, subscription.Id)
 				if err != nil {
@@ -2172,7 +2180,7 @@ func adjustSubscriptionUsage(requestId string, delta int64, enforceBudget bool) 
 						return err
 					}
 				} else if subscription.AmountTotal > 0 && delta > subscription.AmountTotal-subscription.AmountUsed {
-					return fmt.Errorf("subscription quota insufficient, need=%d", delta)
+					return fmt.Errorf("%w, need=%d", ErrSubscriptionQuotaInsufficient, delta)
 				}
 			} else if subscription.AmountTotal > 0 && delta > subscription.AmountTotal-subscription.AmountUsed {
 				return errors.New("subscription used exceeds total")

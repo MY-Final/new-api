@@ -98,17 +98,20 @@ func GetSubscriptionSelf(c *gin.Context) {
 	}
 	now := common.GetTimestamp()
 	activeSubscriptions := make([]model.SubscriptionSummary, 0, len(allSubscriptions))
+	var walletPolicy model.SubscriptionWalletPolicy
 	for _, summary := range allSubscriptions {
+		walletPolicy.Observe(summary.Subscription, now)
 		if summary.Subscription.Status == "active" && summary.Subscription.EndTime > now {
 			activeSubscriptions = append(activeSubscriptions, summary)
 		}
 	}
 
 	common.ApiSuccess(c, gin.H{
-		"billing_preference": pref,
-		"subscriptions":      activeSubscriptions,
-		"all_subscriptions":  allSubscriptions,
-		"purchase_counts":    counts,
+		"billing_preference":  pref,
+		"wallet_after_expiry": walletPolicy.WalletAfterExpiry(),
+		"subscriptions":       activeSubscriptions,
+		"all_subscriptions":   allSubscriptions,
+		"purchase_counts":     counts,
 	})
 }
 

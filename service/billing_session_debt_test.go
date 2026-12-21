@@ -312,24 +312,146 @@ func TestNewBillingSessionUsesWalletOutsidePackageRoutes(t *testing.T) {
 	assert.Equal(t, 930, getUserQuota(t, userID))
 }
 
-func TestNewBillingSessionExpiredPackageRequiresExplicitWallet(t *testing.T) {
-	truncate(t)
+func TestNewBillingSessionAfterSubscriptionExpiry(t *testing.T) {
 	const userID = 916
+	now := time.Now().Unix()
+	expired := model.UserSubscription{UserId: userID, PlanId: 1, Status: "expired", EndTime: now - 60}
+	for _, test := range []struct {
+		name        string
+		preference  string
+		target      string
+		otherStatus string
+		otherEnd    int64
+		wantWallet  bool
+	}{
+		{name: "default preference", wantWallet: true},
+		{name: "subscription first with wallet route", preference: "subscription_first", target: BillingSourceWallet, wantWallet: true},
+		{name: "subscription only", preference: "subscription_only"},
+		{name: "subscription only without a matching route", preference: "subscription_only", target: BillingSourceSubscription},
+		{name: "subscription only rejects forced wallet", preference: "subscription_only", target: BillingSourceWallet},
+		{name: "explicit wallet", preference: "wallet_only", wantWallet: true},
+		{name: "another active plan without route", target: BillingSourceWallet, otherStatus: "active", otherEnd: now + 3600},
+		{name: "awaiting activation", target: BillingSourceWallet, otherStatus: model.SubscriptionStatusQueued, otherEnd: now + 3600},
+		{name: "cancelled most recently", target: BillingSourceWallet, otherStatus: "cancelled", otherEnd: now - 10},
+		{name: "cancellation and expiry at the same second", target: BillingSourceWallet, otherStatus: "cancelled", otherEnd: now - 60},
+		{name: "cancelled before a later expiry", target: BillingSourceWallet, otherStatus: "cancelled", otherEnd: now - 120, wantWallet: true},
+		{name: "expiry cleanup pending", target: BillingSourceWallet, otherStatus: "active", otherEnd: now - 5, wantWallet: true},
+		{name: "unknown state", target: BillingSourceWallet, otherStatus: "unknown", otherEnd: now - 10},
+		{name: "invalid expiry", target: BillingSourceWallet, otherStatus: "expired", otherEnd: 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			truncate(t)
+			seedUser(t, userID, 1000)
+			if test.otherStatus != "" {
+				require.NoError(t, model.DB.Create(&model.UserSubscription{UserId: userID, PlanId: 2, Status: test.otherStatus, EndTime: test.otherEnd}).Error)
+			}
+			subscription := expired
+			require.NoError(t, model.DB.Create(&subscription).Error)
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			ctx.Request.Header.Set("Accept-Language", "en")
+			info := &relaycommon.RelayInfo{
+				UserId: userID, UsingGroup: "paid-gpt", IsPlayground: true, RequestId: common.NewRequestId(),
+				BillingSourceTarget: test.target, UserSetting: dto.UserSetting{BillingPreference: test.preference},
+			}
+			session, apiErr := NewBillingSession(ctx, info, 50)
+			if !test.wantWallet {
+				require.Nil(t, session)
+				require.NotNil(t, apiErr)
+				assert.Equal(t, types.ErrorCodeInsufficientUserQuota, apiErr.GetErrorCode())
+				assert.Contains(t, apiErr.Error(), "wallet was not charged")
+				if test.preference == "subscription_only" {
+					assert.Contains(t, apiErr.Error(), "Subscription Only")
+				}
+				if test.otherStatus == "active" {
+					assert.Contains(t, apiErr.Error(), "selected group")
+				}
+				assert.Equal(t, 1000, getUserQuota(t, userID))
+				return
+			}
+			require.Nil(t, apiErr)
+			require.NotNil(t, session)
+			assert.Equal(t, BillingSourceWallet, info.BillingSource)
+			assert.Equal(t, 950, getUserQuota(t, userID))
+			require.NoError(t, session.Settle(70))
+			assert.Equal(t, 930, getUserQuota(t, userID))
+			other := model.NewLogOther()
+			appendBillingInfo(info, other)
+			if test.preference == "wallet_only" {
+				assert.NotContains(t, other.Snapshot(), "billing_fallback_reason")
+			} else {
+				assert.Equal(t, "subscription_expired", other.Snapshot()["billing_fallback_reason"])
+			}
+		})
+	}
+}
+
+func TestNewBillingSessionRejectsActivePlanWithoutUsableQuota(t *testing.T) {
+	truncate(t)
+	const userID = 917
 	seedUser(t, userID, 1000)
-	require.NoError(t, model.DB.Create(&model.UserSubscription{UserId: userID, PlanId: 1, Status: "expired", EndTime: time.Now().Unix() - 60, AllowWalletOverflow: true}).Error)
-	for _, target := range []string{"", BillingSourceWallet} {
+	plan := model.SubscriptionPlan{Title: "Limited", DurationUnit: model.SubscriptionDurationDay, DurationValue: 1}
+	require.NoError(t, model.DB.Create(&plan).Error)
+	subscription := model.UserSubscription{UserId: userID, PlanId: plan.Id, Status: "active", EndTime: time.Now().Unix() + 3600, AmountTotal: 50, AmountUsed: 49}
+	require.NoError(t, model.DB.Create(&subscription).Error)
+	require.NoError(t, model.SnapshotPlanRouteGroupsTx(model.DB, subscription.Id, []string{"paid-gpt"}))
+	for _, test := range []struct {
+		group          string
+		subscriptionID int
+		message        string
+	}{
+		{"paid-gpt", subscription.Id, "Insufficient subscription quota"},
+		{"paid-gpt", 0, "Insufficient subscription quota"},
+		{"other", 0, "selected group"},
+	} {
 		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-		info := &relaycommon.RelayInfo{UserId: userID, UsingGroup: "paid-gpt", IsPlayground: true, RequestId: common.NewRequestId(), BillingSourceTarget: target}
+		ctx.Request.Header.Set("Accept-Language", "en")
+		info := &relaycommon.RelayInfo{
+			UserId: userID, UsingGroup: test.group, SubscriptionId: test.subscriptionID, IsPlayground: true,
+			RequestId: common.NewRequestId(), UserSetting: dto.UserSetting{BillingPreference: "subscription_first"},
+		}
 		session, apiErr := NewBillingSession(ctx, info, 50)
 		require.Nil(t, session)
 		require.NotNil(t, apiErr)
-		assert.Equal(t, types.ErrorCodeInsufficientUserQuota, apiErr.GetErrorCode())
+		assert.Equal(t, http.StatusForbidden, apiErr.StatusCode)
+		assert.Contains(t, apiErr.Error(), test.message)
+		assert.Contains(t, apiErr.Error(), "wallet was not charged")
 		assert.Equal(t, 1000, getUserQuota(t, userID))
-		info.UserSetting.BillingPreference = "wallet_only"
-		session, apiErr = NewBillingSession(ctx, info, 50)
-		require.Nil(t, apiErr)
-		require.NoError(t, session.CancelReservation())
+	}
+}
+
+func TestNewBillingSessionAfterExpiryRequiresSufficientWalletBalance(t *testing.T) {
+	const userID = 916
+	for _, test := range []struct {
+		balance int
+		message string
+	}{
+		{0, "Insufficient user quota"},
+		{49, "Not enough quota to pre-consume"},
+	} {
+		t.Run(test.message, func(t *testing.T) {
+			truncate(t)
+			seedUser(t, userID, test.balance)
+			require.NoError(t, model.DB.Create(&model.UserSubscription{
+				UserId: userID, PlanId: 1, Status: "expired", EndTime: time.Now().Unix() - 60,
+			}).Error)
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			ctx.Request.Header.Set("Accept-Language", "en")
+			info := &relaycommon.RelayInfo{
+				UserId: userID, UsingGroup: "paid-gpt", BillingSourceTarget: BillingSourceWallet,
+				UserSetting: dto.UserSetting{BillingPreference: "subscription_first"},
+			}
+			session, apiErr := NewBillingSession(ctx, info, 50)
+			require.Nil(t, session)
+			require.NotNil(t, apiErr)
+			assert.Equal(t, types.ErrorCodeInsufficientUserQuota, apiErr.GetErrorCode())
+			assert.Contains(t, apiErr.Error(), test.message)
+			assert.Contains(t, apiErr.Error(), "Top up your wallet or renew a plan")
+			assert.Equal(t, test.balance, getUserQuota(t, userID))
+			assert.Empty(t, info.BillingSource)
+		})
 	}
 }
 
@@ -339,6 +461,7 @@ func TestNewBillingSessionExhaustedPackageWindowHonorsPreference(t *testing.T) {
 		name                string
 		preference          string
 		allowWalletOverflow bool
+		unbound             bool
 		wantSource          string
 		wantWalletQuota     int
 		wantError           types.ErrorCode
@@ -352,6 +475,13 @@ func TestNewBillingSessionExhaustedPackageWindowHonorsPreference(t *testing.T) {
 		{
 			name:            "subscription first without fallback",
 			preference:      "subscription_first",
+			wantWalletQuota: 1000,
+			wantError:       types.ErrorCodeRateLimitExceeded,
+		},
+		{
+			name:            "unbound subscription retains its retry time",
+			preference:      "subscription_first",
+			unbound:         true,
 			wantWalletQuota: 1000,
 			wantError:       types.ErrorCodeRateLimitExceeded,
 		},
@@ -406,6 +536,10 @@ func TestNewBillingSessionExhaustedPackageWindowHonorsPreference(t *testing.T) {
 				UserSetting: dto.UserSetting{
 					BillingPreference: tc.preference,
 				},
+			}
+			if tc.unbound {
+				relayInfo.SubscriptionId = 0
+				relayInfo.SubscriptionOutputLimit = 0
 			}
 
 			session, apiErr := NewBillingSession(ctx, relayInfo, 50)

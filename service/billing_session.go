@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
@@ -290,16 +289,12 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 			}
 			s.tokenConsumed = 0
 		}
-		// TODO: model 层应定义哨兵错误（如 ErrNoActiveSubscription），用 errors.Is 替代字符串匹配
 		if errors.Is(err, ErrInsufficientWalletQuota) {
 			userQuota, quotaErr := model.GetUserQuota(s.relayInfo.UserId, false)
 			if quotaErr != nil {
 				userQuota = 0
 			}
-			return types.NewErrorWithStatusCode(
-				errors.New(i18n.T(c, i18n.MsgQuotaUserInsufficient, map[string]any{"Remaining": logger.FormatQuota(userQuota)})),
-				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+			return insufficientWalletQuotaError(c, userQuota, effectiveQuota, s.relayInfo.WalletAfterExpiry)
 		}
 		var windowLimitErr *model.SubscriptionWindowLimitError
 		if errors.As(err, &windowLimitErr) {
@@ -313,9 +308,11 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 				types.ErrOptionWithNoRecordErrorLog(),
 			)
 		}
-		errMsg := err.Error()
-		if strings.Contains(errMsg, "no active subscription") || strings.Contains(errMsg, "subscription quota insufficient") {
-			return types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgQuotaSubscriptionInsufficient, map[string]any{"Error": errMsg})), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		if errors.Is(err, model.ErrSubscriptionGroupNotCovered) {
+			return subscriptionRejectedError(c, i18n.MsgQuotaSubscriptionGroup)
+		}
+		if errors.Is(err, model.ErrSubscriptionQuotaInsufficient) {
+			return subscriptionRejectedError(c, i18n.MsgQuotaSubscriptionLimit)
 		}
 		return types.NewError(err, types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
@@ -326,6 +323,26 @@ func (s *BillingSession) preConsume(c *gin.Context, quota int) *types.NewAPIErro
 	s.syncRelayInfo()
 
 	return nil
+}
+
+func subscriptionRejectedError(c *gin.Context, key string) *types.NewAPIError {
+	return types.NewErrorWithStatusCode(
+		errors.New(i18n.T(c, key)),
+		types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
+		types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+}
+
+func insufficientWalletQuotaError(c *gin.Context, remaining, required int, afterExpiry bool) *types.NewAPIError {
+	key := i18n.MsgQuotaUserInsufficient
+	if remaining > 0 && remaining < required {
+		key = i18n.MsgQuotaPreConsumeInsufficient
+	}
+	message := i18n.T(c, key, map[string]any{"Remaining": logger.FormatQuota(remaining), "Required": logger.FormatQuota(required)})
+	if afterExpiry {
+		message = i18n.T(c, i18n.MsgQuotaInsufficientAfterExpiry, map[string]any{"Error": message})
+	}
+	return types.NewErrorWithStatusCode(errors.New(message), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
+		types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 }
 
 func (s *BillingSession) reserveFunding(delta int, requireAvailableQuota bool) error {
@@ -472,37 +489,34 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		}
 	}
 
+	walletAllowed := pref == "wallet_only" || pref == "wallet_first"
+	walletAfterExpiry := false
+	missingPlanKey := i18n.MsgQuotaSubscriptionUnavailable
+	if !walletAllowed && relayInfo.SubscriptionId <= 0 && !relayInfo.SubscriptionRouteCovered {
+		policy, err := model.SubscriptionWalletPolicyWithContext(c, relayInfo.UserId)
+		if err != nil {
+			return nil, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
+		}
+		walletAllowed = pref == "subscription_first" && policy.AllowsWallet()
+		walletAfterExpiry = walletAllowed && policy.WalletAfterExpiry()
+		if policy.HasActive {
+			missingPlanKey = i18n.MsgQuotaSubscriptionGroup
+		} else if pref == "subscription_only" && policy.WalletAfterExpiry() {
+			missingPlanKey = i18n.MsgQuotaSubscriptionExpiredOnly
+		}
+	}
+
 	// 钱包路径需要先检查用户额度
 	tryWallet := func() (*BillingSession, *types.NewAPIError) {
-		walletAllowed := pref == "wallet_only" || pref == "wallet_first"
-		if pref == "subscription_first" && relayInfo.SubscriptionId <= 0 && !relayInfo.SubscriptionRouteCovered {
-			hasHistory, err := model.HasSubscriptionHistoryWithContext(c, relayInfo.UserId)
-			if err != nil {
-				return nil, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
-			}
-			walletAllowed = !hasHistory
-		}
 		if !walletAllowed {
-			return nil, types.NewErrorWithStatusCode(
-				errors.New(i18n.T(c, i18n.MsgQuotaSubscriptionInsufficient, map[string]any{"Error": "no eligible subscription"})),
-				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+			return nil, subscriptionRejectedError(c, missingPlanKey)
 		}
 		userQuota, err := model.GetUserQuota(relayInfo.UserId, false)
 		if err != nil {
 			return nil, types.NewError(err, types.ErrorCodeQueryDataError, types.ErrOptionWithSkipRetry())
 		}
-		if userQuota <= 0 {
-			return nil, types.NewErrorWithStatusCode(
-				errors.New(i18n.T(c, i18n.MsgQuotaUserInsufficient, map[string]any{"Remaining": logger.FormatQuota(userQuota)})),
-				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
-		}
-		if userQuota-preConsumedQuota < 0 {
-			return nil, types.NewErrorWithStatusCode(
-				errors.New(i18n.T(c, i18n.MsgQuotaPreConsumeInsufficient, map[string]any{"Remaining": logger.FormatQuota(userQuota), "Required": logger.FormatQuota(preConsumedQuota)})),
-				types.ErrorCodeInsufficientUserQuota, http.StatusForbidden,
-				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+		if userQuota <= 0 || userQuota < preConsumedQuota {
+			return nil, insufficientWalletQuotaError(c, userQuota, preConsumedQuota, walletAfterExpiry)
 		}
 		relayInfo.UserQuota = userQuota
 
@@ -511,7 +525,9 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 			funding:   &WalletFunding{userId: relayInfo.UserId},
 			lang:      i18n.StatedLang(c),
 		}
+		relayInfo.WalletAfterExpiry = walletAfterExpiry
 		if apiErr := session.preConsume(c, preConsumedQuota); apiErr != nil {
+			relayInfo.WalletAfterExpiry = false
 			return nil, apiErr
 		}
 		return session, nil
@@ -519,7 +535,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 
 	trySubscription := func() (*BillingSession, *types.NewAPIError) {
 		if relayInfo.BillingSourceTarget == BillingSourceSubscription && relayInfo.SubscriptionId <= 0 {
-			return nil, types.NewErrorWithStatusCode(errors.New(i18n.T(c, i18n.MsgQuotaSubscriptionInsufficient, map[string]any{"Error": "no active subscription"})), types.ErrorCodeInsufficientUserQuota, http.StatusForbidden, types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
+			return nil, subscriptionRejectedError(c, missingPlanKey)
 		}
 		subConsume := int64(preConsumedQuota)
 		if subConsume <= 0 {
@@ -545,6 +561,12 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 		// preConsume 参数和 FinalPreConsumedQuota 三者一致，避免订阅多扣费。
 		if apiErr := session.preConsume(c, int(subConsume)); apiErr != nil {
 			relayInfo.SubscriptionUsageRequestId = ""
+			if errors.Is(apiErr, model.ErrNoActiveSubscription) {
+				if pref == "subscription_first" && walletAllowed && relayInfo.BillingSourceTarget == "" {
+					return tryWallet()
+				}
+				return nil, subscriptionRejectedError(c, missingPlanKey)
+			}
 			return nil, apiErr
 		}
 		return session, nil
@@ -563,15 +585,8 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 	}
 
 	switch pref {
-	case "subscription_first":
-		session, apiErr := trySubscription()
-		if apiErr == nil {
-			return session, nil
-		}
-		if relayInfo.SubscriptionId <= 0 && canFallbackFundingSource(apiErr) {
-			return tryWallet()
-		}
-		return nil, apiErr
+	case "subscription_first", "subscription_only":
+		return trySubscription()
 	case "wallet_first":
 		session, apiErr := tryWallet()
 		if apiErr == nil {
@@ -582,8 +597,6 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 			return trySubscription()
 		}
 		return nil, apiErr
-	case "subscription_only":
-		return trySubscription()
 	default:
 		return tryWallet()
 	}

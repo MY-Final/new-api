@@ -10,6 +10,8 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
@@ -193,6 +195,108 @@ func TestSubscriptionSelfSeparatesQueuedGrantsAndConfirmedPurchases(t *testing.T
 	assert.Equal(t, model.SubscriptionStatusQueued, response.Data.All[0].Subscription.Status)
 	assert.Equal(t, map[int]int64{plan.Id: 1}, response.Data.Counts)
 	assert.NotContains(t, self.Body.String(), "route_group_cost_ratios")
+}
+
+func TestSubscriptionExpiryWalletLifecycle(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Token{}, &model.SubscriptionPlan{}, &model.SubscriptionOrder{},
+		&model.SubscriptionPlanRouteGroup{}, &model.UserSubscriptionRouteGroup{}, &model.SubscriptionPlanQuotaWindow{},
+		&model.UserSubscriptionQuotaWindow{}, &model.SubscriptionPreConsumeRecord{}, &model.RequestBilling{}, &model.QuotaUsageDaily{}, &model.SystemTask{}))
+	prices, rates := ratio_setting.ModelPrice2JSONString(), ratio_setting.GroupRatio2JSONString()
+	unit, batch, logConsume := common.QuotaPerUnit, common.BatchUpdateEnabled, common.LogConsumeEnabled
+	t.Cleanup(func() {
+		common.QuotaPerUnit, common.BatchUpdateEnabled, common.LogConsumeEnabled = unit, batch, logConsume
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(prices))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(rates))
+	})
+	common.QuotaPerUnit, common.BatchUpdateEnabled, common.LogConsumeEnabled = 500000, false, true
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"expiry-test":0.001}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"paid":2}`))
+	user := model.User{Username: "expiry-wallet", Group: "default", Quota: 5000, PaidQuota: 5000}
+	settings := user.GetSetting()
+	settings.BillingPreference = "subscription_first"
+	user.SetSetting(settings)
+	require.NoError(t, db.Create(&user).Error)
+	token := model.Token{UserId: user.Id, Key: "expiry-wallet-token", RemainQuota: 5000}
+	require.NoError(t, db.Create(&token).Error)
+	plan := model.SubscriptionPlan{Title: "Daily", DurationUnit: model.SubscriptionDurationDay, DurationValue: 1, TotalAmount: 2000, RenewalPolicy: model.SubscriptionRenewalQueue}
+	require.NoError(t, db.Create(&plan).Error)
+	model.InvalidateSubscriptionPlanCache(plan.Id)
+	t.Cleanup(func() { model.InvalidateSubscriptionPlanCache(plan.Id) })
+	require.NoError(t, model.ReplaceSubscriptionPlanRouteGroupsWithCostRatiosTx(db, plan.Id, []string{"paid"}, map[string]float64{"paid": 0.5}, nil))
+	_, err := model.AdminBindSubscription(user.Id, plan.Id, "")
+	require.NoError(t, err)
+	now := common.GetTimestamp()
+	require.NoError(t, db.Model(&model.UserSubscription{}).Where("user_id = ?", user.Id).Updates(map[string]any{"start_time": now - 86410, "end_time": now - 10}).Error)
+
+	for _, step := range []struct {
+		source                   string
+		held, balance, remaining int
+	}{
+		{service.BillingSourceWallet, 1000, 4000, 4000},
+		{service.BillingSourceSubscription, 250, 4000, 3750},
+	} {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Set("id", user.Id)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/subscription/self", nil)
+		_, err := model.ExpireDueSubscriptionsForUserWithContext(ctx, user.Id)
+		require.NoError(t, err)
+		GetSubscriptionSelf(ctx)
+		var response struct {
+			Success bool `json:"success"`
+			Data    struct {
+				Preference        string `json:"billing_preference"`
+				WalletAfterExpiry bool   `json:"wallet_after_expiry"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		require.True(t, response.Success, recorder.Body.String())
+		assert.Equal(t, "subscription_first", response.Data.Preference)
+		assert.Equal(t, step.source == service.BillingSourceWallet, response.Data.WalletAfterExpiry)
+		ctx, _ = gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		ctx.Set("free_group_setting", model.FreeGroupSetting{})
+		requestID := common.NewRequestId()
+		ctx.Set(common.RequestIdKey, requestID)
+		info := &relaycommon.RelayInfo{UserId: user.Id, UserGroup: user.Group, UsingGroup: "paid", UserSetting: user.GetSetting(),
+			TokenId: token.Id, TokenKey: token.Key, RequestId: requestID, OriginModelName: "expiry-test", ChannelMeta: &relaycommon.ChannelMeta{}}
+		require.Nil(t, relay.PrepareRequestBilling(ctx, info))
+		assert.Equal(t, step.source, info.BillingSource)
+		require.Equal(t, step.held, info.FinalPreConsumedQuota)
+		_, err = model.AdminBindSubscription(user.Id, plan.Id, "")
+		require.NoError(t, err)
+		if step.source == service.BillingSourceSubscription {
+			require.NoError(t, db.Model(&model.UserSubscription{}).Where("id = ?", info.SubscriptionId).
+				Updates(map[string]any{"start_time": now - 86405, "end_time": now - 5}).Error)
+			next, _ := gin.CreateTestContext(httptest.NewRecorder())
+			expired, err := model.ExpireDueSubscriptionsForUserWithContext(next, user.Id)
+			require.NoError(t, err)
+			require.Equal(t, 1, expired)
+			route, err := model.GetActiveSubscriptionRouteWithContext(next, user.Id, "paid")
+			require.NoError(t, err)
+			require.NotNil(t, route)
+			assert.NotEqual(t, info.SubscriptionId, route.SubscriptionId)
+		}
+		require.NoError(t, service.SettleBilling(ctx, info, step.held))
+		require.NoError(t, db.First(&user, user.Id).Error)
+		require.NoError(t, db.First(&token, token.Id).Error)
+		assert.Equal(t, step.balance, user.Quota)
+		assert.Equal(t, step.remaining, token.RemainQuota)
+		other := service.GenerateTextOtherInfo(ctx, info, 0, info.PriceData.GroupRatioInfo.GroupRatio, 0, 0, 0, info.PriceData.ModelPrice, 0)
+		model.RecordConsumeLog(ctx, user.Id, model.RecordConsumeLogParams{Quota: step.held, TokenId: token.Id, Other: other})
+		var log model.Log
+		require.NoError(t, model.LOG_DB.Where("request_id = ? AND type = ?", requestID, model.LogTypeConsume).First(&log).Error)
+		var metadata map[string]any
+		require.NoError(t, common.UnmarshalJsonStr(log.Other, &metadata))
+		assert.Equal(t, step.source, metadata["billing_source"])
+		if step.source == service.BillingSourceWallet {
+			assert.Equal(t, "subscription_expired", metadata["billing_fallback_reason"])
+		} else {
+			assert.NotContains(t, metadata, "billing_fallback_reason")
+			assert.EqualValues(t, info.SubscriptionId, metadata["subscription_id"])
+		}
+	}
 }
 
 func TestGetSubscriptionPlansHidesRouteGroupCostRatios(t *testing.T) {
