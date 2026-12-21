@@ -984,3 +984,39 @@ func (s *priceTestReservation) GetPreConsumedQuota() int { return s.held }
 func (s *priceTestReservation) Reserve(quota int) error  { s.held = max(s.held, quota); return nil }
 
 func (s *priceTestReservation) ReserveBeforeSubmit(quota int) error { return s.Reserve(quota) }
+
+func TestGroupContextPricesRetry(t *testing.T) {
+	const name = "gpt-6-astra"
+	const rules = `{"gpt-6-astra":{"flat":{"mode":"standard"},"custom":{"mode":"custom","threshold":300000,"prices":{"p":30,"c":100,"cr":3,"cc":40,"cc12h":60}}}}`
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error { saved[key] = value; return nil }))
+	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
+	require.Error(t, billing_setting.ValidateGroupContextPrices(`{"gpt-6-astra":{"bad":{"mode":"custom","threshold":-1}}}`))
+	require.NoError(t, billing_setting.ValidateGroupContextPrices(rules))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"billing_setting.billing_expr": `{"gpt-6-astra":"len <= 272000 ? tier(\"0_272k\", p * 10 + cr * 1 + cc * 12.5 + cc12h * 25 + c * 50) : tier(\"272k_plus\", p * 20 + cr * 2 + cc * 25 + cc12h * 50 + c * 75)"}`}))
+	require.NoError(t, billing_setting.ValidateGroupContextPrices(rules))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{billing_setting.GroupContextOption: rules}))
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{"group_ratio_setting.group_ratio": `{"flat":1,"custom":1,"default":1}`}))
+	operation_setting.GetQuotaSetting().PreConsumeMultiplier = 1
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	info := &relaycommon.RelayInfo{OriginModelName: name, UserGroup: "default", BillingRequestInput: &billingexpr.RequestInput{}}
+	for _, test := range []struct {
+		group                 string
+		prompt, reserve, cost int
+	}{
+		{"flat", 310000, 1550000, 1550067},
+		{"custom", 300000, 1500000, 1500067},
+		{"custom", 310000, 4650000, 4650126},
+		{"default", 310000, 3100000, 3100109},
+	} {
+		ctx.Set("auto_group", test.group)
+		data, err := ModelPriceHelper(ctx, info, test.prompt, &types.TokenCountMeta{})
+		require.NoError(t, err)
+		assert.Equal(t, test.reserve, data.QuotaToPreConsume)
+		require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{billing_setting.GroupContextOption: "{}"}))
+		success, cost, _ := service.TryTieredSettle(info, billingexpr.TokenParams{P: float64(test.prompt - 12), C: 2, CR: 4, CC: 4, CC12h: 4, Len: float64(test.prompt)})
+		require.True(t, success)
+		assert.Equal(t, test.cost, cost)
+	}
+}

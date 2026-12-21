@@ -149,7 +149,20 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
   const filteredModels = useMemo(() => {
     if (!models || models.length === 0) return []
 
-    return filterAndSortModels(models, {
+    const pricedModels =
+      groupFilter === FILTER_ALL
+        ? models
+        : models.map((model) => {
+            const expr = model.group_billing_expr?.[groupFilter]
+            return expr
+              ? {
+                  ...model,
+                  global_billing_expr: model.billing_expr,
+                  billing_expr: expr,
+                }
+              : model
+          })
+    return filterAndSortModels(pricedModels, {
       search: debouncedSearchInput,
       vendor: vendorFilter,
       group: groupFilter,

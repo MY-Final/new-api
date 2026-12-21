@@ -91,11 +91,11 @@ export function Pricing() {
   const selectedModel = useMemo(
     () =>
       selectedModelName
-        ? (models || []).find(
+        ? filteredModels.find(
             (model) => model.model_name === selectedModelName
           ) || null
         : null,
-    [models, selectedModelName]
+    [filteredModels, selectedModelName]
   )
 
   const availableGroups = useMemo(

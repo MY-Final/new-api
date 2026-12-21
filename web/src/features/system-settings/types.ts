@@ -349,6 +349,7 @@ export type ModelSettings = {
 }
 
 export type BillingSettings = {
+  'billing_setting.group_context_prices': string
   DailyEggSetting: string
   QuotaForNewUser: number
   QuotaForInviter: number

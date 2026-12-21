@@ -1201,23 +1201,6 @@ function ProviderGroupPricingSection(
       groupRatioMultiplier: 1,
       usageSchema: props.model.billing_usage_schema,
     })
-    const formattedPricesByGroup = new Map(
-      availableGroups.map((group) => {
-        const ratio = props.groupRatio[group] || 1
-        return [
-          group,
-          getDynamicFormattedPricesByTier(dynamicTiers, {
-            modelName: props.model.model_name,
-            tokenUnit: props.tokenUnit,
-            showRechargePrice,
-            priceRate: props.priceRate,
-            usdExchangeRate: props.usdExchangeRate,
-            groupRatioMultiplier: ratio,
-            usageSchema: props.model.billing_usage_schema,
-          }),
-        ] as const
-      })
-    )
 
     return (
       <section>
@@ -1227,10 +1210,28 @@ function ProviderGroupPricingSection(
         <AutoGroupChain model={props.model} autoGroups={props.autoGroups} />
         <div className='space-y-3'>
           {availableGroups.map((group) => {
-            const ratio = props.groupRatio[group] || 1
-            const formattedPricesByTier =
-              formattedPricesByGroup.get(group) ??
-              new Map<DynamicPricingTier, Map<string, string>>()
+            const ratio = props.groupRatio[group] ?? 1
+            const expression =
+              props.model.group_billing_expr?.[group] ??
+              props.model.global_billing_expr
+            const groupTiers = expression
+              ? getDynamicPricingTiers({
+                  ...props.model,
+                  billing_expr: expression,
+                })
+              : dynamicTiers
+            const formattedPricesByTier = getDynamicFormattedPricesByTier(
+              groupTiers,
+              {
+                modelName: props.model.model_name,
+                tokenUnit: props.tokenUnit,
+                showRechargePrice,
+                priceRate: props.priceRate,
+                usdExchangeRate: props.usdExchangeRate,
+                groupRatioMultiplier: ratio,
+                usageSchema: props.model.billing_usage_schema,
+              }
+            )
 
             return (
               <div key={group} className='overflow-hidden rounded-lg border'>
@@ -1244,7 +1245,7 @@ function ProviderGroupPricingSection(
                   className='rounded-none border-0'
                   tableClassName='text-sm'
                   headerRowClassName='hover:bg-transparent'
-                  data={dynamicTiers}
+                  data={groupTiers}
                   getRowKey={(tier, tierIndex) =>
                     `${group}-${tier.label}-${tierIndex}`
                   }
@@ -1270,7 +1271,7 @@ function ProviderGroupPricingSection(
                                     t
                                   ) ||
                                   t(
-                                    dynamicTiers.length > 1
+                                    groupTiers.length > 1
                                       ? 'Other cases'
                                       : 'All requests'
                                   )

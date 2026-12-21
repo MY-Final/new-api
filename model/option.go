@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/consoleevents"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/performance_setting"
@@ -265,6 +266,9 @@ func isPrivateChannelOption(key string) bool {
 }
 
 func validateOptionValue(key string, value string) error {
+	if key == billing_setting.GroupContextOption {
+		return billing_setting.ValidateGroupContextPrices(value)
+	}
 	if isPrivateChannelOption(key) {
 		return common.NewMessage("Invalid parameters")
 	}

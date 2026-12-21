@@ -2,6 +2,7 @@ package controller
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
@@ -9,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -34,6 +36,14 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 		}
 		if len(groups) > 0 {
 			item.EnableGroup = groups
+			if item.BillingMode == billing_setting.BillingModeTieredExpr {
+				item.GroupBillingExpr = billing_setting.GroupContextExpressions(item.ModelName, item.BillingExpr)
+				for group := range item.GroupBillingExpr {
+					if _, ok := usableGroup[group]; !ok || (!slices.Contains(groups, group) && !slices.Contains(groups, "all")) {
+						delete(item.GroupBillingExpr, group)
+					}
+				}
+			}
 			filtered = append(filtered, item)
 		}
 	}

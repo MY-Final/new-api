@@ -374,9 +374,18 @@ func resolveBillingModelName(origin string) string {
 }
 
 func modelPriceHelperTiered(c *gin.Context, info *relaycommon.RelayInfo, billingModelName string, promptTokens int, groupRatioInfo hosttypes.GroupRatioInfo) (hosttypes.PriceData, error) {
-	exprStr, ok := billing_setting.GetBillingExpr(billingModelName)
-	if !ok {
-		return hosttypes.PriceData{}, fmt.Errorf("model %s is configured as tiered_expr but has no billing expression", billingModelName)
+	if info.ContextPricingModel != billingModelName || info.BaseContextExpr == "" {
+		exprStr, ok := billing_setting.GetBillingExpr(billingModelName)
+		if !ok {
+			return hosttypes.PriceData{}, fmt.Errorf("model %s is configured as tiered_expr but has no billing expression", billingModelName)
+		}
+		info.ContextPricingModel = billingModelName
+		info.GroupContextExpr = billing_setting.GroupContextExpressions(billingModelName, exprStr)
+		info.BaseContextExpr = exprStr
+	}
+	exprStr := info.BaseContextExpr
+	if override := info.GroupContextExpr[info.UsingGroup]; override != "" {
+		exprStr = override
 	}
 	exprHash := billingexpr.ExprHashString(exprStr)
 	usedVars := billingexpr.UsedVarsByHash(exprStr, exprHash)

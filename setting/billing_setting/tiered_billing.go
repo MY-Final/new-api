@@ -30,15 +30,17 @@ const (
 // DB keys: billing_setting.billing_mode, billing_setting.billing_expr,
 // billing_setting.plugin_billing_expr
 type BillingSetting struct {
-	BillingMode       map[string]string `json:"billing_mode"`
-	BillingExpr       map[string]string `json:"billing_expr"`
-	PluginBillingExpr map[string]string `json:"plugin_billing_expr"`
+	GroupContextPrices map[string]map[string]ContextPrice `json:"group_context_prices"`
+	BillingMode        map[string]string                  `json:"billing_mode"`
+	BillingExpr        map[string]string                  `json:"billing_expr"`
+	PluginBillingExpr  map[string]string                  `json:"plugin_billing_expr"`
 }
 
 var billingSetting = BillingSetting{
-	BillingMode:       make(map[string]string),
-	BillingExpr:       make(map[string]string),
-	PluginBillingExpr: make(map[string]string),
+	GroupContextPrices: make(map[string]map[string]ContextPrice),
+	BillingMode:        make(map[string]string),
+	BillingExpr:        make(map[string]string),
+	PluginBillingExpr:  make(map[string]string),
 }
 
 func init() {

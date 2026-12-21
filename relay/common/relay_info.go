@@ -224,6 +224,9 @@ type RelayInfo struct {
 	// Auto-group retries refresh its group-dependent fields before each attempt
 	// and again before settlement. Non-nil only when billing mode is "tiered_expr".
 	TieredBillingSnapshot *billingexpr.BillingSnapshot
+	ContextPricingModel   string            `json:"-"`
+	BaseContextExpr       string            `json:"-"`
+	GroupContextExpr      map[string]string `json:"-"`
 	BillingRequestInput   *billingexpr.RequestInput
 	BillingImageCount     *int
 	// ImageRequestCount is the effective quantity sent on the current attempt;
