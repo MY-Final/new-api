@@ -177,7 +177,7 @@ func validateAnnouncements(announcementsStr string) error {
 		"default": true, "ongoing": true, "success": true, "warning": true, "error": true,
 	}
 	for i, ann := range list {
-		if !ValidAudience(ann) {
+		if _, _, valid := AnnouncementRounds(ann, time.Now().Unix()); !valid || !ValidAudience(ann) {
 			return common.NewMessage("Invalid parameters")
 		}
 		content, ok := ann["content"].(string)

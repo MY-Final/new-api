@@ -762,6 +762,37 @@ func TestGroupAndTokenLimitsAndAnnouncementReads(t *testing.T) {
 			require.Len(t, readers, 1)
 			assert.Equal(t, 1, read)
 			assert.Equal(t, 1, total)
+			item := console_setting.GetAnnouncements()[0]
+			plan := map[string]any{"start": float64(1700000000), "end": 0.0, "hours": 0.0, "unread": true}
+			item["reminders"] = []any{plan}
+			for _, hours := range []int64{1, 24, 168, 3} {
+				plan["hours"] = float64(hours)
+				rounds, latest, ok := console_setting.AnnouncementRounds(item, 1700000000+hours*3600-1)
+				require.True(t, ok)
+				assert.Equal(t, int64(1700000000), latest)
+				assert.Equal(t, key, rounds[0].Key)
+				_, latest, _ = console_setting.AnnouncementRounds(item, 1700000000+hours*3600)
+				assert.Equal(t, 1700000000+hours*3600, latest)
+			}
+			plan["unread"] = false
+			plan["end"] = float64(1700000000 + 10800)
+			encoded, err := common.Marshal([]any{item})
+			require.NoError(t, err)
+			config.Announcements = string(encoded)
+			feed, err = UserAnnouncements(user.Id)
+			require.NoError(t, err)
+			require.Len(t, feed, 1)
+			assert.NotContains(t, feed[0], "reminders")
+			assert.Zero(t, feed[0]["read_at"])
+			assert.Equal(t, int64(1700010800), feed[0]["reminder_at"])
+			require.Error(t, MarkAnnouncementsRead(user.Id, []string{key}))
+			require.NoError(t, MarkAnnouncementsRead(user.Id, []string{feed[0]["read_key"].(string)}))
+			settings, err = GetUserSetting(user.Id, true)
+			require.NoError(t, err)
+			assert.Positive(t, settings.AnnouncementReads[key])
+			_, read, _, err = AnnouncementReaders(item, 0, 10, "read")
+			require.NoError(t, err)
+			assert.Equal(t, 1, read)
 			_, err = BatchDeleteTokens([]int{token.Id}, user.Id)
 			require.NoError(t, err)
 			settings, err = GetUserSetting(user.Id, true)

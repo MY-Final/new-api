@@ -50,7 +50,10 @@ func UserAnnouncements(userID int) ([]map[string]any, error) {
 				continue
 			}
 		}
-		key := console_setting.AnnouncementKey(item)
+		rounds, latest, _ := console_setting.AnnouncementRounds(item, common.GetTimestamp())
+		key := rounds[0].Key
+		item["reminder_at"] = latest
+		delete(item, "reminders")
 		item["read_key"] = key
 		item["read_at"] = settings.AnnouncementReads[key]
 		delete(item, "audience")
@@ -76,7 +79,10 @@ func MarkAnnouncementsRead(userID int, keys []string) error {
 	}
 	current := make(map[string]bool)
 	for _, item := range console_setting.GetAnnouncements() {
-		current[console_setting.AnnouncementKey(item)] = true
+		rounds, _, _ := console_setting.AnnouncementRounds(item, common.GetTimestamp())
+		for _, round := range rounds {
+			current[round.Key] = true
+		}
 	}
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		settings, err := userSettingForUpdate(tx, userID)
@@ -111,7 +117,11 @@ type AnnouncementReader struct {
 }
 
 func AnnouncementReaders(item map[string]any, offset, limit int, filter string) ([]AnnouncementReader, int, int, error) {
-	key := console_setting.AnnouncementKey(item)
+	rounds, _, _ := console_setting.AnnouncementRounds(item, common.GetTimestamp())
+	return AnnouncementRoundReaders(item, rounds[0].Key, offset, limit, filter)
+}
+
+func AnnouncementRoundReaders(item map[string]any, key string, offset, limit int, filter string) ([]AnnouncementReader, int, int, error) {
 	readers := make([]AnnouncementReader, 0)
 	read, total := 0, 0
 	var users []User

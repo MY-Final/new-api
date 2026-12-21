@@ -39,12 +39,26 @@ func AnnouncementReaders(c *gin.Context) {
 		if fmt.Sprint(item["id"]) != c.Query("id") || !console_setting.ValidAudience(item) {
 			continue
 		}
-		items, read, total, err := model.AnnouncementReaders(item, page.GetStartIdx(), page.GetPageSize(), c.Query("filter"))
+		rounds, _, _ := console_setting.AnnouncementRounds(item, common.GetTimestamp())
+		key := rounds[0].Key
+		if at := c.Query("at"); at != "" {
+			key = ""
+			for _, round := range rounds {
+				if fmt.Sprint(round.At) == at {
+					key = round.Key
+					break
+				}
+			}
+			if key == "" {
+				break
+			}
+		}
+		items, read, total, err := model.AnnouncementRoundReaders(item, key, page.GetStartIdx(), page.GetPageSize(), c.Query("filter"))
 		if err != nil {
 			common.ApiError(c, err)
 			return
 		}
-		common.ApiSuccess(c, gin.H{"items": items, "read": read, "total": total})
+		common.ApiSuccess(c, gin.H{"items": items, "read": read, "total": total, "rounds": rounds})
 		return
 	}
 	common.ApiErrorT(c, "Invalid parameters")
