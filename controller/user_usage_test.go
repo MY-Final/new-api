@@ -135,6 +135,28 @@ func TestMyUsageAllTime(t *testing.T) {
 	assert.Len(t, response.Data.Daily, 2)
 	assert.Len(t, response.Data.Models, 2)
 
+	for _, tc := range []struct {
+		role    int
+		suffix  string
+		allowed bool
+	}{
+		{common.RoleAdminUser, "", true}, {common.RoleCommonUser, "", false}, {common.RoleAdminUser, "&start_timestamp=1", false}, {common.RoleAdminUser, "&channel=1", false},
+	} {
+		result := httptest.NewRecorder()
+		managed, _ := gin.CreateTestContext(result)
+		managed.Set("role", tc.role)
+		managed.Params = gin.Params{{Key: "id", Value: fmt.Sprint(user.Id)}}
+		managed.Request = httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/statistics/users/%d?%s%s", user.Id, query, tc.suffix), nil)
+		GetManagedUserUsageStatistics(managed)
+		var stats userUsageResponse
+		require.NoError(t, common.Unmarshal(result.Body.Bytes(), &stats))
+		require.Equal(t, tc.allowed, stats.Success)
+		if tc.allowed {
+			require.NotNil(t, stats.Data)
+			assert.Equal(t, response.Data.Summary, stats.Data.Summary)
+		}
+	}
+
 	recorder = httptest.NewRecorder()
 	ctx, _ = gin.CreateTestContext(recorder)
 	ctx.Set("id", user.Id)

@@ -141,7 +141,12 @@ func GetManagedUserUsageStatistics(c *gin.Context) {
 	if !ok {
 		return
 	}
-	filter, ok := parseUsageStatisticsFilter(c, userID, true)
+	allTime := c.Query("all_time") == "true"
+	if allTime && (c.Query("channel") != "" || c.Query("username") != "") {
+		common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+		return
+	}
+	filter, ok := parseUsageStatisticsFilter(c, userID, !allTime)
 	if !ok {
 		return
 	}

@@ -178,7 +178,20 @@ describe('usage log user info dialog', () => {
       screen.queryByText('Subscription cycle usage')
     ).not.toBeInTheDocument()
     expect(screen.getByText('Wallet First')).toBeVisible()
-    expect(screen.getByText('pro')).toBeVisible()
+    const toggle = screen.getByRole('button', { name: /Group Ratio/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.setup().click(toggle)
+    expect(await screen.findByText('pro')).toBeVisible()
+    await userEvent.setup().click(usage)
+    for (const name of [
+      'Today',
+      'This week',
+      'Current month',
+      'All time',
+      'Custom',
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeVisible()
+    }
     const group = screen.getByText('paidGroup')
     expect(group).toBeVisible()
     expect(group.compareDocumentPosition(usage)).toBe(

@@ -44,7 +44,7 @@ export async function getAdminUserUsageRanking(
 
 export async function getAdminUserUsage(
   userId: number,
-  params: UsageStatisticsParams
+  params: UsageStatisticsParams | PersonalUsageRange
 ) {
   const response = await api.get<{
     success: boolean

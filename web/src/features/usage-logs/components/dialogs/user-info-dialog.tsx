@@ -35,6 +35,12 @@ import { GroupBadge } from '@/components/group-badge'
 import { LoadingState } from '@/components/loading-state'
 import { StatusBadge, type StatusVariant } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
+import {
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent,
+} from '@/components/ui/accordion'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -57,6 +63,7 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { getUserInfo } from '../../api'
 import { UserInfoSubscriptions } from './user-info-subscriptions'
+import { UserPeriodUsage } from './user-period-usage'
 
 interface UserInfoDialogProps {
   userId: number | null
@@ -351,49 +358,58 @@ export function UserInfoDialog({
                     </InfoCard>
                   </div>
                   {groups.length > 0 && (
-                    <InfoCard
-                      title={t('Group Ratio')}
-                      icon={<UsersRound className='size-4' />}
-                    >
-                      <div className='flex flex-wrap gap-3'>
-                        {groups.map(([name, group]) => {
-                          const limit = userInfo.group_limits?.[name]
-                          return (
-                            <div
-                              key={name}
-                              className='flex max-w-full flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs'
-                            >
-                              <GroupBadge
-                                group={name}
-                                wrap
-                                ratio={
-                                  typeof group.ratio === 'number'
-                                    ? group.ratio
-                                    : undefined
-                                }
-                                originalRatio={group.original_ratio}
-                              />
-                              {group.original_ratio !== undefined && (
-                                <span className='text-muted-foreground'>
-                                  {t('User Exclusive Ratio')}
-                                </span>
-                              )}
-                              {limit && limit.rpm > 0 && (
-                                <span>
-                                  {t('RPM')} {formatNumber(limit.rpm)}
-                                </span>
-                              )}
-                              {limit && limit.daily_quota > 0 && (
-                                <span>
-                                  {t('Daily limit')}{' '}
-                                  {formatQuota(limit.daily_quota)}
-                                </span>
-                              )}
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </InfoCard>
+                    <Accordion className='bg-card rounded-xl border'>
+                      <AccordionItem>
+                        <AccordionTrigger className='items-center gap-2 px-4 py-3 hover:no-underline'>
+                          <UsersRound className='size-4' />
+                          {t('Group Ratio')}
+                          <span className='text-muted-foreground text-xs'>
+                            {formatNumber(groups.length)}
+                          </span>
+                        </AccordionTrigger>
+                        <AccordionContent className='px-4'>
+                          <div className='grid gap-x-5 border-t sm:grid-cols-2 lg:grid-cols-3'>
+                            {groups.map(([name, group]) => {
+                              const limit = userInfo.group_limits?.[name]
+                              return (
+                                <div
+                                  key={name}
+                                  className='border-border/50 flex min-w-0 flex-wrap items-center gap-2 border-b py-2.5 text-xs'
+                                >
+                                  <GroupBadge
+                                    group={name}
+                                    containerClassName='w-full justify-between'
+                                    wrap
+                                    ratio={
+                                      typeof group.ratio === 'number'
+                                        ? group.ratio
+                                        : undefined
+                                    }
+                                    originalRatio={group.original_ratio}
+                                  />
+                                  {group.original_ratio !== undefined && (
+                                    <span className='text-muted-foreground'>
+                                      {t('User Exclusive Ratio')}
+                                    </span>
+                                  )}
+                                  {limit && limit.rpm > 0 && (
+                                    <span>
+                                      {t('RPM')} {formatNumber(limit.rpm)}
+                                    </span>
+                                  )}
+                                  {limit && limit.daily_quota > 0 && (
+                                    <span>
+                                      {t('Daily limit')}{' '}
+                                      {formatQuota(limit.daily_quota)}
+                                    </span>
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </AccordionContent>
+                      </AccordionItem>
+                    </Accordion>
                   )}
                   {userInfo.remark && (
                     <InfoCard
@@ -409,8 +425,8 @@ export function UserInfoDialog({
                   )}
                 </TabsContent>
                 <TabsContent value='subscriptions'>{details}</TabsContent>
-                <TabsContent value='usage'>
-                  {' '}
+                <TabsContent value='usage' className='space-y-4'>
+                  <UserPeriodUsage userId={userInfo.id} />
                   <InfoCard
                     title={t('Subscription cycle usage')}
                     icon={

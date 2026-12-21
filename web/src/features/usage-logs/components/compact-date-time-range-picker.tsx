@@ -35,6 +35,8 @@ interface CompactDateTimeRangePickerProps {
   end?: Date
   onChange: (range: { start?: Date; end?: Date }) => void
   className?: string
+  customOnly?: boolean
+  active?: boolean
   maxRangeDays?: number
 }
 
@@ -53,6 +55,8 @@ export function CompactDateTimeRangePicker({
   end,
   onChange,
   className,
+  customOnly,
+  active,
   maxRangeDays,
 }: CompactDateTimeRangePickerProps) {
   const { t } = useTranslation()
@@ -150,8 +154,9 @@ export function CompactDateTimeRangePicker({
         render={
           <Button
             type='button'
-            variant='outline'
-            aria-label={label}
+            variant={active ? 'default' : 'outline'}
+            aria-pressed={active}
+            aria-label={customOnly ? t('Custom') : label}
             className={cn(
               'w-full justify-start gap-2 px-2.5 text-sm leading-5 font-normal tabular-nums',
               !start && !end && 'text-muted-foreground',
@@ -161,10 +166,16 @@ export function CompactDateTimeRangePicker({
         }
       >
         <CalendarDays className='text-muted-foreground size-4 shrink-0' />
-        <span className='hidden truncate sm:block'>{label}</span>
-        <span className='min-w-0 [overflow-wrap:anywhere] whitespace-normal sm:hidden'>
-          {mobileLabel}
-        </span>
+        {customOnly ? (
+          t('Custom')
+        ) : (
+          <>
+            <span className='hidden truncate sm:block'>{label}</span>
+            <span className='min-w-0 [overflow-wrap:anywhere] whitespace-normal sm:hidden'>
+              {mobileLabel}
+            </span>
+          </>
+        )}
       </PopoverTrigger>
       <PopoverContent
         align='start'
@@ -211,60 +222,70 @@ export function CompactDateTimeRangePicker({
             </p>
           ) : null}
 
-          <div className='flex flex-wrap gap-1.5'>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('today')}
-            >
-              {t('Today')}
-            </Button>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('7d')}
-            >
-              {t('7 Days')}
-            </Button>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('week')}
-            >
-              {t('This week')}
-            </Button>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('30d')}
-            >
-              {t('30 Days')}
-            </Button>
-            <Button
-              type='button'
-              variant='secondary'
-              size='sm'
-              className='h-7 flex-1 px-2 text-xs'
-              onClick={() => applyPreset('month')}
-            >
-              {t('Current month')}
-            </Button>
-          </div>
+          {!customOnly && (
+            <div className='flex flex-wrap gap-1.5'>
+              <Button
+                type='button'
+                variant='secondary'
+                size='sm'
+                className='h-7 flex-1 px-2 text-xs'
+                onClick={() => applyPreset('today')}
+              >
+                {t('Today')}
+              </Button>
+              <Button
+                type='button'
+                variant='secondary'
+                size='sm'
+                className='h-7 flex-1 px-2 text-xs'
+                onClick={() => applyPreset('7d')}
+              >
+                {t('7 Days')}
+              </Button>
+              <Button
+                type='button'
+                variant='secondary'
+                size='sm'
+                className='h-7 flex-1 px-2 text-xs'
+                onClick={() => applyPreset('week')}
+              >
+                {t('This week')}
+              </Button>
+              <Button
+                type='button'
+                variant='secondary'
+                size='sm'
+                className='h-7 flex-1 px-2 text-xs'
+                onClick={() => applyPreset('30d')}
+              >
+                {t('30 Days')}
+              </Button>
+              <Button
+                type='button'
+                variant='secondary'
+                size='sm'
+                className='h-7 flex-1 px-2 text-xs'
+                onClick={() => applyPreset('month')}
+              >
+                {t('Current month')}
+              </Button>
+            </div>
+          )}
 
           <div className='flex justify-end'>
             <Button
               size='sm'
               className='h-8'
               onClick={applyDraft}
-              disabled={draftRangeTooLong}
+              disabled={
+                draftRangeTooLong ||
+                Boolean(
+                  customOnly &&
+                  (!draftStartDate ||
+                    !draftEndDate ||
+                    draftEndDate < draftStartDate)
+                )
+              }
             >
               {t('Confirm')}
             </Button>
