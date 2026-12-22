@@ -336,6 +336,32 @@ func TestChannelProfit(t *testing.T) {
 			_, err = GetChannelProfit(t.Context(), now, now+32*86400, "")
 			assert.Error(t, err)
 
+			t.Run("empty chat cost without user revenue", func(t *testing.T) {
+				const failed = `{"billing_source":"wallet","admin_info":{"failed_usage":{"input_tokens":120},"billing_detail":{"upstream_cost_quota":9.25}}}`
+				require.NoError(t, db.Create(&[]Log{
+					{Type: LogTypeError, ChannelId: 1, CreatedAt: now, Other: failed},
+					{Type: LogTypeError, ChannelId: 7, CreatedAt: now, Other: failed},
+					{Type: LogTypeError, ChannelId: 7, CreatedAt: now + 1, Other: failed},
+					{Type: LogTypeError, ChannelId: 7, CreatedAt: now, Other: `{"billing_source":"wallet","admin_info":{"billing_detail":{"upstream_cost_quota":50}}}`},
+					{Type: LogTypeError, ChannelId: 7, CreatedAt: now, Other: `{"billing_source":"wallet","admin_info":{"failed_usage":{},"billing_detail":{"upstream_cost_quota":-1}}}`},
+				}).Error)
+				wallet, err := GetChannelProfit(t.Context(), now, now, "wallet")
+				require.NoError(t, err)
+				require.Len(t, wallet, 3)
+				assert.Equal(t, 40.25, wallet[0].Profit)
+				assert.Equal(t, 49.75, wallet[0].Cost)
+				assert.Equal(t, 2, wallet[0].Count)
+				assert.Equal(t, 1, wallet[0].Covered)
+				assert.Equal(t, 7, wallet[2].ID)
+				assert.Equal(t, -9.25, wallet[2].Profit)
+				assert.Zero(t, wallet[2].Quota)
+				assert.Zero(t, wallet[2].Count)
+				subscription, err := GetChannelProfit(t.Context(), now, now, "subscription")
+				require.NoError(t, err)
+				require.Len(t, subscription, 1)
+				assert.Equal(t, 10.0, subscription[0].Profit)
+			})
+
 			t.Run("task consumption grouping", func(t *testing.T) {
 				db := setupLogAnalysisTestDB(t, dialect)
 				require.NoError(t, db.Create(&[]Channel{
@@ -505,6 +531,7 @@ func TestDashboardOverview(t *testing.T) {
 				{CreatedAt: now, UserId: 1, Type: LogTypeConsume, ModelName: "one", PromptTokens: 100, CompletionTokens: 8, Quota: 20, Other: `{"usage_semantic":"anthropic","cache_tokens":20,"billing_source":"wallet","admin_info":{"timing":{"response_completed_ms":350.5},"billing_detail":{"upstream_cost_quota":0,"original_quota":40}}}`},
 				{CreatedAt: now, UserId: 2, Type: LogTypeConsume, ModelName: "two", UseTime: 1, Quota: 5},
 				{CreatedAt: now, UserId: 1, Type: LogTypeError, UseTime: 3},
+				{CreatedAt: now, UserId: 1, Type: LogTypeError, ModelName: "one", UseTime: 20, Other: `{"billing_source":"wallet","admin_info":{"failed_usage":{"input_tokens":120},"billing_detail":{"upstream_cost_quota":9.25}}}`},
 			}).Error)
 			stats, personal, err := GetDashboardOverview(t.Context(), 1, false, now-100, now, nil)
 			require.NoError(t, err)
@@ -522,6 +549,7 @@ func TestDashboardOverview(t *testing.T) {
 			encoded, err := common.Marshal(personal)
 			require.NoError(t, err)
 			assert.NotContains(t, string(encoded), "upstream_cost_quota")
+			assert.Zero(t, personal[0].FailedUpstreamCost)
 			assert.NotContains(t, string(encoded), "original_quota")
 			assert.NotContains(t, string(encoded), "upstream_cost_count")
 			assert.NotContains(t, string(encoded), "original_count")
@@ -533,9 +561,14 @@ func TestDashboardOverview(t *testing.T) {
 			assert.EqualValues(t, 2, stats.Keys)
 			assert.EqualValues(t, 1, stats.EnabledKeys)
 			assert.EqualValues(t, 8, stats.TotalRequests)
+			assert.Equal(t, 2, stats.Samples)
 			require.Len(t, all, 2)
 			for _, row := range all {
 				if row.ModelName == "one" {
+					assert.Equal(t, 9.25, row.FailedUpstreamCost)
+					assert.Equal(t, 1, row.Count)
+					assert.Equal(t, 1, row.UpstreamCount)
+					assert.Equal(t, 20, row.Quota)
 					require.NotNil(t, row.Upstream)
 					assert.Zero(t, *row.Upstream)
 					require.NotNil(t, row.Original)

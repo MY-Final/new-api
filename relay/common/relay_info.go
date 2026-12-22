@@ -68,6 +68,7 @@ type UsageSources struct {
 }
 
 type ChannelMeta struct {
+	EmptyChatUsage       *dto.Usage                 `json:"-"`
 	Sub2APIRate          <-chan *Sub2APIBillingRate `json:"-"`
 	sub2APIRateValue     *Sub2APIBillingRate
 	sub2APIRateResolved  bool

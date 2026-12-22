@@ -745,7 +745,8 @@ function RequestTimingDetails(props: {
 
 export function DetailsDialog(props: DetailsDialogProps) {
   const [refundOpen, setRefundOpen] = useState(false)
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const { copiedText, copyToClipboard } = useCopyToClipboard({ notify: false })
   const other = parseLogOther(props.log.other)
   const typeConfig = getLogTypeConfig(props.log.type, other)
@@ -774,6 +775,9 @@ export function DetailsDialog(props: DetailsDialogProps) {
   const showAdminIp =
     !!props.log.ip && (showTiming || (props.isAdmin && isTopup))
   const adminInfo = other?.admin_info
+  const failedUsage =
+    props.isAdmin && props.log.type === 5 ? adminInfo?.failed_usage : undefined
+  const failedCost = adminInfo?.billing_detail?.upstream_cost_quota
   const topupAuditFields =
     isTopup && props.isAdmin && adminInfo
       ? ([
@@ -1045,6 +1049,43 @@ export function DetailsDialog(props: DetailsDialogProps) {
             other={other}
             isAdmin={props.isAdmin}
           />
+        )}
+
+        {failedUsage && (
+          <DetailSection label={t('Upstream usage')}>
+            <DetailRow
+              label={t('Input Tokens')}
+              value={formatNumber(failedUsage.input_tokens, locale)}
+              mono
+            />
+            <DetailRow
+              label={t('Cache Read')}
+              value={formatNumber(failedUsage.cached_tokens, locale)}
+              mono
+            />
+            <DetailRow
+              label={t('Output Tokens')}
+              value={formatNumber(failedUsage.output_tokens, locale)}
+              mono
+            />
+            <DetailRow
+              label={t('Reasoning Tokens')}
+              value={formatNumber(failedUsage.reasoning_tokens, locale)}
+              mono
+            />
+            <DetailRow
+              label={t('Total Tokens')}
+              value={formatNumber(failedUsage.total_tokens, locale)}
+              mono
+            />
+            {failedCost != null && (
+              <DetailRow
+                label={t('Estimated upstream cost')}
+                value={formatLogQuota(failedCost)}
+                mono
+              />
+            )}
+          </DetailSection>
         )}
 
         {/* Request conversion (admin only, not for refund) */}

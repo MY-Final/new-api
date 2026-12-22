@@ -55,6 +55,7 @@ export interface QuotaDataItem {
   original_quota?: number
   original_count?: number
   upstream_cost_quota?: number
+  failed_upstream_cost_quota?: number
   upstream_cost_count?: number
   token_used?: number
   count?: number

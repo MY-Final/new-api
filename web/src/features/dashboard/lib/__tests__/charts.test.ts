@@ -207,6 +207,31 @@ describe('operations analytics', () => {
     })
   })
 
+  test('includes failed requests in upstream costs only', () => {
+    const start = new Date('2026-12-14T09:00:00')
+    const result = buildDashboardAnalytics(
+      [
+        {
+          created_at: start.getTime() / 1000,
+          count: 1,
+          quota: 20,
+          upstream_cost_quota: 4,
+          failed_upstream_cost_quota: 2.5,
+        },
+      ],
+      'hour',
+      { start, end: start }
+    )
+    expect(result.summary).toMatchObject({
+      count: 1,
+      quota: 20,
+      upstream: 6.5,
+      upstreamCount: 1,
+    })
+    expect(result.timeline[0].upstream).toBe(6.5)
+    expect(result.models[0].upstream).toBe(6.5)
+  })
+
   test('counts archived totals once and uses matching input and read samples for cache hits', () => {
     const start = new Date('2026-12-14T09:00:00')
     const hour = start.getTime() / 1000

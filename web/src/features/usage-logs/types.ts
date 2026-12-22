@@ -245,6 +245,13 @@ export interface LogOtherData {
   financial_operation_id?: number
   admin_info?: {
     timing?: RelayTiming
+    failed_usage?: {
+      input_tokens: number
+      cached_tokens: number
+      output_tokens: number
+      reasoning_tokens: number
+      total_tokens: number
+    }
     billing_detail?: {
       original_quota: number
       upstream_cost_quota?: number

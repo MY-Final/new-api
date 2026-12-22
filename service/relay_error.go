@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
@@ -97,7 +98,8 @@ func ProcessChannelError(c *gin.Context, channelError types.ChannelError, err *t
 func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, relayInfo *relaycommon.RelayInfo) {
 	// A stream the upstream ended without output leaves no consume log once
 	// it is refunded, so it is logged even with error logs off.
-	emptyFailure := relayInfo != nil && relayInfo.StreamStatus.EndedWithoutEvent()
+	emptyChat := relayInfo != nil && relayInfo.ChannelMeta != nil && relayInfo.EmptyChatUsage != nil && relayInfo.ChannelId == channelId
+	emptyFailure := emptyChat || relayInfo != nil && relayInfo.StreamStatus.EndedWithoutEvent()
 	if (!constant.ErrorLogEnabled && !emptyFailure) || !types.IsRecordErrorLog(err) {
 		return
 	}
@@ -115,6 +117,22 @@ func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 	other.SetPublic("status_code", err.StatusCode)
 	if emptyFailure {
 		other.SetPublic("empty_failure", true)
+	}
+	if emptyChat && dto.HasOpenAIUsageTokens(relayInfo.EmptyChatUsage) {
+		usage := relayInfo.EmptyChatUsage
+		other.SetPublic("billing_source", relayInfo.BillingSource)
+		other.SetAdmin("failed_usage", map[string]int{
+			"input_tokens":     usage.PromptTokens,
+			"cached_tokens":    usage.PromptTokensDetails.CachedTokens,
+			"output_tokens":    usage.CompletionTokens,
+			"reasoning_tokens": usage.CompletionTokenDetails.ReasoningTokens,
+			"total_tokens":     usage.TotalTokens,
+		})
+		if usage.PromptTokens > 0 || usage.CompletionTokens > 0 {
+			summary, result, _ := priceTextUsage(c, relayInfo, usage)
+			summary.appendCostDetail(other, relayInfo, result)
+			attachQuotaSaturation(c, relayInfo, other)
+		}
 	}
 	AppendRelayLogAdminInfo(c, relayInfo, other)
 	appendRequestPluginRecord(relayInfo, other)

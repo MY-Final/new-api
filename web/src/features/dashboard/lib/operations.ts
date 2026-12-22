@@ -125,6 +125,10 @@ export function buildDashboardAnalytics(
           (target.upstreamCount ?? 0) +
           (item.upstream_cost_count ?? metrics.count)
       }
+      if (item.failed_upstream_cost_quota != null) {
+        target.upstream =
+          (target.upstream ?? 0) + item.failed_upstream_cost_quota
+      }
       if (item.original_quota != null) {
         target.original = (target.original ?? 0) + item.original_quota
         target.originalCount =

@@ -224,6 +224,128 @@ func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayO
 	return outcome
 }
 
+func TestChatEmptyOutputProtection(t *testing.T) {
+	harness := newRelayHarness(t)
+	previousRetry, previousLog := common.RetryTimes, constant.ErrorLogEnabled
+	common.RetryTimes, constant.ErrorLogEnabled = 2, false
+	t.Cleanup(func() { common.RetryTimes, constant.ErrorLogEnabled = previousRetry, previousLog })
+	channel := harness.newChannel(constant.ChannelTypeSub2API, "empty-chat")
+	harness.install(t, channel)
+	const path = "/v1/chat/completions"
+	const usage = `{"prompt_tokens":350903,"prompt_tokens_details":{"cached_tokens":350900},"completion_tokens":25,"completion_tokens_details":{"reasoning_tokens":25},"total_tokens":350928}`
+	const empty = `{"choices":[],"usage":` + usage + `}`
+	body := strings.Replace(relayTestBody, "hello there", t.Name()+strconv.FormatInt(time.Now().UnixNano(), 10), 1)
+	stream := strings.TrimSuffix(body, "}") + `,"stream":true,"stream_options":{"include_usage":false}}`
+	var chatAttempts atomic.Int32
+	harness.upstream.respond = func(writer http.ResponseWriter, _ int, request capturedRequest) {
+		if request.URL == "/v1/sub2api/billing" {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(writer, `{"object":"sub2api.key_billing","schema_version":1,"billing_scope":"token","resolved_rate_multiplier":0.08,"effective_rate_multiplier":0.1}`)
+			return
+		}
+		if chatAttempts.Add(1) == 2 || !strings.Contains(request.Body, t.Name()) {
+			writeChat(writer, request)
+			return
+		}
+		if gjson.Get(request.Body, "stream").Bool() {
+			writer.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(writer, "data: "+empty+"\n\ndata: [DONE]\n\n")
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(writer, empty)
+	}
+	for index, payload := range []string{body, body, stream, body, body} {
+		result := harness.post(t, path, payload)
+		require.Len(t, requestsTo(harness.upstream.captured(), path), index+1)
+		if index == 1 {
+			require.Equal(t, http.StatusOK, result.status, result.body)
+			continue
+		}
+		require.Equal(t, http.StatusBadGateway, result.status, result.body)
+		assert.Zero(t, result.quota)
+		assert.Zero(t, result.log.Id)
+	}
+	for _, payload := range []string{body, stream} {
+		result := harness.post(t, path, payload)
+		require.Equal(t, http.StatusTooManyRequests, result.status, result.body)
+		seconds, err := strconv.Atoi(result.header.Get("Retry-After"))
+		require.NoError(t, err)
+		assert.Positive(t, seconds)
+		assert.LessOrEqual(t, seconds, 300)
+		assert.Zero(t, result.quota)
+	}
+	require.Len(t, requestsTo(harness.upstream.captured(), path), 5)
+	var user model.User
+	require.NoError(t, model.DB.First(&user, harness.userID).Error)
+	assert.Equal(t, 1, user.RequestCount)
+	assert.Equal(t, 100_000_000-user.UsedQuota, user.Quota)
+	personal, count, err := model.GetUserLogs(harness.userID, model.LogFilter{Type: model.LogTypeError}, 0, 10)
+	require.NoError(t, err)
+	require.EqualValues(t, 4, count)
+	for _, failure := range personal {
+		assert.NotContains(t, failure.Other, "failed_usage")
+		assert.NotContains(t, failure.Other, "upstream_cost_quota")
+	}
+	var failures []model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeError).Find(&failures).Error)
+	require.Len(t, failures, 4)
+	var consumed model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).First(&consumed).Error)
+	upstreamCost := gjson.Get(consumed.Other, "admin_info.billing_detail.upstream_cost_quota").Float()
+	require.Positive(t, upstreamCost)
+	for _, failure := range failures {
+		assert.Zero(t, failure.Quota)
+		assert.Equal(t, "wallet", gjson.Get(failure.Other, "billing_source").String())
+		admin := gjson.Get(failure.Other, "admin_info")
+		assert.EqualValues(t, 350903, admin.Get("failed_usage.input_tokens").Int())
+		assert.EqualValues(t, 350900, admin.Get("failed_usage.cached_tokens").Int())
+		assert.EqualValues(t, 25, admin.Get("failed_usage.output_tokens").Int())
+		assert.EqualValues(t, 25, admin.Get("failed_usage.reasoning_tokens").Int())
+		original := admin.Get("billing_detail.original_quota").Float()
+		require.Positive(t, original)
+		assert.Equal(t, "sub2api", admin.Get("billing_detail.cost_source").String())
+		assert.InDelta(t, original*0.1, admin.Get("billing_detail.upstream_cost_quota").Float(), 0.000001)
+		upstreamCost += original * 0.1
+	}
+	profits, err := model.GetChannelProfit(t.Context(), failures[0].CreatedAt, time.Now().Unix(), "wallet")
+	require.NoError(t, err)
+	require.Len(t, profits, 1)
+	assert.Equal(t, 1, profits[0].Count)
+	assert.EqualValues(t, consumed.Quota, profits[0].Quota)
+	assert.InDelta(t, upstreamCost, profits[0].Cost, 0.000001)
+	assert.InDelta(t, float64(consumed.Quota)-upstreamCost, profits[0].Profit, 0.000001)
+	assert.Equal(t, http.StatusOK, harness.post(t, path, relayTestBody).status)
+	harness.install(t, harness.newChannel(constant.ChannelTypeOpenAI, "other-channel"))
+	assert.Equal(t, http.StatusBadGateway, harness.post(t, path, body).status)
+	assert.Len(t, requestsTo(harness.upstream.captured(), path), 7)
+}
+
+func TestEmptyChatWithoutUpstreamUsage(t *testing.T) {
+	harness := newRelayHarness(t)
+	channel := harness.newChannel(constant.ChannelTypeOpenAI, "no-usage")
+	channel.SetSetting(dto.ChannelSettings{UpstreamCostRatio: common.GetPointer(0.1)})
+	harness.install(t, channel)
+	const path = "/v1/chat/completions"
+	body := strings.Replace(relayTestBody, "hello there", t.Name()+strconv.FormatInt(time.Now().UnixNano(), 10), 1)
+	harness.upstream.respond = respondWith(http.StatusOK, "application/json", `{"choices":[]}`)
+	for range 3 {
+		result := harness.post(t, path, body)
+		require.Equal(t, http.StatusBadGateway, result.status, result.body)
+		assert.Zero(t, result.quota)
+	}
+	assert.Equal(t, http.StatusTooManyRequests, harness.post(t, path, body).status)
+	assert.Len(t, harness.upstream.captured(), 3)
+	var failures []model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeError).Find(&failures).Error)
+	require.Len(t, failures, 3)
+	for _, failure := range failures {
+		assert.True(t, gjson.Get(failure.Other, "empty_failure").Bool())
+		assert.NotContains(t, failure.Other, "failed_usage")
+		assert.NotContains(t, failure.Other, "billing_detail")
+	}
+}
+
 func TestResponsesTimingFromCompressedUploadToCompletedStream(t *testing.T) {
 	harness := newRelayHarness(t)
 	previous := common.GetDiskCacheConfig()

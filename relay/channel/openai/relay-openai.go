@@ -109,6 +109,37 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 	return helper.ObjectData(c, lastStreamResponse)
 }
 
+func mergeChatUsage(current, incoming *dto.Usage) *dto.Usage {
+	if incoming.OutputTokensDetails != nil && incoming.CompletionTokenDetails.ReasoningTokens == 0 {
+		incoming.CompletionTokenDetails.ReasoningTokens = incoming.OutputTokensDetails.ReasoningTokens
+	}
+	return dto.MergeUsageNonZero(current, incoming)
+}
+
+func emptyChatError(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.Usage) *types.NewAPIError {
+	apiErr := types.NewOpenAIError(fmt.Errorf("upstream returned no chat completion output"), types.ErrorCodeBadResponseBody, http.StatusBadGateway)
+	info.StreamStatus.MarkFailed(string(apiErr.GetErrorCode()), apiErr.ToOpenAIError().Type, apiErr.StatusCode)
+	if usage != nil {
+		if usage.BillingUsage != nil && usage.BillingUsage.Estimated {
+			usage = nil
+		} else if native, ok := usage.BillingUsage.CanonicalUsage(); ok {
+			usage = native
+		} else {
+			usage, _ = dto.NewOpenAIChatBillingUsage(usage).CanonicalUsage()
+		}
+	}
+	if usage == nil {
+		usage = &dto.Usage{}
+	}
+	if info.ChannelMeta != nil {
+		info.EmptyChatUsage = usage
+	}
+	if ctx.Writer.Written() || dto.HasOpenAIUsageTokens(usage) {
+		types.ErrOptionWithSkipRetry()(apiErr)
+	}
+	return apiErr
+}
+
 func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	if resp == nil || resp.Body == nil {
 		logger.LogError(c, common.LogText("invalid response or response body"))
@@ -143,6 +174,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	seenStreamToolCalls := make(map[string]struct{})
 	var streamFunctionCallNames []string
 	var hasOutput bool
+	var emptyUsage *dto.Usage
 	var firstOutputReceived, firstOutputWritten bool
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
@@ -161,6 +193,13 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			}
 		}
 		hasOutput = hasOutput || frameHasOutput || frameIsRejection
+		if !hasOutput && info.RelayMode == relayconstant.RelayModeChatCompletions {
+			var snapshot dto.Usage
+			if raw := frame.Get("usage"); raw.IsObject() && common.UnmarshalJsonStr(raw.Raw, &snapshot) == nil {
+				applyUsagePostProcessing(info, &snapshot, common.StringToByteSlice(data))
+				emptyUsage = mergeChatUsage(emptyUsage, &snapshot)
+			}
+		}
 		isFirstFrame := lastStreamData == ""
 		if lastStreamData != "" {
 			secondLastStreamData = lastStreamData
@@ -181,7 +220,6 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			len(frame.Get("choices").Array()) == 0 && frame.Get("usage").IsObject() {
 			return
 		}
-		// Preserve the safe retry of a single bookkeeping-only response.
 		// Meaningful output is always sent in this callback, without a frame delay.
 		if isFirstFrame && !hasOutput {
 			pendingStreamData = data
@@ -206,12 +244,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 
 	info.StreamStatus.RequireTerminal()
 	if info.RelayMode == relayconstant.RelayModeChatCompletions && !hasOutput {
-		apiErr := types.NewOpenAIError(fmt.Errorf("upstream returned no chat completion output"), types.ErrorCodeBadResponseBody, http.StatusBadGateway)
-		info.StreamStatus.MarkFailed(string(apiErr.GetErrorCode()), apiErr.ToOpenAIError().Type, apiErr.StatusCode)
-		if c.Writer.Written() {
-			types.ErrOptionWithSkipRetry()(apiErr)
-		}
-		return nil, apiErr
+		return nil, emptyChatError(c, info, emptyUsage)
 	}
 
 	// 处理最后的响应
@@ -363,7 +396,7 @@ func bufferChatCompletionStream(body []byte, info *relaycommon.RelayInfo) ([]byt
 			frame.Usage = &dto.Usage{}
 		}
 		applyUsagePostProcessing(info, frame.Usage, common.StringToByteSlice(data))
-		usage = dto.MergeUsageNonZero(usage, frame.Usage)
+		usage = mergeChatUsage(usage, frame.Usage)
 		for _, delta := range frame.Choices {
 			if tools, ok := delta.Delta["tool_calls"].([]any); ok {
 				for _, item := range tools {
@@ -633,8 +666,8 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 		}
 	}
 	if info.RelayMode == relayconstant.RelayModeChatCompletions && !hasOutput {
-		info.StreamStatus.MarkFailed(string(types.ErrorCodeBadResponseBody), string(types.ErrorCodeBadResponseBody), http.StatusBadGateway)
-		return nil, types.NewOpenAIError(fmt.Errorf("upstream returned no chat completion output"), types.ErrorCodeBadResponseBody, http.StatusBadGateway)
+		applyUsagePostProcessing(info, &simpleResponse.Usage, responseBody)
+		return nil, emptyChatError(c, info, mergeChatUsage(nil, &simpleResponse.Usage))
 	}
 
 	for _, choice := range simpleResponse.Choices {

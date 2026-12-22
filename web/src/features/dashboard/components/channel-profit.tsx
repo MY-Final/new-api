@@ -75,7 +75,7 @@ export default function ChannelProfit() {
   const filter = search.trim().toLowerCase()
   const rows = (query.data ?? []).filter(
     (row) =>
-      (!losses || (row.covered > 0 && row.profit < 0)) &&
+      (!losses || row.profit < 0) &&
       `${row.name} #${row.id}`.toLowerCase().includes(filter)
   )
   if (losses) rows.reverse()
@@ -93,8 +93,10 @@ export default function ChannelProfit() {
   )
   const percent = (part: number, base: number) =>
     base > 0 ? formatPercent((100 * part) / base, locale) : '—'
-  const amount = (value: number, covered = total.covered) =>
-    covered ? formatLogQuota(value) : '—'
+  const amount = (
+    value: number,
+    row: Pick<ProfitRow, 'covered' | 'cost'> = total
+  ) => (row.covered || row.cost ? formatLogQuota(value) : '—')
   const cards = [
     {
       title: t('Estimated gross profit'),
@@ -201,7 +203,8 @@ export default function ChannelProfit() {
               {
                 id: 'rank',
                 header: '#',
-                cell: (row, index) => (row.covered ? index + 1 : '—'),
+                cell: (row, index) =>
+                  row.covered || row.cost ? index + 1 : '—',
               },
               {
                 id: 'channel',
@@ -216,7 +219,7 @@ export default function ChannelProfit() {
               {
                 id: 'profit',
                 header: t('Estimated gross profit'),
-                cell: (row) => amount(row.profit, row.covered),
+                cell: (row) => amount(row.profit, row),
                 cellClassName: (row) => {
                   if (row.profit < 0) return 'text-destructive font-semibold'
                   if (row.profit > 0) return 'text-success font-semibold'
@@ -231,13 +234,12 @@ export default function ChannelProfit() {
               {
                 id: 'net',
                 header: t('Net usage'),
-                cell: (row) =>
-                  amount(row.covered_quota - row.bonus, row.covered),
+                cell: (row) => amount(row.covered_quota - row.bonus, row),
               },
               {
                 id: 'cost',
                 header: t('Upstream cost'),
-                cell: (row) => amount(row.cost, row.covered),
+                cell: (row) => amount(row.cost, row),
               },
               {
                 id: 'coverage',

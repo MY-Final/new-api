@@ -73,7 +73,8 @@ function makeLog(other: LogOtherData): UsageLog {
 function renderDetails(
   other: LogOtherData,
   promptTokens = 0,
-  admin = false
+  admin = false,
+  type: UsageLog['type'] = 2
 ): QueryClient {
   useSystemConfigStore.getState().setConfig({
     currency: {
@@ -99,7 +100,7 @@ function renderDetails(
   render(
     <QueryClientProvider client={queryClient}>
       <DetailsDialog
-        log={{ ...makeLog(other), prompt_tokens: promptTokens }}
+        log={{ ...makeLog(other), type, prompt_tokens: promptTokens }}
         isAdmin={admin}
         isRoot={false}
         open
@@ -169,6 +170,42 @@ test('distinguishes the first event from actual output in personal logs', () => 
     '39.1s'
   )
 })
+
+test.each([true, false])(
+  'shows empty response cost only to admins (%s)',
+  (admin) => {
+    const client = renderDetails(
+      {
+        admin_info: {
+          failed_usage: {
+            input_tokens: 350903,
+            cached_tokens: 350900,
+            output_tokens: 25,
+            reasoning_tokens: 24,
+            total_tokens: 350928,
+          },
+          billing_detail: { original_quota: 70000, upstream_cost_quota: 7000 },
+        },
+      },
+      0,
+      admin,
+      5
+    )
+    if (admin) {
+      expect(rowValue('Input Tokens')).toBe('350,903')
+      expect(rowValue('Cache Read')).toBe('350,900')
+      expect(rowValue('Output Tokens')).toBe('25')
+      expect(rowValue('Reasoning Tokens')).toBe('24')
+      expect(rowValue('Estimated upstream cost')).toContain('0.014')
+    } else {
+      expect(screen.queryByText('Upstream usage')).not.toBeInTheDocument()
+      expect(
+        screen.queryByText('Estimated upstream cost')
+      ).not.toBeInTheDocument()
+    }
+    client.clear()
+  }
+)
 
 test('shows measured stages and prefers completion over the log timestamp', () => {
   const queryClient = renderDetails(

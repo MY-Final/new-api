@@ -405,21 +405,10 @@ func usageSemanticFromUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) 
 	return "openai"
 }
 
-func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []*common.Message) {
-	originUsage := usage
-	billingUsage := effectiveBillingUsage(usage)
-	if usage == nil {
-		extraContent = append(extraContent, common.NewMessage("Upstream returned no usage"))
-	}
-	if originUsage != nil {
-		ObserveChannelAffinityUsageCacheByRelayFormat(ctx, billingUsage, relayInfo.GetFinalRequestRelayFormat())
-	}
-
-	adminRejectReason := common.GetContextKeyString(ctx, constant.ContextKeyAdminRejectReason)
+func priceTextUsage(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, billingUsage *dto.Usage) (textQuotaSummary, *billingexpr.TieredResult, bool) {
 	summary := calculateTextQuotaSummary(ctx, relayInfo, billingUsage)
 
 	var tieredResult *billingexpr.TieredResult
-	var tieredTokens billingexpr.TokenParams
 	tieredBillingApplied := false
 	snap := relayInfo.TieredBillingSnapshot
 	// Providers normally estimate missing usage before settlement. Preserve the
@@ -430,10 +419,10 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 	if billingUsage != nil {
 		var tieredUsedVars map[string]bool
-		if snap := relayInfo.TieredBillingSnapshot; snap != nil {
+		if snap != nil {
 			tieredUsedVars = billingexpr.UsedVarsByHash(snap.ExprString, snap.ExprHash)
 		}
-		tieredTokens = BuildTieredTokenParams(billingUsage, summary.IsClaudeUsageSemantic, tieredUsedVars)
+		tieredTokens := BuildTieredTokenParams(billingUsage, summary.IsClaudeUsageSemantic, tieredUsedVars)
 		tieredOk, tieredQuota, tieredRes := TryTieredSettle(relayInfo, tieredTokens)
 		if tieredOk {
 			tieredBillingApplied = true
@@ -446,6 +435,36 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		}
 	}
 
+	return summary, tieredResult, tieredBillingApplied
+}
+
+func (summary *textQuotaSummary) appendCostDetail(other *model.LogOther, relayInfo *relaycommon.RelayInfo, tieredResult *billingexpr.TieredResult) {
+	if !summary.hasBillableUsage() && summary.OriginalToolSurcharge.IsZero() {
+		return
+	}
+	if relayInfo.TieredBillingSnapshot != nil && tieredResult == nil {
+		return
+	}
+	original := summary.OriginalQuota.InexactFloat64()
+	if tieredResult != nil {
+		original = tieredResult.ActualQuotaBeforeGroup + summary.OriginalToolSurcharge.InexactFloat64()
+	}
+	tokenBilling := !summary.FixedPriceBilling && !relayInfo.PriceData.UsePrice && summary.OriginalToolSurcharge.IsZero()
+	appendCostDetail(other, relayInfo, original, summary.Quota, tokenBilling)
+}
+
+func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []*common.Message) {
+	originUsage := usage
+	billingUsage := effectiveBillingUsage(usage)
+	if usage == nil {
+		extraContent = append(extraContent, common.NewMessage("Upstream returned no usage"))
+	}
+	if originUsage != nil {
+		ObserveChannelAffinityUsageCacheByRelayFormat(ctx, billingUsage, relayInfo.GetFinalRequestRelayFormat())
+	}
+
+	adminRejectReason := common.GetContextKeyString(ctx, constant.ContextKeyAdminRejectReason)
+	summary, tieredResult, tieredBillingApplied := priceTextUsage(ctx, relayInfo, billingUsage)
 	for _, item := range summary.ToolSurchargeItems {
 		q := decimal.NewFromFloat(item.Price).
 			Mul(decimal.NewFromInt(int64(item.Count))).
@@ -547,14 +566,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	if tieredBillingApplied {
 		InjectTieredBillingInfo(other, relayInfo, tieredResult)
 	}
-	if (summary.hasBillableUsage() || !summary.OriginalToolSurcharge.IsZero()) && (snap == nil || tieredResult != nil) {
-		original := summary.OriginalQuota.InexactFloat64()
-		if tieredResult != nil {
-			original = tieredResult.ActualQuotaBeforeGroup + summary.OriginalToolSurcharge.InexactFloat64()
-		}
-		tokenBilling := !summary.FixedPriceBilling && !relayInfo.PriceData.UsePrice && summary.OriginalToolSurcharge.IsZero()
-		appendCostDetail(other, relayInfo, original, summary.Quota, tokenBilling)
-	}
+	summary.appendCostDetail(other, relayInfo, tieredResult)
 
 	attachQuotaSaturation(ctx, relayInfo, other)
 

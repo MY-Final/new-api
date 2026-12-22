@@ -4,21 +4,69 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
+	"github.com/go-redis/redis/v8"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestEmptyChatCooldownRedis(t *testing.T) {
+	addr := os.Getenv("TEST_REDIS_ADDR")
+	if addr == "" {
+		t.Skip("test Redis is not configured")
+	}
+	client := redis.NewClient(&redis.Options{Addr: addr})
+	previousRedis, previousClient := common.RedisEnabled, common.RDB
+	common.RedisEnabled, common.RDB = true, client
+	t.Cleanup(func() {
+		common.RedisEnabled, common.RDB = previousRedis, previousClient
+		require.NoError(t, client.Close())
+	})
+	require.NoError(t, i18n.Init())
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	info := &relaycommon.RelayInfo{
+		UserId: 123, OriginModelName: t.TempDir(), RelayMode: relayconstant.RelayModeChatCompletions,
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelId: 319},
+	}
+	prefix := `{"messages":[{"role":"user","content":"` + strings.Repeat("a", 1<<20)
+	body := []byte(prefix + `one"}]}`)
+	key := emptyChatKey(info, body)
+	for range 3 {
+		require.Nil(t, checkEmptyChatCooldown(ctx, key))
+		updateEmptyChat(key, "empty")
+	}
+	require.NoError(t, client.PExpire(t.Context(), key, time.Minute).Err())
+	updateEmptyChat(key, "empty")
+	updateEmptyChat(key, "reset")
+	blocked := checkEmptyChatCooldown(ctx, key)
+	require.NotNil(t, blocked)
+	assert.Equal(t, http.StatusTooManyRequests, blocked.StatusCode)
+	assert.True(t, types.IsSkipRetryError(blocked))
+	assert.LessOrEqual(t, client.PTTL(t.Context(), key).Val(), time.Minute)
+	assert.Nil(t, checkEmptyChatCooldown(ctx, emptyChatKey(info, []byte(prefix+`two"}]}`))))
+	info.UserId++
+	assert.Nil(t, checkEmptyChatCooldown(ctx, emptyChatKey(info, body)))
+	info.UserId--
+	info.OriginModelName += "-other"
+	assert.Nil(t, checkEmptyChatCooldown(ctx, emptyChatKey(info, body)))
+	require.NoError(t, client.PExpire(t.Context(), key, 0).Err())
+	assert.Nil(t, checkEmptyChatCooldown(ctx, key))
+}
 
 // A stream the upstream ends without a single event is refunded only on a
 // channel that does not charge such failures, and it is logged even with

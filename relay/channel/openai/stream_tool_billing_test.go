@@ -208,6 +208,28 @@ func TestOaiRejectsEmptyChatCompletionResponses(t *testing.T) {
 	}
 }
 
+func TestEmptyChatUsageAcrossFrames(t *testing.T) {
+	body := strings.Join([]string{
+		`data: {"choices":[],"usage":{"input_tokens":200,"input_tokens_details":{"cached_tokens":190}}}`,
+		`data: {"choices":[],"usage":{"output_tokens":12,"output_tokens_details":{"reasoning_tokens":11}}}`,
+		`data: {"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0}}`,
+		`data: [DONE]`, "",
+	}, "\n\n")
+	for _, stream := range []bool{false, true} {
+		ctx, _, response, info := newChatCompletionResponseTestContext(t, body, stream)
+		info.ShouldIncludeUsage = false
+		_, apiErr := (&Adaptor{}).DoResponse(ctx, response, info)
+		require.NotNil(t, apiErr)
+		assert.False(t, ctx.Writer.Written())
+		assert.True(t, types.IsSkipRetryError(apiErr))
+		require.NotNil(t, info.EmptyChatUsage)
+		assert.Equal(t, 200, info.EmptyChatUsage.PromptTokens)
+		assert.Equal(t, 190, info.EmptyChatUsage.PromptTokensDetails.CachedTokens)
+		assert.Equal(t, 12, info.EmptyChatUsage.CompletionTokens)
+		assert.Equal(t, 11, info.EmptyChatUsage.CompletionTokenDetails.ReasoningTokens)
+	}
+}
+
 func TestOaiNonStreamCancellationBeforeDelivery(t *testing.T) {
 	c, recorder, resp, info := newChatCompletionResponseTestContext(t, "", false)
 	requestCtx, cancel := context.WithCancel(c.Request.Context())
@@ -546,16 +568,18 @@ func TestOaiStreamDoesNotReplayLastPayload(t *testing.T) {
 	}
 }
 
-func TestOaiStreamBookkeepingOnlyRemainsSafeToRetry(t *testing.T) {
+func TestOaiStreamBookkeepingRetryDependsOnReportedUsage(t *testing.T) {
 	for _, format := range []types.RelayFormat{types.RelayFormatOpenAI, types.RelayFormatClaude, types.RelayFormatGemini} {
 		for _, tc := range []struct {
 			name         string
 			frame        string
 			includeUsage bool
+			skipRetry    bool
 		}{
-			{"role only", `{"choices":[{"index":0,"delta":{"role":"assistant"}}]}`, true},
-			{"usage only", `{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":0,"total_tokens":11}}`, true},
-			{"usage excluded", `{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":0,"total_tokens":11}}`, false},
+			{"role only", `{"choices":[{"index":0,"delta":{"role":"assistant"}}]}`, true, false},
+			{"zero usage", `{"choices":[],"usage":{"prompt_tokens":0,"total_tokens":0}}`, true, false},
+			{"usage only", `{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":0,"total_tokens":11}}`, true, true},
+			{"usage excluded", `{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":0,"total_tokens":11}}`, false, true},
 		} {
 			t.Run(string(format)+" "+tc.name, func(t *testing.T) {
 				c, recorder, resp, info := newChatCompletionResponseTestContext(t, "data: "+tc.frame+"\n\ndata: [DONE]\n\n", true)
@@ -564,8 +588,8 @@ func TestOaiStreamBookkeepingOnlyRemainsSafeToRetry(t *testing.T) {
 				usage, apiErr := OaiStreamHandler(c, info, resp)
 				require.NotNil(t, apiErr)
 				assert.Nil(t, usage)
-				assert.False(t, c.Writer.Written(), "an empty response must leave another channel safe to retry")
-				assert.False(t, types.IsSkipRetryError(apiErr))
+				assert.False(t, c.Writer.Written())
+				assert.Equal(t, tc.skipRetry, types.IsSkipRetryError(apiErr))
 				assert.Empty(t, recorder.Body.String())
 				timing := info.TimingSnapshot()
 				for _, key := range []string{"first_output_received_ms", "first_output_written_ms", "response_completed_ms"} {

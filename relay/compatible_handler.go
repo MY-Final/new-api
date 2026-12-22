@@ -163,6 +163,10 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	} else if newAPIError = requestplugin.Egress(c, info, jsonData); newAPIError != nil {
 		return newAPIError
 	}
+	chatKey := emptyChatKey(info, jsonData)
+	if apiErr := checkEmptyChatCooldown(c, chatKey); apiErr != nil {
+		return apiErr
+	}
 	requestBody, closer, err := relaycommon.NewOutboundJSONBody(jsonData)
 	if err != nil {
 		return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
@@ -184,6 +188,7 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 		httpResp = resp.(*http.Response)
 		info.IsStream = info.IsStream || strings.HasPrefix(httpResp.Header.Get("Content-Type"), "text/event-stream")
 		if httpResp.StatusCode != http.StatusOK {
+			updateEmptyChat(chatKey, "reset")
 			newApiErr := service.RelayErrorHandler(c.Request.Context(), httpResp, false)
 			// reset status code 重置状态码
 			service.ResetStatusCode(newApiErr, statusCodeMappingStr)
@@ -194,6 +199,11 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	usage, newApiErr := adaptor.DoResponse(c, httpResp, info)
 	if newApiErr == nil {
 		newApiErr = WaiveEmptyStreamFailure(c, info)
+	}
+	if info.EmptyChatUsage == nil {
+		updateEmptyChat(chatKey, "reset")
+	} else if c.Request.Context().Err() == nil {
+		updateEmptyChat(chatKey, "empty")
 	}
 	if newApiErr != nil {
 		// reset status code 重置状态码

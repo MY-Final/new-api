@@ -31,14 +31,15 @@ type DashboardSiteStats struct {
 
 type DashboardUsage struct {
 	QuotaData
-	Input          int64    `json:"input_tokens"`
-	Output         int64    `json:"output_tokens"`
-	InputCount     int      `json:"input_count"`
-	InputCacheRead *int64   `json:"input_cache_read_tokens,omitempty"`
-	Upstream       *float64 `json:"upstream_cost_quota,omitempty"`
-	Original       *float64 `json:"original_quota,omitempty"`
-	UpstreamCount  int      `json:"upstream_cost_count,omitempty"`
-	OriginalCount  int      `json:"original_count,omitempty"`
+	Input              int64    `json:"input_tokens"`
+	Output             int64    `json:"output_tokens"`
+	InputCount         int      `json:"input_count"`
+	InputCacheRead     *int64   `json:"input_cache_read_tokens,omitempty"`
+	Upstream           *float64 `json:"upstream_cost_quota,omitempty"`
+	FailedUpstreamCost float64  `json:"failed_upstream_cost_quota,omitempty"`
+	Original           *float64 `json:"original_quota,omitempty"`
+	UpstreamCount      int      `json:"upstream_cost_count,omitempty"`
+	OriginalCount      int      `json:"original_count,omitempty"`
 }
 
 type dashboardBucket struct {
@@ -49,6 +50,10 @@ type dashboardBucket struct {
 type dashboardLogMetadata struct {
 	usageLogOther
 	Admin struct {
+		FailedUsage *struct {
+			Input  int `json:"input_tokens"`
+			Output int `json:"output_tokens"`
+		} `json:"failed_usage"`
 		Billing struct {
 			Upstream *float64 `json:"upstream_cost_quota"`
 			Original *float64 `json:"original_quota"`
@@ -106,7 +111,45 @@ func GetDashboardOverview(ctx context.Context, userID int, admin bool, start, en
 	if err != nil {
 		return nil, nil, err
 	}
+	if admin {
+		err = forEachFailedChatCost(ctx, quotaDataBucketStart(start), end, func(log Log, source string, cost float64) {
+			key := dashboardBucket{quotaDataBucketStart(log.CreatedAt), log.ModelName, source}
+			if groups[key] == nil {
+				groups[key] = &DashboardUsage{QuotaData: QuotaData{ModelName: key.model, CreatedAt: key.hour, BillingSource: key.source}}
+			}
+			groups[key].FailedUpstreamCost += cost
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	return stats, mergeDashboardHistory(groups, dates), nil
+}
+
+func forEachFailedChatCost(ctx context.Context, start, end int64, visit func(Log, string, float64)) error {
+	rows, err := LOG_DB.WithContext(ctx).Model(&Log{}).
+		Where("type = ? AND created_at BETWEEN ? AND ? AND other LIKE ?", LogTypeError, start, end, `%"failed_usage"%`).
+		Select("created_at, COALESCE(channel_id, 0), COALESCE(model_name, ''), other").Rows()
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var log Log
+		if err := rows.Scan(&log.CreatedAt, &log.ChannelId, &log.ModelName, &log.Other); err != nil {
+			return err
+		}
+		var meta dashboardLogMetadata
+		if common.UnmarshalJsonStr(log.Other, &meta) != nil {
+			continue
+		}
+		usage, cost := meta.Admin.FailedUsage, meta.Admin.Billing.Upstream
+		if usage == nil || (usage.Input <= 0 && usage.Output <= 0) || cost == nil || *cost < 0 {
+			continue
+		}
+		visit(log, meta.BillingSource, *cost)
+	}
+	return rows.Err()
 }
 
 func dashboardLogUsage(logs *gorm.DB, admin bool, stats *DashboardOverview) (map[dashboardBucket]*DashboardUsage, error) {

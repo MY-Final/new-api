@@ -188,6 +188,20 @@ func GetChannelProfit(ctx context.Context, start, end int64, source string) ([]*
 		}
 		byChannel[entry.channelID].addConsumption(entry)
 	}
+	err := forEachFailedChatCost(ctx, start, end, func(log Log, billingSource string, cost float64) {
+		if source != "" && source != billingSource {
+			return
+		}
+		item := byChannel[log.ChannelId]
+		if item == nil {
+			item = &ChannelProfit{ID: log.ChannelId}
+			byChannel[log.ChannelId] = item
+		}
+		item.cost = item.cost.Add(decimal.NewFromFloat(cost))
+	})
+	if err != nil {
+		return nil, err
+	}
 	items := make([]*ChannelProfit, 0, len(byChannel))
 	var channels []Channel
 	if err := DB.WithContext(ctx).Select("id", "name").Find(&channels).Error; err != nil {
@@ -205,8 +219,12 @@ func GetChannelProfit(ctx context.Context, start, end int64, source string) ([]*
 		items = append(items, item)
 	}
 	slices.SortFunc(items, func(a, b *ChannelProfit) int {
-		if (a.Covered == 0) != (b.Covered == 0) {
-			return cmp.Compare(b.Covered, a.Covered)
+		missingA, missingB := a.Covered == 0 && a.Cost == 0, b.Covered == 0 && b.Cost == 0
+		if missingA != missingB {
+			if missingA {
+				return 1
+			}
+			return -1
 		}
 		return cmp.Or(cmp.Compare(b.Profit, a.Profit), cmp.Compare(a.ID, b.ID))
 	})
