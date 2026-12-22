@@ -1176,45 +1176,47 @@ type OpenAIResponsesRequest struct {
 }
 
 func (r OpenAIResponsesRequest) MarshalJSON() ([]byte, error) {
+	return kitutil.Marshal(r.JSONPayload())
+}
+
+func (r OpenAIResponsesRequest) JSONPayload() any {
 	type Alias OpenAIResponsesRequest
 	if !IsQwenThinkingBudgetModel(r.Model) {
 		r.ThinkingBudget = nil
 	}
-	return kitutil.Marshal((*Alias)(&r))
+	return (*Alias)(&r)
 }
 
 func (r *OpenAIResponsesRequest) GetTokenCountMeta() *types.TokenCountMeta {
 	var fileMeta = make([]*types.FileMeta, 0)
-	var texts = make([]string, 0)
+	inputs := r.parseInput(kitutil.UnmarshalNoCopy)
+	texts := make([]string, 0, len(inputs)+6)
 
-	if r.Input != nil {
-		inputs := r.ParseInput()
-		for _, input := range inputs {
-			if input.Type == "input_image" {
-				if input.ImageUrl != "" {
-					fileMeta = append(fileMeta, &types.FileMeta{
-						FileType: types.FileTypeImage,
-						Source:   types.NewFileSourceFromData(input.ImageUrl, ""),
-						Detail:   input.Detail,
-					})
-				} else if input.FileID != "" {
-					// An uploaded image reference has no local payload to measure;
-					// reserve the generic file-token estimate and settle on usage.
-					fileMeta = append(fileMeta, &types.FileMeta{
-						FileType: types.FileTypeFile,
-						Source:   types.NewFileSourceFromData(input.FileID, ""),
-					})
-				}
-			} else if input.Type == "input_file" {
-				if input.FileUrl != "" {
-					fileMeta = append(fileMeta, &types.FileMeta{
-						FileType: types.FileTypeFile,
-						Source:   types.NewFileSourceFromData(input.FileUrl, ""),
-					})
-				}
-			} else {
-				texts = append(texts, input.Text)
+	for _, input := range inputs {
+		if input.Type == "input_image" {
+			if input.ImageUrl != "" {
+				fileMeta = append(fileMeta, &types.FileMeta{
+					FileType: types.FileTypeImage,
+					Source:   types.NewFileSourceFromData(input.ImageUrl, ""),
+					Detail:   input.Detail,
+				})
+			} else if input.FileID != "" {
+				// An uploaded image reference has no local payload to measure;
+				// reserve the generic file-token estimate and settle on usage.
+				fileMeta = append(fileMeta, &types.FileMeta{
+					FileType: types.FileTypeFile,
+					Source:   types.NewFileSourceFromData(input.FileID, ""),
+				})
 			}
+		} else if input.Type == "input_file" {
+			if input.FileUrl != "" {
+				fileMeta = append(fileMeta, &types.FileMeta{
+					FileType: types.FileTypeFile,
+					Source:   types.NewFileSourceFromData(input.FileUrl, ""),
+				})
+			}
+		} else {
+			texts = append(texts, input.Text)
 		}
 	}
 
@@ -1306,28 +1308,27 @@ type MediaInput struct {
 //     supported types: input_text, output_text, input_image, input_file
 //   - tool-call items contribute their name, arguments or input, and output as input_text
 func (r *OpenAIResponsesRequest) ParseInput() []MediaInput {
+	return r.parseInput(kitutil.Unmarshal)
+}
+
+func (r *OpenAIResponsesRequest) parseInput(decode func([]byte, any) error) []MediaInput {
 	if r.Input == nil {
 		return nil
 	}
 
 	var mediaInputs []MediaInput
 
-	// Try string first
-	// if str, ok := kitutil.GetJsonType(r.Input); ok {
-	// 	inputs = append(inputs, MediaInput{Type: "input_text", Text: str})
-	// 	return inputs
-	// }
-	if kitutil.GetJsonType(r.Input) == "string" {
+	switch kitutil.GetJsonType(r.Input) {
+	case "string":
 		var str string
-		_ = kitutil.Unmarshal(r.Input, &str)
+		_ = decode(r.Input, &str)
 		mediaInputs = append(mediaInputs, MediaInput{Type: "input_text", Text: str})
-		return mediaInputs
-	}
-
-	// Try array of parts
-	if kitutil.GetJsonType(r.Input) == "array" {
+	case "array":
 		var inputs []Input
-		_ = kitutil.Unmarshal(r.Input, &inputs)
+		_ = decode(r.Input, &inputs)
+		if len(inputs) > 0 {
+			mediaInputs = make([]MediaInput, 0, len(inputs))
+		}
 		for _, input := range inputs {
 			content := input.Content
 			switch input.Type {
@@ -1342,15 +1343,14 @@ func (r *OpenAIResponsesRequest) ParseInput() []MediaInput {
 				mediaInputs = append(mediaInputs, MediaInput{Type: "input_text", Text: input.Name})
 			}
 
-			if kitutil.GetJsonType(content) == "string" {
+			switch kitutil.GetJsonType(content) {
+			case "string":
 				var str string
-				_ = kitutil.Unmarshal(content, &str)
+				_ = decode(content, &str)
 				mediaInputs = append(mediaInputs, MediaInput{Type: "input_text", Text: str})
-			}
-
-			if kitutil.GetJsonType(content) == "array" {
+			case "array":
 				var array []any
-				_ = kitutil.Unmarshal(content, &array)
+				_ = decode(content, &array)
 				for _, itemAny := range array {
 					// Already parsed MediaContent
 					if media, ok := itemAny.(MediaInput); ok {
@@ -1411,5 +1411,8 @@ func (r *OpenAIResponsesRequest) ParseInput() []MediaInput {
 		}
 	}
 
+	if len(mediaInputs) == 0 {
+		return nil
+	}
 	return mediaInputs
 }

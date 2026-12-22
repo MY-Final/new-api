@@ -33,7 +33,11 @@ import {
 import { formatUseTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-import { getFirstResponseTimeColor, getResponseTimeColor } from '../lib/format'
+import {
+  getFirstResponseTimeColor,
+  getLogTiming,
+  getResponseTimeColor,
+} from '../lib/format'
 import type { LogOtherData } from '../types'
 
 /**
@@ -53,7 +57,7 @@ const barColorMap: Record<StatusVariant, string> = {
 interface TimingMetricsCellProps {
   useTimeSec: number
   completionTokens: number
-  frtMs?: number
+  other: LogOtherData | null
   isStream: boolean
   className?: string
   /**
@@ -70,19 +74,31 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
   const { t } = useTranslation()
   const indicator = props.indicator ?? 'bar'
   const showFirstToken = props.isStream
-  const firstTokenSeconds =
-    props.frtMs != null && props.frtMs > 0 ? props.frtMs / 1000 : null
+  const timing = getLogTiming(props.other)
+  const legacyFrt = props.other?.frt
+  const firstMs =
+    timing.firstOutput ??
+    timing.firstResponse ??
+    (legacyFrt != null && legacyFrt > 0 ? legacyFrt : undefined)
+  const firstTokenSeconds = firstMs == null ? null : firstMs / 1000
+  let firstLabel = t('First token')
+  if (timing.firstOutput == null && timing.total != null) {
+    firstLabel =
+      timing.firstResponse == null ? t('Relay FRT') : t('First response')
+  }
+  const totalSeconds =
+    timing.total == null ? props.useTimeSec : timing.total / 1000
   const firstTokenVariant: StatusVariant =
     firstTokenSeconds == null
       ? 'neutral'
       : getFirstResponseTimeColor(firstTokenSeconds)
   const totalTimeVariant = getResponseTimeColor(
-    props.useTimeSec,
+    totalSeconds,
     props.completionTokens
   )
   const firstTokenLabel =
     firstTokenSeconds == null ? t('N/A') : formatUseTime(firstTokenSeconds)
-  const totalTimeLabel = formatUseTime(props.useTimeSec)
+  const totalTimeLabel = formatUseTime(totalSeconds)
 
   const labels = (
     <div
@@ -103,9 +119,7 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
               )}
             />
           )}
-          <span className='text-muted-foreground shrink-0'>
-            {t('First token')}
-          </span>
+          <span className='text-muted-foreground shrink-0'>{firstLabel}</span>
           <span className={cn('tabular-nums', textColorMap[firstTokenVariant])}>
             {firstTokenLabel}
           </span>
@@ -121,11 +135,21 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
             )}
           />
         )}
-        <span className='text-muted-foreground shrink-0'>{t('Duration')}</span>
+        <span className='text-muted-foreground shrink-0'>
+          {timing.total == null ? t('Duration') : t('Total time')}
+        </span>
         <span className={cn('tabular-nums', textColorMap[totalTimeVariant])}>
           {totalTimeLabel}
         </span>
       </div>
+      {timing.beforeRelay != null && (
+        <div className='text-muted-foreground flex items-baseline gap-1.5'>
+          <span>{t('Pre-relay')}</span>
+          <span className='tabular-nums'>
+            {formatUseTime(timing.beforeRelay / 1000)}
+          </span>
+        </div>
+      )}
     </div>
   )
 

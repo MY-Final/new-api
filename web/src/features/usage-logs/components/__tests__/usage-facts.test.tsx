@@ -26,6 +26,7 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
+import { TimingMetricsCell } from '../timing-metrics-cell'
 import { UsageSourceNotice } from '../usage-source-notice'
 
 const i18nKeys = {
@@ -69,7 +70,11 @@ function makeLog(other: LogOtherData): UsageLog {
   }
 }
 
-function renderDetails(other: LogOtherData, promptTokens = 0): QueryClient {
+function renderDetails(
+  other: LogOtherData,
+  promptTokens = 0,
+  admin = false
+): QueryClient {
   useSystemConfigStore.getState().setConfig({
     currency: {
       displayInCurrency: true,
@@ -95,7 +100,7 @@ function renderDetails(other: LogOtherData, promptTokens = 0): QueryClient {
     <QueryClientProvider client={queryClient}>
       <DetailsDialog
         log={{ ...makeLog(other), prompt_tokens: promptTokens }}
-        isAdmin={false}
+        isAdmin={admin}
         isRoot={false}
         open
         onOpenChange={() => undefined}
@@ -108,6 +113,115 @@ function renderDetails(other: LogOtherData, promptTokens = 0): QueryClient {
 function rowValue(label: string): string | null {
   return screen.getByText(label).nextElementSibling?.textContent ?? null
 }
+
+test.each(['bar', 'dot'] as const)(
+  'shows total, pre-relay and legacy FRT with the %s indicator',
+  (indicator) => {
+    render(
+      <TimingMetricsCell
+        indicator={indicator}
+        isStream
+        useTimeSec={27}
+        completionTokens={487}
+        other={{
+          frt: 20256,
+          admin_info: {
+            timing: {
+              offsets_from: 'request_entry',
+              relay_start_ms: 18208,
+              elapsed_at_log_ms: 45113,
+            },
+          },
+        }}
+      />
+    )
+    expect(screen.getByText('Total time').parentElement).toHaveTextContent(
+      '45.1s'
+    )
+    expect(screen.getByText('Pre-relay').parentElement).toHaveTextContent(
+      '18.2s'
+    )
+    expect(screen.getByText('Relay FRT').parentElement).toHaveTextContent(
+      '20.3s'
+    )
+  }
+)
+
+test('distinguishes the first event from actual output in personal logs', () => {
+  const other = { frt: 20256, first_response_ms: 38460, total_time_ms: 45113 }
+  const props = { isStream: true, useTimeSec: 27, completionTokens: 487 }
+  const view = render(<TimingMetricsCell {...props} other={other} />)
+  expect(screen.getByText('First response').parentElement).toHaveTextContent(
+    '38.5s'
+  )
+  expect(screen.getByText('Total time').parentElement).toHaveTextContent(
+    '45.1s'
+  )
+  expect(screen.queryByText('Pre-relay')).not.toBeInTheDocument()
+  view.rerender(
+    <TimingMetricsCell
+      {...props}
+      other={{ ...other, first_output_ms: 39100, relay_start_ms: 18208 }}
+    />
+  )
+  expect(screen.getByText('Pre-relay').parentElement).toHaveTextContent('18.2s')
+  expect(screen.getByText('First token').parentElement).toHaveTextContent(
+    '39.1s'
+  )
+})
+
+test('shows measured stages and prefers completion over the log timestamp', () => {
+  const queryClient = renderDetails(
+    {
+      admin_info: {
+        timing: {
+          offsets_from: 'request_entry',
+          relay_start_ms: 18208,
+          response_completed_ms: 45113,
+          elapsed_at_log_ms: 49240,
+          request_body_ms: 18010,
+          request_body_bytes: 4000000,
+          request_body_wire_bytes: 800000,
+          request_body_json_ms: 7,
+          channel_select_ms: 0,
+          token_estimate_text_bytes: 3000000,
+          token_estimate_cached_bytes: 2700000,
+          upstream_wait_ms: 12340,
+        },
+      },
+    },
+    0,
+    true
+  )
+  expect(rowValue('Total time')).toBe('45.1s')
+  expect(rowValue('Pre-relay')).toBe('18.2s')
+  expect(rowValue('JSON validation')).toBe('7 ms')
+  expect(rowValue('Channel selection')).toBe('0 ms')
+  expect(rowValue('Local token count cache')).toBe('2.7 MB / 3 MB')
+  expect(rowValue('Request body')).toBe('4 MB')
+  expect(rowValue('Upload size')).toBe('800 KB')
+  expect(rowValue('Upstream wait')).toBe('12.3s')
+  queryClient.clear()
+})
+
+test('omits invalid or non-entry timing offsets in log details', () => {
+  const queryClient = renderDetails(
+    {
+      admin_info: {
+        timing: {
+          offsets_from: 'request_start',
+          relay_start_ms: 10,
+          elapsed_at_log_ms: 1050,
+        },
+      },
+    },
+    0,
+    true
+  )
+  expect(screen.queryByText('Total time')).not.toBeInTheDocument()
+  expect(screen.queryByText('Pre-relay')).not.toBeInTheDocument()
+  queryClient.clear()
+})
 
 test('shows the recorded request and response models in log details', () => {
   const queryClient = renderDetails({

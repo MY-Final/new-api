@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strings"
@@ -713,7 +714,8 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if lifetime := info.ResponsesStreamLifetime; lifetime != nil && lifetime.Disconnected() {
 		return nil, types.NewError(lifetime.ClientError(), types.ErrorCodeDoRequestFailed, types.ErrOptionWithSkipRetry())
 	}
-	info.MarkUpstreamRequestStarted()
+	trace := info.MarkUpstreamRequestStarted()
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 	resp, err := relayClient.Do(req)
 	if err != nil {
 		// A url.Error quotes the request URL, whose query may carry a

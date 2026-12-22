@@ -4,12 +4,25 @@ import (
 	"compress/gzip"
 	"io"
 	"net/http"
+	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/andybalholm/brotli"
 	"github.com/gin-gonic/gin"
 	"github.com/klauspost/compress/zstd"
 )
+
+type compressedRequestBody struct {
+	io.ReadCloser
+	timing *common.RequestTiming
+}
+
+func (body compressedRequestBody) Read(buffer []byte) (int, error) {
+	count, err := body.ReadCloser.Read(buffer)
+	body.timing.WireBytes += int64(count)
+	return count, err
+}
 
 type readCloser struct {
 	io.Reader
@@ -41,9 +54,17 @@ func DecompressRequestMiddleware() gin.HandlerFunc {
 		}
 		decompressed := false
 
-		switch c.GetHeader("Content-Encoding") {
+		encoding := c.GetHeader("Content-Encoding")
+		if encoding == "gzip" || encoding == "br" || encoding == "zstd" {
+			timing := common.RequestTimingFor(c)
+			timing.ContentEncoding = encoding
+			origBody = compressedRequestBody{ReadCloser: origBody, timing: timing}
+		}
+		switch encoding {
 		case "gzip":
+			started := time.Now()
 			gzipReader, err := gzip.NewReader(origBody)
+			common.RequestTimingFor(c).BodyRead += time.Since(started)
 			if err != nil {
 				_ = origBody.Close()
 				c.AbortWithStatus(http.StatusBadRequest)

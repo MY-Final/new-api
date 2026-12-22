@@ -84,6 +84,33 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 	assert.NotContains(t, snapshot, "response_completed_ms")
 }
 
+func TestTimingRetryDropsUpstreamStagesButKeepsRequestMetrics(t *testing.T) {
+	entry := time.Now()
+	info := &RelayInfo{StartTime: entry, timing: &relayTiming{
+		entry: entry, entrySource: "request_entry", relayStarted: entry.Add(time.Second),
+		ingress:           common.RequestTiming{BodyStored: true, BodyBytes: 1024, WireBytes: 121, BodyRead: time.Second},
+		upstreamRequested: entry.Add(2 * time.Second),
+		firstResponse:     entry.Add(9 * time.Second),
+		exchange:          &exchangeTiming{connected: entry.Add(3 * time.Second), written: entry.Add(5 * time.Second), firstByte: entry.Add(8 * time.Second)},
+	}}
+	info.RecordTokenEstimate(100 * time.Millisecond)
+	info.RecordRequestBuild(50 * time.Millisecond)
+	first := info.TimingSnapshot()
+	assert.Equal(t, 1000.0, first["upstream_connect_ms"])
+	assert.Equal(t, 2000.0, first["upstream_upload_ms"])
+	assert.Equal(t, 3000.0, first["upstream_wait_ms"])
+	assert.Equal(t, 50.0, first["request_build_ms"])
+	info.beginTimingAttempt(2, 319)
+	retry := info.TimingSnapshot()
+	assert.Equal(t, 100.0, retry["token_estimate_ms"])
+	assert.Equal(t, int64(1024), retry["request_body_bytes"])
+	assert.Equal(t, int64(121), retry["request_body_wire_bytes"])
+	assert.Equal(t, 1000.0, retry["request_body_ms"])
+	for _, field := range []string{"request_build_ms", "upstream_connect_ms", "upstream_upload_ms", "upstream_wait_ms", "first_response_ms"} {
+		assert.NotContains(t, retry, field)
+	}
+}
+
 func TestRelayTimingCapturesEntryAndConcurrentFirstOutputOnce(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())

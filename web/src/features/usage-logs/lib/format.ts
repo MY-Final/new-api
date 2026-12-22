@@ -37,6 +37,34 @@ import { buildQuotaAuditOperation } from './quota-audit-operation'
 
 export { normalizeTierLabel }
 
+export function measuredTime(value?: number): number | undefined {
+  return value != null && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined
+}
+
+export function getLogTiming(other: LogOtherData | null | undefined) {
+  const timing = other?.admin_info?.timing
+  const stages = timing?.offsets_from === 'request_entry' ? timing : undefined
+  const total =
+    measuredTime(stages?.response_completed_ms) ??
+    measuredTime(other?.total_time_ms) ??
+    measuredTime(stages?.elapsed_at_log_ms)
+  return {
+    stages,
+    total,
+    beforeRelay:
+      measuredTime(other?.relay_start_ms) ??
+      measuredTime(stages?.relay_start_ms),
+    firstResponse:
+      measuredTime(other?.first_response_ms) ??
+      measuredTime(stages?.first_response_ms),
+    firstOutput:
+      measuredTime(other?.first_output_ms) ??
+      measuredTime(stages?.first_output_written_ms),
+  }
+}
+
 export function logChargeQuota(
   quota: number,
   other: LogOtherData | null

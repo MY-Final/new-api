@@ -212,11 +212,39 @@ export type RequestPluginAdminStep = {
   findings?: { rule: string; category?: string; count: number }[]
 }
 
+export interface RelayTiming {
+  offsets_from?: string
+  relay_start_ms?: number
+  first_response_ms?: number
+  first_output_written_ms?: number
+  response_completed_ms?: number
+  elapsed_at_log_ms?: number
+  request_body_bytes?: number
+  request_body_wire_bytes?: number
+  request_body_encoding?: string
+  request_body_disk?: boolean
+  request_body_ms?: number
+  request_body_json_ms?: number
+  channel_select_ms?: number
+  token_estimate_ms?: number
+  token_estimate_text_bytes?: number
+  token_estimate_cached_bytes?: number
+  request_build_ms?: number
+  upstream_connect_ms?: number
+  upstream_upload_ms?: number
+  upstream_wait_ms?: number
+}
+
 export interface LogOtherData {
+  total_time_ms?: number
+  relay_start_ms?: number
+  first_response_ms?: number
+  first_output_ms?: number
   refund_kind?: string
   original_request_id?: string
   financial_operation_id?: number
   admin_info?: {
+    timing?: RelayTiming
     billing_detail?: {
       original_quota: number
       upstream_cost_quota?: number

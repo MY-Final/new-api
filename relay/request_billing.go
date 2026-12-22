@@ -3,6 +3,7 @@ package relay
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -34,6 +35,7 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.N
 			types.ErrOptionWithSkipRetry(),
 		)
 	}
+	estimateStarted := time.Now()
 	meta := &types.TokenCountMeta{TokenType: types.TokenTypeTokenizer}
 	if info.Request != nil && constant.CountToken {
 		meta = info.Request.GetTokenCountMeta()
@@ -52,6 +54,7 @@ func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.N
 	}
 
 	tokens, err := service.EstimateRequestToken(c, meta, info)
+	info.RecordTokenEstimate(time.Since(estimateStarted))
 	if err != nil {
 		return types.NewError(err, types.ErrorCodeCountTokenFailed)
 	}
@@ -89,11 +92,11 @@ func PrepareSelectedGroupBilling(c *gin.Context, info *relaycommon.RelayInfo) *t
 	if err := helper.PrepareSubscriptionRequest(c, info); err != nil {
 		return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
-	var meta *types.TokenCountMeta
-	if info.Request != nil {
+	meta := &types.TokenCountMeta{}
+	if request, ok := info.Request.(*dto.OpenAIResponsesRequest); ok {
+		meta.MaxTokens = int(lo.FromPtr(request.MaxOutputTokens))
+	} else if info.Request != nil {
 		meta = info.Request.GetTokenCountMeta()
-	} else {
-		meta = &types.TokenCountMeta{}
 	}
 	return reserveRequestBilling(c, info, info.GetEstimatePromptTokens(), meta)
 }

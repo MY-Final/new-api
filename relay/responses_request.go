@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -34,9 +36,26 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		)
 	}
 
-	request, err := common.DeepCopy(req)
-	if err != nil {
-		return nil, nil, nil, types.NewError(fmt.Errorf("failed to copy responses request: %w", err), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+	started := time.Now()
+	defer func() { info.RecordRequestBuild(time.Since(started)) }()
+	passThrough := model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled
+	if req == nil {
+		return nil, nil, nil, types.NewError(fmt.Errorf("failed to copy responses request: copy source cannot be nil"), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+	}
+	base := *req
+	request := &base
+	if !passThrough {
+		if info.ApiType == constant.APITypeOpenAI {
+			base.Input = nil
+		}
+		var err error
+		request, err = common.DeepCopy(&base)
+		if err != nil {
+			return nil, nil, nil, types.NewError(fmt.Errorf("failed to copy responses request: %w", err), types.ErrorCodeInvalidRequest, types.ErrOptionWithSkipRetry())
+		}
+		if info.ApiType == constant.APITypeOpenAI {
+			request.Input = req.Input[:len(req.Input):len(req.Input)]
+		}
 	}
 	if err := helper.ModelMappedHelper(c, info, request); err != nil {
 		return nil, nil, nil, types.NewError(err, types.ErrorCodeChannelModelMappedError, types.ErrOptionWithSkipRetry())
@@ -50,65 +69,58 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		return nil, nil, nil, types.NewError(fmt.Errorf("invalid api type: %d", info.ApiType), types.ErrorCodeInvalidApiType, types.ErrOptionWithSkipRetry())
 	}
 	adaptor.Init(info)
-	var jsonData []byte
-	var apiErr *types.NewAPIError
-	passThrough := model_setting.GetGlobalSettings().PassThroughRequestEnabled || info.ChannelSetting.PassThroughBodyEnabled
 	if passThrough {
 		storage, err := common.GetBodyStorage(c)
 		if err != nil {
 			return nil, nil, nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
 		}
-		jsonData, err = storage.Bytes()
-		if err != nil {
-			return nil, nil, nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
+		if err := helper.ValidateSubscriptionRequestBudget(info, storage.Size()); err != nil {
+			return nil, nil, nil, types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 		}
-	} else {
-		convertedRequest, err := adaptor.ConvertOpenAIResponsesRequest(c, info, *request)
-		if err != nil {
-			return nil, nil, nil, newConvertRequestFailedError(c, info, err)
-		}
-		relaycommon.AppendRequestConversionFromRequest(info, convertedRequest)
-		jsonData, err = common.Marshal(convertedRequest)
-		if err != nil {
-			return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
-		}
-		jsonData, err = relaycommon.RemoveDisabledFields(jsonData, info.ChannelOtherSettings, info.ChannelSetting.PassThroughBodyEnabled)
-		if err != nil {
-			return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
-		}
-		if jsonData, apiErr = requestplugin.Outbound(c, info, jsonData); apiErr != nil {
+		if apiErr := requestplugin.PassThrough(c, info, storage); apiErr != nil {
 			return nil, nil, nil, apiErr
 		}
-		if len(info.ParamOverride) > 0 {
-			jsonData, err = relaycommon.ApplyParamOverrideWithRelayInfo(jsonData, info)
-			if err != nil {
-				return nil, nil, nil, newAPIErrorFromParamOverride(err)
-			}
-		}
-		logger.LogDebug(c, "requestBody: %s", jsonData)
+		body := common.NewReplayableBodyReader(storage)
+		return adaptor, body, body, nil
 	}
-	if !passThrough {
-		if finalizer, ok := adaptor.(relaychannel.ResponsesRequestFinalizer); ok {
-			jsonData, err = finalizer.FinalizeResponsesRequest(info, jsonData)
-			if err != nil {
-				return nil, nil, nil, newConvertRequestFailedError(c, info, err)
-			}
+	convertedRequest, err := adaptor.ConvertOpenAIResponsesRequest(c, info, *request)
+	if err != nil {
+		return nil, nil, nil, newConvertRequestFailedError(c, info, err)
+	}
+	relaycommon.AppendRequestConversionFromRequest(info, convertedRequest)
+	if payload, ok := convertedRequest.(dto.OpenAIResponsesRequest); ok {
+		convertedRequest = payload.JSONPayload()
+	}
+	jsonData, err := common.Marshal(convertedRequest)
+	if err != nil {
+		return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+	}
+	jsonData, err = relaycommon.RemoveDisabledFields(jsonData, info.ChannelOtherSettings, info.ChannelSetting.PassThroughBodyEnabled)
+	if err != nil {
+		return nil, nil, nil, types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+	}
+	var apiErr *types.NewAPIError
+	if jsonData, apiErr = requestplugin.Outbound(c, info, jsonData); apiErr != nil {
+		return nil, nil, nil, apiErr
+	}
+	if len(info.ParamOverride) > 0 {
+		jsonData, err = relaycommon.ApplyParamOverrideWithRelayInfo(jsonData, info)
+		if err != nil {
+			return nil, nil, nil, newAPIErrorFromParamOverride(err)
+		}
+	}
+	logger.LogDebug(c, "requestBody: %s", jsonData)
+	if finalizer, ok := adaptor.(relaychannel.ResponsesRequestFinalizer); ok {
+		jsonData, err = finalizer.FinalizeResponsesRequest(info, jsonData)
+		if err != nil {
+			return nil, nil, nil, newConvertRequestFailedError(c, info, err)
 		}
 	}
 	jsonData, billingErr := FinalizeSubscriptionRequestBilling(c, info, jsonData)
 	if billingErr != nil {
 		return nil, nil, nil, billingErr
 	}
-	if passThrough {
-		storage, err := common.CreateBodyStorage(jsonData)
-		if err != nil {
-			return nil, nil, nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
-		}
-		defer storage.Close()
-		if apiErr = requestplugin.PassThrough(c, info, storage); apiErr != nil {
-			return nil, nil, nil, apiErr
-		}
-	} else if apiErr = requestplugin.Egress(c, info, jsonData); apiErr != nil {
+	if apiErr = requestplugin.Egress(c, info, jsonData); apiErr != nil {
 		return nil, nil, nil, apiErr
 	}
 

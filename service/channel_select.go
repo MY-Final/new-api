@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -338,6 +339,14 @@ type ChannelSelectError struct {
 // filters. The group the channel was chosen from is returned for auto-group
 // callers. The caller still applies SetupContextForSelectedChannel.
 func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam) (*model.Channel, string, *ChannelSelectError) {
+	if c != nil && common.GetContextKeyTime(c, constant.ContextKeyRelayStartTime).IsZero() {
+		timing := common.RequestTimingFor(c)
+		started := time.Now()
+		defer func() {
+			timing.ChannelSelect += time.Since(started)
+			timing.ChannelSelected = true
+		}()
+	}
 	constraints := GetChannelConstraints(c)
 	if pin, found, overridden := constraints.ResolvedPin(); found {
 		for _, lost := range overridden {

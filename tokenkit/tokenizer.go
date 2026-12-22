@@ -1,6 +1,7 @@
 package tokenkit
 
 import (
+	"iter"
 	"strings"
 	"sync"
 	"unicode"
@@ -21,6 +22,33 @@ var (
 // piece. Cutting longer runs keeps counting linear; ordinary text has no such
 // runs, and a cut changes the count only inside the run (under 0.5% for CJK).
 const maxRunBytes = 1024
+
+func CountableTextBlocks(model, text string, minBytes int) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if minBytes <= 0 || ModelFamily(model) != FamilyOpenAI {
+			yield(text)
+			return
+		}
+		start := 0
+		for offset := minBytes - 1; offset < len(text); {
+			distance := strings.IndexByte(text[offset:], '\n')
+			if distance < 0 {
+				break
+			}
+			offset += distance + 1
+			next, _ := utf8.DecodeRuneInString(text[offset:])
+			if !unicode.IsLetter(next) && !unicode.IsDigit(next) {
+				continue
+			}
+			if !yield(text[start:offset]) {
+				return
+			}
+			start = offset
+			offset = start + minBytes - 1
+		}
+		yield(text[start:])
+	}
+}
 
 // Count returns the token count of text for model. GPT and o-series models
 // are counted with their tiktoken encoding; other models use Estimate.

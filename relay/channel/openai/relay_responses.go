@@ -76,6 +76,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	accumulator := service.NewResponsesUsageAccumulator(info)
 	lifetime := info.ResponsesStreamLifetime
+	outputWritten := false
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 
@@ -90,6 +91,10 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			data = string(rewriteSGLangResponsesCreatedAt(info, []byte(data), "response.created_at", streamResponse.Response.CreatedAt))
 		}
 		accumulator.Observe(&streamResponse, common.StringToByteSlice(data))
+		firstOutput := !outputWritten && streamResponse.Delta != "" && (streamResponse.Type == "response.output_text.delta" || streamResponse.Type == "response.function_call_arguments.delta" || streamResponse.Type == "response.refusal.delta")
+		if firstOutput {
+			info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
+		}
 		delivered := lifetime == nil || !lifetime.Disconnected()
 		if delivered {
 			if err := helper.ResponseChunkData(c, streamResponse, data); err != nil {
@@ -99,6 +104,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				}
 				lifetime.Disconnect(err)
 				delivered = false
+			} else if firstOutput {
+				info.MarkFirstOutputWritten()
+				outputWritten = true
 			}
 		}
 		if lifetime != nil && lifetime.Disconnected() {
@@ -119,6 +127,11 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	common.SetContextKey(c, constant.ContextKeyResponseStreamStatus, info.StreamStatus)
 	info.StreamStatus.RequireTerminal()
+	if info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted) &&
+		info.StreamStatus.IsNormalEnd() && !info.StreamStatus.HasErrors() && c.Request.Context().Err() == nil &&
+		(lifetime == nil || !lifetime.Disconnected()) {
+		info.MarkResponseCompleted()
+	}
 	return accumulator.Finish(), nil
 }
 

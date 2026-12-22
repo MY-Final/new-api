@@ -70,11 +70,18 @@ import {
 import { pluginUsageSchema } from '@/features/pricing/lib/plugin-pricing'
 import { PolicyDecisionRecord } from '@/features/system-settings/request-policies/decision-record'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
+import { toIntlLocale } from '@/i18n/languages'
 import {
   formatBillingCurrencyFromUSD,
   getCurrencyDisplay,
 } from '@/lib/currency'
-import { formatLogQuota, formatTokens, formatUseTime } from '@/lib/format'
+import {
+  formatBytes,
+  formatLogQuota,
+  formatNumber,
+  formatTokens,
+  formatUseTime,
+} from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
@@ -93,7 +100,9 @@ import {
   hasAnyCacheTokens,
   isViolationFeeLog,
   getFirstResponseTimeColor,
+  getLogTiming,
   getResponseTimeColor,
+  measuredTime,
   getReasoningEffortVariant,
   logTokenName,
   renderAuditContent,
@@ -639,6 +648,101 @@ interface DetailsDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+function RequestTimingDetails(props: {
+  other: LogOtherData | null
+  log: UsageLog
+  isAdmin: boolean
+}) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const timing = getLogTiming(props.other)
+  const stages = props.isAdmin ? timing.stages : undefined
+  const durations: [string, number | undefined][] = [
+    [t('Total time'), timing.total],
+    [t('First response'), timing.firstResponse],
+    [t('First output written'), timing.firstOutput],
+    [t('Pre-relay'), timing.beforeRelay],
+    [t('Request body read'), stages?.request_body_ms],
+    [t('JSON validation'), stages?.request_body_json_ms],
+    [t('Channel selection'), stages?.channel_select_ms],
+    [t('Token estimation'), stages?.token_estimate_ms],
+    [t('Request preparation'), stages?.request_build_ms],
+    [t('Upstream connection'), stages?.upstream_connect_ms],
+    [t('Upstream upload'), stages?.upstream_upload_ms],
+    [t('Upstream wait'), stages?.upstream_wait_ms],
+  ]
+  const frt = props.other?.frt
+  const bodyBytes = stages?.request_body_bytes
+  const wireBytes = stages?.request_body_wire_bytes
+  const textBytes = stages?.token_estimate_text_bytes
+  const cachedBytes = stages?.token_estimate_cached_bytes
+  return (
+    <DetailSection label={t('Timing')}>
+      {durations.map(([label, value]) => {
+        const ms = measuredTime(value)
+        if (ms == null) return null
+        return (
+          <DetailRow
+            key={label}
+            label={label}
+            mono
+            value={
+              ms < 1000
+                ? t('{{value}} ms', { value: formatNumber(ms, locale) })
+                : formatUseTime(ms / 1000)
+            }
+          />
+        )
+      })}
+      {bodyBytes != null && Number.isFinite(bodyBytes) && bodyBytes >= 0 && (
+        <DetailRow
+          label={t('Request body')}
+          value={formatBytes(bodyBytes, locale)}
+        />
+      )}
+      {wireBytes != null && Number.isFinite(wireBytes) && wireBytes >= 0 && (
+        <DetailRow
+          label={t('Upload size')}
+          value={[formatBytes(wireBytes, locale), stages?.request_body_encoding]
+            .filter(Boolean)
+            .join(' · ')}
+        />
+      )}
+      {typeof stages?.request_body_disk === 'boolean' && (
+        <DetailRow
+          label={t('Storage')}
+          value={
+            stages.request_body_disk
+              ? t('Request Body Disk Cache')
+              : t('Request Body Memory Cache')
+          }
+        />
+      )}
+      {textBytes != null &&
+        Number.isFinite(textBytes) &&
+        textBytes > 0 &&
+        cachedBytes != null &&
+        Number.isFinite(cachedBytes) &&
+        cachedBytes >= 0 &&
+        cachedBytes <= textBytes && (
+          <DetailRow
+            label={t('Local token count cache')}
+            value={`${formatBytes(cachedBytes, locale)} / ${formatBytes(textBytes, locale)}`}
+          />
+        )}
+      {props.log.use_time > 0 && (
+        <DetailRow
+          label={t('Relay duration')}
+          value={formatUseTime(props.log.use_time)}
+        />
+      )}
+      {props.log.is_stream && frt != null && frt > 0 && (
+        <DetailRow label={t('Relay FRT')} value={formatUseTime(frt / 1000)} />
+      )}
+    </DetailSection>
+  )
+}
+
 export function DetailsDialog(props: DetailsDialogProps) {
   const [refundOpen, setRefundOpen] = useState(false)
   const { t } = useTranslation()
@@ -666,6 +770,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
   )
   const hasAudioTokens = other?.ws || other?.audio
   const showTiming = isTimingLogType(props.log.type)
+  const hasEntryTiming = showTiming && getLogTiming(other).total != null
   const showAdminIp =
     !!props.log.ip && (showTiming || (props.isAdmin && isTopup))
   const adminInfo = other?.admin_info
@@ -897,7 +1002,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
             />
           )}
 
-          {showTiming && props.log.use_time > 0 && (
+          {showTiming && !hasEntryTiming && props.log.use_time > 0 && (
             <DetailRow
               label={t('Response Time')}
               value={
@@ -933,6 +1038,14 @@ export function DetailsDialog(props: DetailsDialogProps) {
             />
           )}
         </div>
+
+        {hasEntryTiming && (
+          <RequestTimingDetails
+            log={props.log}
+            other={other}
+            isAdmin={props.isAdmin}
+          />
+        )}
 
         {/* Request conversion (admin only, not for refund) */}
         {showConversion && (

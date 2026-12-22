@@ -46,6 +46,23 @@ func NormalizeRelayPath(path string) string {
 	return path
 }
 
+type RequestTiming struct {
+	BodyRead, BodyJSON, ChannelSelect        time.Duration
+	BodyBytes, WireBytes                     int64
+	ContentEncoding                          string
+	Disk                                     bool
+	BodyStored, JSONScanned, ChannelSelected bool
+}
+
+func RequestTimingFor(c *gin.Context) *RequestTiming {
+	if timing, ok := GetContextKeyType[*RequestTiming](c, constant.ContextKeyRequestTiming); ok {
+		return timing
+	}
+	timing := &RequestTiming{}
+	SetContextKey(c, constant.ContextKeyRequestTiming, timing)
+	return timing
+}
+
 func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 	// 首先检查是否有 BodyStorage 缓存
 	if storage, exists := c.Get(KeyBodyStorage); exists && storage != nil {
@@ -85,7 +102,9 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 	contentLength := c.Request.ContentLength
 
 	// 使用新的存储系统
+	started := time.Now()
 	storage, err := CreateBodyStorageFromReader(c.Request.Body, contentLength, maxBytes)
+	elapsed := time.Since(started)
 	_ = c.Request.Body.Close()
 
 	if err != nil {
@@ -96,6 +115,14 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 		return nil, err
 	}
 
+	timing := RequestTimingFor(c)
+	timing.BodyRead += elapsed
+	timing.BodyStored = true
+	timing.BodyBytes = storage.Size()
+	timing.Disk = storage.IsDisk()
+	if timing.ContentEncoding == "" {
+		timing.WireBytes = storage.Size()
+	}
 	// 缓存存储对象
 	c.Set(KeyBodyStorage, storage)
 

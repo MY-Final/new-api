@@ -39,6 +39,8 @@ func TestJSONModelRoutingUsesReadersForDiskBodies(t *testing.T) {
 	large := strings.Repeat("image-data", 32<<10)
 	prefix := `{"model":"model-a",`
 	acrossRead := prefix + strings.Repeat(" ", (64<<10)-len(prefix)-3) + `"\u006d\u006f\u0064\u0065\u006c":"model-b"}`
+	input := `{"input":"`
+	escapedQuote := input + strings.Repeat("x", (64<<10)-len(input)-1) + `\",\"model\":false","model":"model-a","group":"g"}`
 	for _, disk := range []bool{false, true} {
 		storageName := "memory"
 		if disk {
@@ -51,6 +53,11 @@ func TestJSONModelRoutingUsesReadersForDiskBodies(t *testing.T) {
 			}{
 				{"large body", `{"model":"model-a","group":"g","stream":true,"background":false,"input":"` + large + `"}`, "model-a", "g", ""},
 				{"fields after payload", `{"input":"` + large + `","model":"model-a","group":"g"}`, "model-a", "g", ""},
+				{"escaped quote split across reads", escapedQuote, "model-a", "g", ""},
+				{"long group", `{"model":"a","group":"` + large + `"}`, "a", large, ""},
+				{"long key padding", `{"model"` + strings.Repeat(" ", 70000) + `:"a","model":"b"}`, "", "", "model must be provided once"},
+				{"null fields", `{"model":null,"group":null}`, "", "", ""},
+				{"invalid document before duplicate error", `{"model":0,"model":1}{}`, "", "", "invalid JSON request body"},
 				{"escaped model key", `{"\u006d\u006f\u0064\u0065\u006c":"model-a"}`, "model-a", "", ""},
 				{"nested models", `{"model":"model-a","nested":[{"model":"x"},{"model":"y"}],"text":"\"model\":false"}`, "model-a", "", ""},
 				{"long unrelated key", `{"` + large + `":"x","model":"model-a"}`, "model-a", "", ""},
@@ -96,6 +103,40 @@ func TestJSONModelRoutingUsesReadersForDiskBodies(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestRoutingFieldsFollowReplacedRequestBody(t *testing.T) {
+	previous := common.GetDiskCacheConfig()
+	t.Cleanup(func() { common.SetDiskCacheConfig(previous) })
+	for _, disk := range []bool{false, true} {
+		common.SetDiskCacheConfig(common.DiskCacheConfig{Enabled: disk, ThresholdMB: 0, MaxSizeMB: 32, Path: t.TempDir()})
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		ctx.Request.Header.Set("Content-Type", "application/json")
+		for _, key := range []string{"initial", "rewritten"} {
+			payload := `{"input":[{"model":"nested","stream":false}],"model":"m","group":"g","stream":true,"background":"true","prompt\u005fcache_key":"` + key + `","other":{"key":"extra"}}`
+			storage, err := common.CreateBodyStorage([]byte(payload))
+			require.NoError(t, err)
+			ctx.Set(common.KeyBodyStorage, storage)
+			request, err := getModelFromRequest(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, ModelRequest{Model: "m", Group: "g"}, *request)
+			stream, background := jsonBodyBoolFlags(ctx)
+			assert.True(t, stream)
+			assert.False(t, background)
+			values, err := common.ReadBodyJSONFields(storage, "prompt_cache_key")
+			require.NoError(t, err)
+			assert.Equal(t, key, values[0].String())
+			assert.Equal(t, strings.Index(payload, `"`+key+`"`), values[0].Index)
+			values, err = common.ReadBodyJSONFields(storage, "other.key")
+			require.NoError(t, err)
+			assert.Equal(t, "extra", values[0].String())
+			replayed, err := io.ReadAll(ctx.Request.Body)
+			require.NoError(t, err)
+			assert.Equal(t, payload, string(replayed))
+			common.CleanupBodyStorage(ctx)
+		}
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/MoeForge/moego/ojson"
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
+	"github.com/samber/lo"
 )
 
 type ThinkingContentInfo struct {
@@ -685,8 +686,9 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 		entrySource = "request_start"
 	}
 	relayStart := common.GetContextKeyTime(c, constant.ContextKeyRelayStartTime)
+	ingress, _ := common.GetContextKeyType[*common.RequestTiming](c, constant.ContextKeyRequestTiming)
 	info := &RelayInfo{
-		timing:          &relayTiming{entry: entryTime, entrySource: entrySource, relayStarted: relayStart},
+		timing:          &relayTiming{entry: entryTime, entrySource: entrySource, relayStarted: relayStart, ingress: lo.FromPtr(ingress)},
 		Request:         request,
 		ReasoningEffort: reasoningEffort,
 
@@ -1076,6 +1078,10 @@ func (info *RelayInfo) IsFirstResponsePending() bool {
 func (info *RelayInfo) SetFirstResponseTime() {
 	if info.isFirstResponse {
 		info.FirstResponseTime = time.Now()
+		timing := info.relayTimingState()
+		timing.mu.Lock()
+		timing.firstResponse = info.FirstResponseTime
+		timing.mu.Unlock()
 		info.isFirstResponse = false
 	}
 }

@@ -44,6 +44,13 @@ type ReplayableBody interface {
 // ReadBodyJSONFields returns owned copies of the requested values. For valid JSON,
 // simple member and array-index paths read disk storage through a bounded window.
 func ReadBodyJSONFields(storage BodyStorage, paths ...string) ([]ojson.Result, error) {
+	if cache := bodyRoutingCache(storage); cache != nil {
+		if fields := cache.Load(); fields != nil {
+			if values, ok := fields.lookup(paths); ok {
+				return values, nil
+			}
+		}
+	}
 	if storage.IsDisk() {
 		reader, err := storage.NewReader()
 		if err != nil {
@@ -66,11 +73,12 @@ var ErrStorageClosed = fmt.Errorf("body storage is closed")
 
 // memoryStorage 内存存储实现
 type memoryStorage struct {
-	data   []byte
-	reader *bytes.Reader
-	size   int64
-	closed int32
-	mu     sync.Mutex
+	routing atomic.Pointer[routingFields]
+	data    []byte
+	reader  *bytes.Reader
+	size    int64
+	closed  int32
+	mu      sync.Mutex
 }
 
 func newMemoryStorage(data []byte) *memoryStorage {
@@ -143,6 +151,7 @@ func (m *memoryStorage) IsDisk() bool {
 
 // diskStorage 磁盘存储实现
 type diskStorage struct {
+	routing  atomic.Pointer[routingFields]
 	file     *os.File
 	filePath string
 	size     int64
@@ -435,7 +444,7 @@ func (r *replayableBodyReader) NewReader() (io.ReadCloser, error) {
 
 // NewReplayableBodyReader returns a request body over storage with its own
 // cursor. Closing the body, as net/http does, never closes the storage.
-func NewReplayableBodyReader(storage BodyStorage) ReplayableBody {
+func NewReplayableBodyReader(storage BodyStorage) *replayableBodyReader {
 	return &replayableBodyReader{storage: storage}
 }
 

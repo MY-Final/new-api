@@ -10,6 +10,7 @@ const (
 	ContextKeyOriginalModel    ContextKey = "original_model"
 	ContextKeyRequestStartTime ContextKey = "request_start_time"
 	ContextKeyRequestEntryTime ContextKey = "request_entry_time"
+	ContextKeyRequestTiming    ContextKey = "request_timing"
 	ContextKeyRelayStartTime   ContextKey = "relay_start_time"
 
 	/* token related keys */

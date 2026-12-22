@@ -1,17 +1,50 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/tokenkit"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestResponsesHistoryReusesCountsOnlyForUnchangedTextAndScope(t *testing.T) {
+	responseTokenCounts.Purge()
+	t.Cleanup(responseTokenCounts.Purge)
+	ctx, _ := gin.CreateTestContext(nil)
+	history := strings.Repeat("message with escaped tool output and 中文. ", 1800) + "\n"
+	conversation := history + "second " + history + "third " + history + "fourth " + history + "fifth " + history
+	for _, tc := range []struct {
+		model       string
+		user, token int
+		text        string
+		reused      int
+	}{
+		{"gpt-6.3-astra", 91, 15, history + "first", 0},
+		{"gpt-6.3-astra", 91, 15, history + "second message", len(history)},
+		{"gpt-6.3-astra", 91, 15, "changed " + history + "second message", 0},
+		{"gpt-6.3-astra", 92, 15, history + "second message", 0},
+		{"gpt-6.3-astra", 91, 16, history + "second message", 0},
+		{"gpt-4", 91, 15, history + "second message", 0},
+		{"gpt-4o", 91, 15, conversation + "first tool", 0},
+		{"gpt-4o", 91, 15, conversation + "new tool", len(conversation)},
+	} {
+		info := &relaycommon.RelayInfo{UserId: tc.user, TokenId: tc.token, RelayFormat: types.RelayFormatOpenAIResponses}
+		common.SetContextKey(ctx, constant.ContextKeyOriginalModel, tc.model)
+		count, err := CountRequestToken(ctx, &types.TokenCountMeta{CombineText: tc.text}, info)
+		require.NoError(t, err)
+		assert.Equal(t, tokenkit.Count(tc.model, tc.text), count)
+		assert.Equal(t, tc.reused, info.TimingSnapshot()["token_estimate_cached_bytes"])
+	}
+}
 
 func TestResponsesUsageAccumulatorTerminalAccounting(t *testing.T) {
 	operation_setting.SetToolPriceForTest("responses_priced_fn", 5)

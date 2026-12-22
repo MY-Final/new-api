@@ -10,6 +10,29 @@ import (
 	"github.com/tiktoken-go/tokenizer/codec"
 )
 
+func TestCountableTextBlocksPreserveWholeTextCounts(t *testing.T) {
+	for _, model := range []string{"gpt-6.3-astra", "gpt-4", "claude-3-5-sonnet"} {
+		for _, text := range []string{
+			"don't\nwe're\nABC\r\n12345\nFooBar\n👩🏽‍💻\nПривет\n中文\nかな\nहिन्दी",
+			"a!\n/b\n\n\n   whitespace  \n42\n\t\n中文\n'word\nend\n",
+			strings.Repeat("猫", 1100) + "\n" + strings.Repeat(" ", 1025) + "\n前缀\n" + strings.Repeat("9", 1025),
+			"no boundaries here",
+		} {
+			whole := Count(model, text)
+			for _, size := range []int{1, 7, 65, 1024} {
+				var rebuilt strings.Builder
+				count := 0
+				for block := range CountableTextBlocks(model, text, size) {
+					rebuilt.WriteString(block)
+					count += Count(model, block)
+				}
+				assert.Equal(t, text, rebuilt.String())
+				assert.Equal(t, whole, count, "%s, block size %d", model, size)
+			}
+		}
+	}
+}
+
 func TestModelFamily(t *testing.T) {
 	for _, tc := range []struct {
 		model  string

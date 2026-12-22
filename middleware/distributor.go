@@ -291,34 +291,11 @@ func getModelFromJSONBody(c *gin.Context) (*ModelRequest, error) {
 	if err != nil {
 		return nil, err
 	}
-	var keys jsonModelKeyCounter
-	if storage.IsDisk() {
-		reader, err := storage.NewReader()
-		if err != nil {
-			return nil, err
-		}
-		defer reader.Close()
-		valid, err := ojson.ValidReader(io.TeeReader(reader, &keys))
-		if err != nil {
-			return nil, err
-		}
-		if !valid {
-			return nil, errors.New("invalid JSON request body")
-		}
-	} else {
-		requestBody, err := storage.Bytes()
-		if err != nil {
-			return nil, err
-		}
-		if !ojson.ValidBytes(requestBody) {
-			return nil, errors.New("invalid JSON request body")
-		}
-		_, _ = keys.Write(requestBody)
-	}
-	if keys.count > 1 {
-		return nil, errors.New("model must be provided once")
-	}
-	values, err := common.ReadBodyJSONFields(storage, "model", "group")
+	started := time.Now()
+	values, err := common.ReadRoutingJSON(storage)
+	timing := common.RequestTimingFor(c)
+	timing.BodyJSON += time.Since(started)
+	timing.JSONScanned = true
 	if err != nil {
 		return nil, err
 	}
@@ -340,76 +317,6 @@ func getModelFromJSONBody(c *gin.Context) (*ModelRequest, error) {
 		Model: model,
 		Group: group,
 	}, nil
-}
-
-// jsonModelKeyCounter counts top-level model keys while JSON validation reads
-// the body. An escaped spelling of "model" occupies at most 32 bytes with quotes.
-type jsonModelKeyCounter struct {
-	depth        int
-	rootObject   bool
-	inString     bool
-	escaped      bool
-	expectingKey bool
-	isKey        bool
-	key          [32]byte
-	keyLen       int
-	count        int
-}
-
-func (c *jsonModelKeyCounter) Write(data []byte) (int, error) {
-	for _, current := range data {
-		if c.inString {
-			if c.isKey {
-				if c.keyLen < len(c.key) {
-					c.key[c.keyLen] = current
-				}
-				c.keyLen++
-			}
-			if c.escaped {
-				c.escaped = false
-				continue
-			}
-			if current == '\\' {
-				c.escaped = true
-				continue
-			}
-			if current != '"' {
-				continue
-			}
-			c.inString = false
-			if c.isKey {
-				var key string
-				if c.keyLen <= len(c.key) && common.Unmarshal(c.key[:c.keyLen], &key) == nil && key == "model" {
-					c.count++
-				}
-				c.expectingKey = false
-				c.isKey = false
-			}
-			continue
-		}
-		switch current {
-		case '"':
-			c.inString = true
-			c.isKey = c.rootObject && c.depth == 1 && c.expectingKey
-			if c.isKey {
-				c.key[0], c.keyLen = '"', 1
-			}
-		case '{':
-			c.depth++
-			if c.depth == 1 {
-				c.rootObject, c.expectingKey = true, true
-			}
-		case '[':
-			c.depth++
-		case '}', ']':
-			c.depth--
-		case ',':
-			if c.depth == 1 {
-				c.expectingKey = true
-			}
-		}
-	}
-	return len(data), nil
 }
 
 func getJSONStringValue(result ojson.Result, field string) (string, error) {

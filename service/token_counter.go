@@ -1,11 +1,16 @@
 package service
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -18,7 +23,61 @@ import (
 	"github.com/QuantumNous/new-api/tokenkit"
 
 	"github.com/gin-gonic/gin"
+	"github.com/samber/hot"
 )
+
+type responseTokenBlock struct {
+	userID, tokenID int
+	model, text     [sha256.Size]byte
+}
+
+var responseTokenCounts = hot.NewHotCache[responseTokenBlock, int](hot.LRU, 4096).WithTTL(10 * time.Minute).Build()
+var responseTokenWorkers = make(chan struct{}, min(3, runtime.GOMAXPROCS(0)-1))
+
+func (key responseTokenBlock) countAndCache(model, text string) int {
+	count := tokenkit.Count(model, text)
+	responseTokenCounts.Set(key, count)
+	return count
+}
+
+func countResponsesText(info *relaycommon.RelayInfo, model, text string) int {
+	const blockSize = 64 << 10
+	if len(text) < blockSize || info.UserId <= 0 || info.TokenId <= 0 || tokenkit.ModelFamily(model) != tokenkit.FamilyOpenAI {
+		return tokenkit.Count(model, text)
+	}
+	modelHash := sha256.Sum256([]byte(model))
+	var workers sync.WaitGroup
+	var parallelCount atomic.Int64
+	total, reused := 0, 0
+	for block := range tokenkit.CountableTextBlocks(model, text, blockSize) {
+		if len(block) < blockSize {
+			total += tokenkit.Count(model, block)
+			continue
+		}
+		key := responseTokenBlock{userID: info.UserId, tokenID: info.TokenId, model: modelHash, text: sha256.Sum256(common.StringToByteSlice(block))}
+		if count, found := responseTokenCounts.MustGet(key); found {
+			total += count
+			reused += len(block)
+			continue
+		}
+		if len(block) == len(text) {
+			total += key.countAndCache(model, block)
+			continue
+		}
+		select {
+		case responseTokenWorkers <- struct{}{}:
+			workers.Go(func() {
+				defer func() { <-responseTokenWorkers }()
+				parallelCount.Add(int64(key.countAndCache(model, block)))
+			})
+		default:
+			total += key.countAndCache(model, block)
+		}
+	}
+	workers.Wait()
+	info.RecordTokenCache(len(text), reused)
+	return total + int(parallelCount.Load())
+}
 
 func getImageToken(c *gin.Context, fileMeta *types.FileMeta, model string, stream bool) (int, error) {
 	if fileMeta == nil || fileMeta.Source == nil {
@@ -99,6 +158,8 @@ func CountRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relayco
 
 	if meta.TokenType == types.TokenTypeTextNumber {
 		tkm += utf8.RuneCountInString(meta.CombineText)
+	} else if info.RelayFormat == types.RelayFormatOpenAIResponses {
+		tkm += countResponsesText(info, model, meta.CombineText)
 	} else {
 		tkm += tokenkit.Count(model, meta.CombineText)
 	}

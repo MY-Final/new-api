@@ -73,7 +73,22 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 	}
 	other.SetAdmin("use_channel", ctx.GetStringSlice("use_channel"))
 	if relayInfo != nil {
-		other.SetAdmin("timing", relayInfo.TimingSnapshot())
+		timing := relayInfo.TimingSnapshot()
+		other.SetAdmin("timing", timing)
+		if timing["offsets_from"] == "request_entry" && timing["relay_start_ms"] != nil {
+			total := timing["response_completed_ms"]
+			if total == nil {
+				total = timing["elapsed_at_log_ms"]
+			}
+			other.SetPublic("total_time_ms", total)
+			other.SetPublic("relay_start_ms", timing["relay_start_ms"])
+			if first := timing["first_response_ms"]; first != nil {
+				other.SetPublic("first_response_ms", first)
+			}
+			if first := timing["first_output_written_ms"]; first != nil {
+				other.SetPublic("first_output_ms", first)
+			}
+		}
 		if billingModel := relayInfo.GetBillingModelName(); billingModel != "" && billingModel != relayInfo.OriginModelName {
 			other.SetAdmin("billing_model", billingModel)
 		}

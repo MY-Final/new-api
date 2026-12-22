@@ -1,8 +1,11 @@
 package common
 
 import (
+	"net/http/httptrace"
 	"sync"
 	"time"
+
+	"github.com/QuantumNous/new-api/common"
 )
 
 // RelayInfo is occasionally copied by value. Keep timing's lock behind a
@@ -11,6 +14,13 @@ var relayTimingInit sync.Mutex
 
 type relayTiming struct {
 	mu                  sync.Mutex
+	ingress             common.RequestTiming
+	tokenEstimate       *time.Duration
+	tokenTextBytes      int
+	tokenCachedBytes    int
+	requestBuild        *time.Duration
+	exchange            *exchangeTiming
+	firstResponse       time.Time
 	entry               time.Time
 	entrySource         string
 	relayStarted        time.Time
@@ -21,6 +31,32 @@ type relayTiming struct {
 	firstOutputReceived time.Time
 	firstOutputWritten  time.Time
 	responseCompleted   time.Time
+}
+
+type exchangeTiming struct {
+	connected, written, firstByte time.Time
+}
+
+func (info *RelayInfo) RecordTokenCache(textBytes, cachedBytes int) {
+	timing := info.relayTimingState()
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	timing.tokenTextBytes = textBytes
+	timing.tokenCachedBytes = cachedBytes
+}
+
+func (info *RelayInfo) RecordTokenEstimate(elapsed time.Duration) {
+	timing := info.relayTimingState()
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	timing.tokenEstimate = &elapsed
+}
+
+func (info *RelayInfo) RecordRequestBuild(elapsed time.Duration) {
+	timing := info.relayTimingState()
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	timing.requestBuild = &elapsed
 }
 
 func (info *RelayInfo) relayTimingState() *relayTiming {
@@ -50,6 +86,9 @@ func (info *RelayInfo) beginTimingAttempt(attempt, channelID int) {
 	defer timing.mu.Unlock()
 	timing.attempt = attempt
 	timing.channelID = channelID
+	timing.requestBuild = nil
+	timing.exchange = nil
+	timing.firstResponse = time.Time{}
 	timing.upstreamRequested = time.Time{}
 	timing.upstreamHeaders = time.Time{}
 	timing.firstOutputReceived = time.Time{}
@@ -59,18 +98,40 @@ func (info *RelayInfo) beginTimingAttempt(attempt, channelID int) {
 
 // MarkUpstreamRequestStarted starts the current HTTP exchange. A new exchange
 // cannot inherit response milestones from a failed attempt.
-func (info *RelayInfo) MarkUpstreamRequestStarted() {
+func (info *RelayInfo) MarkUpstreamRequestStarted() *httptrace.ClientTrace {
 	timing := info.relayTimingState()
 	if timing == nil {
-		return
+		return nil
 	}
 	timing.mu.Lock()
 	defer timing.mu.Unlock()
 	timing.upstreamRequested = time.Now()
+	timing.firstResponse = time.Time{}
 	timing.upstreamHeaders = time.Time{}
 	timing.firstOutputReceived = time.Time{}
 	timing.firstOutputWritten = time.Time{}
 	timing.responseCompleted = time.Time{}
+	exchange := &exchangeTiming{}
+	timing.exchange = exchange
+	return &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) {
+			timing.mu.Lock()
+			defer timing.mu.Unlock()
+			*exchange = exchangeTiming{connected: time.Now()}
+		},
+		WroteRequest: func(result httptrace.WroteRequestInfo) {
+			if result.Err == nil {
+				timing.mu.Lock()
+				defer timing.mu.Unlock()
+				exchange.written = time.Now()
+			}
+		},
+		GotFirstResponseByte: func() {
+			timing.mu.Lock()
+			defer timing.mu.Unlock()
+			exchange.firstByte = time.Now()
+		},
+	}
 }
 
 func (info *RelayInfo) MarkUpstreamResponseHeaders() {
@@ -150,12 +211,50 @@ func (info *RelayInfo) TimingSnapshot() map[string]any {
 		"offsets_from":      timing.entrySource,
 		"elapsed_at_log_ms": float64(time.Since(timing.entry)) / float64(time.Millisecond),
 	}
+	ingress := timing.ingress
+	if ingress.BodyStored {
+		snapshot["request_body_ms"] = float64(ingress.BodyRead) / float64(time.Millisecond)
+		snapshot["request_body_bytes"] = ingress.BodyBytes
+		snapshot["request_body_wire_bytes"] = ingress.WireBytes
+		snapshot["request_body_disk"] = ingress.Disk
+		if ingress.ContentEncoding != "" {
+			snapshot["request_body_encoding"] = ingress.ContentEncoding
+		}
+	}
+	if ingress.JSONScanned {
+		snapshot["request_body_json_ms"] = float64(ingress.BodyJSON) / float64(time.Millisecond)
+	}
+	if ingress.ChannelSelected {
+		snapshot["channel_select_ms"] = float64(ingress.ChannelSelect) / float64(time.Millisecond)
+	}
+	if timing.tokenEstimate != nil {
+		snapshot["token_estimate_ms"] = float64(*timing.tokenEstimate) / float64(time.Millisecond)
+	}
+	if timing.tokenTextBytes > 0 {
+		snapshot["token_estimate_text_bytes"] = timing.tokenTextBytes
+		snapshot["token_estimate_cached_bytes"] = timing.tokenCachedBytes
+	}
+	if timing.requestBuild != nil {
+		snapshot["request_build_ms"] = float64(*timing.requestBuild) / float64(time.Millisecond)
+	}
+	if exchange := timing.exchange; exchange != nil {
+		if !exchange.connected.IsZero() && !exchange.connected.Before(timing.upstreamRequested) {
+			snapshot["upstream_connect_ms"] = float64(exchange.connected.Sub(timing.upstreamRequested)) / float64(time.Millisecond)
+			if !exchange.written.Before(exchange.connected) {
+				snapshot["upstream_upload_ms"] = float64(exchange.written.Sub(exchange.connected)) / float64(time.Millisecond)
+			}
+		}
+		if !exchange.written.IsZero() && !exchange.firstByte.Before(exchange.written) {
+			snapshot["upstream_wait_ms"] = float64(exchange.firstByte.Sub(exchange.written)) / float64(time.Millisecond)
+		}
+	}
 	if timing.attempt > 0 {
 		snapshot["attempt"] = timing.attempt
 		snapshot["channel_id"] = timing.channelID
 	}
 	for name, stamp := range map[string]time.Time{
 		"relay_start_ms":           timing.relayStarted,
+		"first_response_ms":        timing.firstResponse,
 		"upstream_request_ms":      timing.upstreamRequested,
 		"upstream_headers_ms":      timing.upstreamHeaders,
 		"first_output_received_ms": timing.firstOutputReceived,

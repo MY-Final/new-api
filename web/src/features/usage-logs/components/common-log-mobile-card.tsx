@@ -263,7 +263,7 @@ export function CommonLogMobileCard<TData>(props: {
                 <TimingMetricsCell
                   useTimeSec={log.use_time}
                   completionTokens={log.completion_tokens}
-                  frtMs={other?.frt}
+                  other={other}
                   isStream={log.is_stream}
                   indicator='dot'
                   compact

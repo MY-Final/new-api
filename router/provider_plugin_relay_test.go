@@ -2,6 +2,7 @@ package router
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -25,6 +26,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -147,6 +149,7 @@ func newRelayHarness(t *testing.T) *relayHarness {
 	token := model.Token{UserId: user.Id, Key: relayTestToken, Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 100_000_000, Group: "default"}
 	require.NoError(t, model.DB.Create(&token).Error)
 	engine := gin.New()
+	engine.Use(middleware.RequestId())
 	SetRelayRouter(engine)
 	SetTaskPluginProtocolRouter(engine)
 	harness := &relayHarness{upstream: newFakeUpstream(t), userID: user.Id, tokenID: token.Id}
@@ -219,6 +222,74 @@ func (h *relayHarness) send(t *testing.T, path, contentType, body string) relayO
 	outcome.quota = before.RemainQuota - after.RemainQuota
 	_ = model.LOG_DB.Where("id > ? AND type = ?", lastLog, model.LogTypeConsume).Order("id DESC").First(&outcome.log).Error
 	return outcome
+}
+
+func TestResponsesTimingFromCompressedUploadToCompletedStream(t *testing.T) {
+	harness := newRelayHarness(t)
+	previous := common.GetDiskCacheConfig()
+	t.Cleanup(func() { common.SetDiskCacheConfig(previous) })
+	harness.upstream.respond = func(writer http.ResponseWriter, _ int, _ capturedRequest) {
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(writer, `data: {"type":"response.created","response":{"status":"in_progress"}}
+
+data: {"type":"response.output_text.delta","delta":"hello"}
+
+data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":30,"output_tokens":1,"total_tokens":31}}}
+
+`)
+	}
+	for _, passThrough := range []bool{false, true} {
+		payload := `{"model":"` + relayTestModel + `","input":"` + strings.Repeat("context ", 10000) + `","stream":true,"temperature":0,"store":false,"prompt_cache_key":"route-key-` + strconv.FormatBool(passThrough) + `"}`
+		var compressed bytes.Buffer
+		encoder := gzip.NewWriter(&compressed)
+		_, err := io.WriteString(encoder, payload)
+		require.NoError(t, err)
+		require.NoError(t, encoder.Close())
+		common.SetDiskCacheConfig(common.DiskCacheConfig{Enabled: passThrough, ThresholdMB: 0, MaxSizeMB: 16, Path: t.TempDir()})
+		channel := harness.newChannel(constant.ChannelTypeOpenAI, "local-test")
+		channel.SetSetting(dto.ChannelSettings{PassThroughBodyEnabled: passThrough})
+		harness.install(t, channel)
+		harness.upstream.reset()
+		request, err := http.NewRequest(http.MethodPost, harness.gateway.URL+"/v1/responses", bytes.NewReader(compressed.Bytes()))
+		require.NoError(t, err)
+		request.Header.Set("Authorization", "Bearer "+relayTestToken)
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Content-Encoding", "gzip")
+		reply, err := harness.gateway.Client().Do(request)
+		require.NoError(t, err)
+		response, err := io.ReadAll(reply.Body)
+		require.NoError(t, reply.Body.Close())
+		require.NoError(t, err)
+		harness.waitIdle(t)
+		require.Equal(t, http.StatusOK, reply.StatusCode, string(response))
+		assert.Contains(t, string(response), "response.completed")
+		requests := harness.upstream.captured()
+		require.Len(t, requests, 1)
+		if passThrough {
+			assert.Equal(t, payload, requests[0].Body)
+		} else {
+			assert.JSONEq(t, payload, requests[0].Body)
+		}
+		var record model.Log
+		require.NoError(t, model.LOG_DB.Where("type = ? AND channel_id = ?", model.LogTypeConsume, channel.Id).Last(&record).Error)
+		assert.Equal(t, 30, record.PromptTokens)
+		assert.Equal(t, 1, record.CompletionTokens)
+		timing := gjson.Get(record.Other, "admin_info.timing")
+		require.Equal(t, "request_entry", timing.Get("offsets_from").String())
+		assert.Equal(t, "gzip", timing.Get("request_body_encoding").String())
+		assert.Equal(t, passThrough, timing.Get("request_body_disk").Bool())
+		assert.EqualValues(t, len(payload), timing.Get("request_body_bytes").Int())
+		assert.EqualValues(t, compressed.Len(), timing.Get("request_body_wire_bytes").Int())
+		for _, field := range []string{"request_body_ms", "request_body_json_ms", "channel_select_ms", "token_estimate_ms", "request_build_ms", "upstream_connect_ms", "upstream_upload_ms", "upstream_wait_ms", "relay_start_ms", "first_response_ms", "first_output_written_ms", "response_completed_ms"} {
+			assert.Equal(t, gjson.Number, timing.Get(field).Type, field)
+		}
+		assert.True(t, gjson.Get(record.Other, "frt").Exists())
+		assert.Equal(t, timing.Get("response_completed_ms").Float(), gjson.Get(record.Other, "total_time_ms").Float())
+		assert.Equal(t, timing.Get("relay_start_ms").Float(), gjson.Get(record.Other, "relay_start_ms").Float())
+		assert.Equal(t, timing.Get("first_output_written_ms").Float(), gjson.Get(record.Other, "first_output_ms").Float())
+		assert.Equal(t, timing.Get("first_response_ms").Float(), gjson.Get(record.Other, "first_response_ms").Float())
+		assert.NotContains(t, record.Other, "route-key")
+	}
 }
 
 func registerRelayPlugin(t *testing.T, source string) *jsplugin.LoadedPlugin {
