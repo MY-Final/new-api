@@ -38,6 +38,7 @@ import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
 import { Route as ShowcaseIndexRouteImport } from './routes/showcase/index'
 import { Route as authDesktopAuthorizeRouteImport } from './routes/(auth)/desktop/authorize'
+import { Route as authOidcConsentRouteImport } from './routes/(auth)/oidc/consent'
 import { Route as authUserResetRouteImport } from './routes/(auth)/user/reset'
 import { Route as AuthenticatedAffiliateRebatesIndexRouteImport } from './routes/_authenticated/affiliate-rebates/index'
 import { Route as AuthenticatedCanvasHistoryIndexRouteImport } from './routes/_authenticated/canvas-history/index'
@@ -240,6 +241,11 @@ const ShowcaseIndexRoute = ShowcaseIndexRouteImport.update({
 const authDesktopAuthorizeRoute = authDesktopAuthorizeRouteImport.update({
   id: '/desktop/authorize',
   path: '/desktop/authorize',
+  getParentRoute: () => authRouteRoute,
+} as any)
+const authOidcConsentRoute = authOidcConsentRouteImport.update({
+  id: '/oidc/consent',
+  path: '/oidc/consent',
   getParentRoute: () => authRouteRoute,
 } as any)
 const authUserResetRoute = authUserResetRouteImport.update({
@@ -606,6 +612,7 @@ export interface FileRoutesByFullPath {
   '/setup/': typeof SetupIndexRoute
   '/showcase/': typeof ShowcaseIndexRoute
   '/desktop/authorize': typeof authDesktopAuthorizeRoute
+  '/oidc/consent': typeof authOidcConsentRoute
   '/user/reset': typeof authUserResetRoute
   '/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -691,6 +698,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupIndexRoute
   '/showcase': typeof ShowcaseIndexRoute
   '/desktop/authorize': typeof authDesktopAuthorizeRoute
+  '/oidc/consent': typeof authOidcConsentRoute
   '/user/reset': typeof authUserResetRoute
   '/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -780,6 +788,7 @@ export interface FileRoutesById {
   '/setup/': typeof SetupIndexRoute
   '/showcase/': typeof ShowcaseIndexRoute
   '/(auth)/desktop/authorize': typeof authDesktopAuthorizeRoute
+  '/(auth)/oidc/consent': typeof authOidcConsentRoute
   '/(auth)/user/reset': typeof authUserResetRoute
   '/_authenticated/chat/$chatId': typeof AuthenticatedChatChatIdRoute
   '/_authenticated/dashboard/$section': typeof AuthenticatedDashboardSectionRoute
@@ -868,6 +877,7 @@ export interface FileRouteTypes {
     | '/setup/'
     | '/showcase/'
     | '/desktop/authorize'
+    | '/oidc/consent'
     | '/user/reset'
     | '/chat/$chatId'
     | '/dashboard/$section'
@@ -953,6 +963,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/showcase'
     | '/desktop/authorize'
+    | '/oidc/consent'
     | '/user/reset'
     | '/chat/$chatId'
     | '/dashboard/$section'
@@ -1041,6 +1052,7 @@ export interface FileRouteTypes {
     | '/setup/'
     | '/showcase/'
     | '/(auth)/desktop/authorize'
+    | '/(auth)/oidc/consent'
     | '/(auth)/user/reset'
     | '/_authenticated/chat/$chatId'
     | '/_authenticated/dashboard/$section'
@@ -1324,6 +1336,13 @@ declare module '@tanstack/react-router' {
       path: '/desktop/authorize'
       fullPath: '/desktop/authorize'
       preLoaderRoute: typeof authDesktopAuthorizeRouteImport
+      parentRoute: typeof authRouteRoute
+    }
+    '/(auth)/oidc/consent': {
+      id: '/(auth)/oidc/consent'
+      path: '/oidc/consent'
+      fullPath: '/oidc/consent'
+      preLoaderRoute: typeof authOidcConsentRouteImport
       parentRoute: typeof authRouteRoute
     }
     '/(auth)/user/reset': {
@@ -1737,6 +1756,7 @@ interface authRouteRouteChildren {
   authSignInRoute: typeof authSignInRoute
   authSignUpRoute: typeof authSignUpRoute
   authDesktopAuthorizeRoute: typeof authDesktopAuthorizeRoute
+  authOidcConsentRoute: typeof authOidcConsentRoute
   authUserResetRoute: typeof authUserResetRoute
 }
 
@@ -1749,6 +1769,7 @@ const authRouteRouteChildren: authRouteRouteChildren = {
   authSignInRoute: authSignInRoute,
   authSignUpRoute: authSignUpRoute,
   authDesktopAuthorizeRoute: authDesktopAuthorizeRoute,
+  authOidcConsentRoute: authOidcConsentRoute,
   authUserResetRoute: authUserResetRoute,
 }
 
