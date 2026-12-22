@@ -23,6 +23,8 @@ var reservedRouteNamespaces = []string{
 	"/sign-up",
 	"/forgot-password",
 	"/oauth",
+	"/oidc",
+	"/.well-known/openid-configuration",
 	"/otp",
 	"/register",
 	"/reset",

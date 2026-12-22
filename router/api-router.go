@@ -23,6 +23,13 @@ func SetApiRouter(router *gin.Engine) {
 	apiRouter.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	apiRouter.Use(middleware.GlobalAPIRateLimit())
 	anonymousRequestBodyLimit := middleware.AnonymousRequestBodyLimit()
+	oidc := router.Group("", middleware.RouteTag("oidc"), controller.OIDCEnabled, middleware.GlobalAPIRateLimit())
+	oidc.GET("/.well-known/openid-configuration", controller.OIDCDiscovery)
+	oidc.GET("/oauth/jwks.json", controller.OIDCJWKS)
+	oidc.GET("/oauth/authorize", middleware.CriticalRateLimit(), controller.OIDCAuthorize)
+	oidc.POST("/oauth/token", middleware.CriticalRateLimit(), anonymousRequestBodyLimit, controller.OIDCToken)
+	oidc.GET("/oauth/userinfo", controller.OIDCUserInfo)
+	apiRouter.POST("/oidc/consent", controller.OIDCEnabled, middleware.UserAuth(), middleware.UserCriticalRateLimit("oidc-consent"), anonymousRequestBodyLimit, controller.OIDCConsent)
 	{
 		apiRouter.GET("/setup", controller.GetSetup)
 		apiRouter.POST("/setup", anonymousRequestBodyLimit, controller.PostSetup)

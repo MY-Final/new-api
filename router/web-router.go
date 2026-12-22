@@ -31,6 +31,10 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 		pluginDispatcher,
 		middleware.RouteTag("web"),
 		func(c *gin.Context) {
+			if c.Request.URL.Path == "/oidc/consent" {
+				c.Header("Content-Security-Policy", "frame-ancestors 'none'")
+				c.Header("Referrer-Policy", "no-referrer")
+			}
 			// ServeFrontendFiles sends build files already compressed.
 			if !frontendFS.Exists("/", c.Request.URL.Path) {
 				compress(c)
