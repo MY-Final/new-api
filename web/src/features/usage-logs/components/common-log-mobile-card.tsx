@@ -48,7 +48,7 @@ import { CacheHitProgress } from './cache-hit-progress'
 import { LogUserAvatar } from './log-user-avatar'
 import { ModelBadge, ResponseModelDetails } from './model-badge'
 import { StreamTpsCell, TimingMetricsCell } from './timing-metrics-cell'
-import { useUsageLogsContext } from './usage-logs-provider'
+import { useLogsViewScope, useUsageLogsContext } from './usage-logs-provider'
 import { UsageSourceNotice } from './usage-source-notice'
 
 type FieldName =
@@ -73,6 +73,7 @@ export function CommonLogMobileCard<TData>(props: {
 }) {
   const { t } = useTranslation()
   const context = useUsageLogsContext()
+  const { isAdminView } = useLogsViewScope()
   const [selectedField, setSelectedField] = useState<FieldName | null>(null)
   const log = props.log
   const other = parseLogOther(log.other)
@@ -218,11 +219,11 @@ export function CommonLogMobileCard<TData>(props: {
           </div>
         )}
       <div
-        className='grid min-w-0 grid-cols-2 items-stretch gap-x-3'
+        className='grid min-w-0 grid-cols-2 items-stretch gap-x-3 gap-y-1'
         data-slot='log-time-and-timing'
       >
         {fields.time.visible && (
-          <div className='flex min-w-0 flex-col items-start justify-between gap-1'>
+          <div className='row-span-2 flex min-w-0 flex-col items-start justify-between gap-1'>
             <StatusBadge
               label={t(config.label)}
               variant={config.color as StatusVariant}
@@ -241,37 +242,33 @@ export function CommonLogMobileCard<TData>(props: {
             </Button>
           </div>
         )}
-        {timing &&
-          (props.cells.has('use_time') || props.cells.has('is_stream')) && (
-            <div className='col-start-2 flex min-w-0 flex-col items-end gap-1 [overflow-wrap:anywhere]'>
-              {props.cells.has('is_stream') && (
-                <StreamTpsCell
-                  compact
-                  className='min-h-5 max-w-full min-w-0 justify-end'
-                  isStream={log.is_stream}
-                  isTask={other?.is_task === true}
-                  isSyncTask={other?.task_sync === true}
-                  tokensPerSecond={
-                    log.use_time > 0 && log.completion_tokens > 0
-                      ? log.completion_tokens / log.use_time
-                      : null
-                  }
-                  streamStatus={other?.stream_status}
-                />
-              )}
-              {props.cells.has('use_time') && (
-                <TimingMetricsCell
-                  useTimeSec={log.use_time}
-                  completionTokens={log.completion_tokens}
-                  other={other}
-                  isStream={log.is_stream}
-                  indicator='dot'
-                  compact
-                  className='min-h-6 max-w-full min-w-0 items-center justify-end [&>div]:justify-end'
-                />
-              )}
-            </div>
-          )}
+        {timing && props.cells.has('is_stream') && (
+          <StreamTpsCell
+            compact
+            className='col-start-2 min-h-5 min-w-0 justify-end [overflow-wrap:anywhere]'
+            isStream={log.is_stream}
+            isTask={other?.is_task === true}
+            isSyncTask={other?.task_sync === true}
+            tokensPerSecond={
+              log.use_time > 0 && log.completion_tokens > 0
+                ? log.completion_tokens / log.use_time
+                : null
+            }
+            streamStatus={other?.stream_status}
+          />
+        )}
+        {timing && props.cells.has('use_time') && (
+          <TimingMetricsCell
+            isAdmin={isAdminView}
+            useTimeSec={log.use_time}
+            completionTokens={log.completion_tokens}
+            other={other}
+            isStream={log.is_stream}
+            indicator='dot'
+            compact
+            className='col-start-2 min-h-6 min-w-0 justify-end [overflow-wrap:anywhere] data-[detailed]:col-span-full'
+          />
+        )}
       </div>
       {visibleMetadata.length > 0 && (
         <div className='grid min-w-0 grid-cols-2 gap-x-4 gap-y-0.5'>

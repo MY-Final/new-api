@@ -120,6 +120,7 @@ test.each(['bar', 'dot'] as const)(
   (indicator) => {
     render(
       <TimingMetricsCell
+        isAdmin
         indicator={indicator}
         isStream
         useTimeSec={27}
@@ -150,7 +151,12 @@ test.each(['bar', 'dot'] as const)(
 
 test('distinguishes the first event from actual output in personal logs', () => {
   const other = { frt: 20256, first_response_ms: 38460, total_time_ms: 45113 }
-  const props = { isStream: true, useTimeSec: 27, completionTokens: 487 }
+  const props = {
+    isAdmin: false,
+    isStream: true,
+    useTimeSec: 27,
+    completionTokens: 487,
+  }
   const view = render(<TimingMetricsCell {...props} other={other} />)
   expect(screen.getByText('First response').parentElement).toHaveTextContent(
     '38.5s'
@@ -207,6 +213,146 @@ test.each([true, false])(
   }
 )
 
+const measuredTiming = {
+  first_output_ms: 11104.55,
+  total_time_ms: 12250.85,
+  relay_start_ms: 7084.87,
+  admin_info: {
+    timing: {
+      offsets_from: 'request_entry',
+      attempt: 1,
+      request_body_ms: 7030.33,
+      relay_start_ms: 7084.87,
+      upstream_request_ms: 7158.02,
+      first_response_ms: 11098,
+      first_output_received_ms: 11103.09,
+      first_output_written_ms: 11104.55,
+    },
+  },
+}
+
+test.each(['bar', 'dot'] as const)(
+  'separates summary and stage timings into individual rows with the %s indicator',
+  (indicator) => {
+    render(
+      <TimingMetricsCell
+        isAdmin
+        indicator={indicator}
+        compact={indicator === 'dot'}
+        isStream
+        useTimeSec={5}
+        completionTokens={79}
+        other={measuredTiming}
+      />
+    )
+    const summary = screen.getByText('First token').closest('dl')
+    const stages = screen.getByText('Upload').closest('dl')
+    expect(summary).toHaveClass('flex-col')
+    expect(stages).toHaveClass('flex-col')
+    expect(
+      Array.from(summary?.children ?? [], (row) => row.textContent)
+    ).toEqual(['First token11.1s', 'Total time12.25s', 'Pre-relay7.08s'])
+    expect(
+      Array.from(stages?.children ?? [], (row) => row.textContent)
+    ).toEqual(['Upload7.03s', 'Gateway129ms', 'Upstream3.95s'])
+  }
+)
+
+test.each(['bar', 'dot'] as const)(
+  'restricts latency stages to the admin view with the %s indicator',
+  (indicator) => {
+    const props = {
+      indicator,
+      compact: indicator === 'dot',
+      isStream: true,
+      useTimeSec: 5,
+      completionTokens: 79,
+      other: measuredTiming,
+    }
+    const view = render(<TimingMetricsCell {...props} isAdmin />)
+    expect(screen.getByText('Upload').parentElement).toHaveTextContent('7.03s')
+    expect(screen.getByText('Gateway').parentElement).toHaveTextContent('129ms')
+    expect(screen.getByText('Upstream').parentElement).toHaveTextContent(
+      '3.95s'
+    )
+    view.rerender(<TimingMetricsCell {...props} isAdmin={false} />)
+    expect(screen.queryByText('Upload')).not.toBeInTheDocument()
+    expect(screen.queryByText('Gateway')).not.toBeInTheDocument()
+    expect(screen.queryByText('Upstream')).not.toBeInTheDocument()
+    expect(screen.getByText('First token')).toBeInTheDocument()
+    expect(screen.getByText('Pre-relay')).toBeInTheDocument()
+    expect(screen.getByText('Total time')).toBeInTheDocument()
+  }
+)
+
+test('personal details hide latency stages even when switching views', () => {
+  const client = renderDetails(measuredTiming)
+  expect(screen.queryByText('Upload')).not.toBeInTheDocument()
+  expect(screen.queryByText('Gateway')).not.toBeInTheDocument()
+  expect(screen.queryByText('Upstream')).not.toBeInTheDocument()
+  expect(screen.queryByText('Request body read')).not.toBeInTheDocument()
+  expect(rowValue('Pre-relay')).toBe('7.1s')
+  client.clear()
+})
+
+test('admin details show the first output breakdown', () => {
+  const client = renderDetails(measuredTiming, 0, true)
+  expect(rowValue('Upload')).toBe('7.03s')
+  expect(rowValue('Gateway')).toBe('129ms')
+  expect(rowValue('Upstream')).toBe('3.95s')
+  expect(rowValue('Total time')).toBe('12.25s')
+  expect(rowValue('Pre-relay')).toBe('7.08s')
+  expect(screen.queryByText('Channel selection')).not.toBeInTheDocument()
+  client.clear()
+})
+
+test('an upstream retry does not attribute earlier attempts to gateway time', () => {
+  render(
+    <TimingMetricsCell
+      isAdmin
+      isStream={false}
+      useTimeSec={2}
+      completionTokens={10}
+      other={{
+        admin_info: {
+          timing: {
+            ...measuredTiming.admin_info.timing,
+            attempt: 2,
+            request_body_ms: 0,
+          },
+        },
+      }}
+    />
+  )
+  expect(screen.getByText('Upload').parentElement).toHaveTextContent('0ms')
+  expect(screen.queryByText('Gateway')).not.toBeInTheDocument()
+  expect(screen.queryByText('Upstream')).not.toBeInTheDocument()
+})
+
+test('admin details fall back to the first response when no output was written', () => {
+  const client = renderDetails(
+    {
+      admin_info: {
+        timing: {
+          offsets_from: 'request_entry',
+          attempt: 1,
+          relay_start_ms: 23,
+          request_body_ms: 12,
+          upstream_request_ms: 30,
+          first_response_ms: 115,
+          response_completed_ms: 250,
+        },
+      },
+    },
+    0,
+    true
+  )
+  expect(rowValue('Upload')).toBe('12ms')
+  expect(rowValue('Gateway')).toBe('18ms')
+  expect(rowValue('Upstream')).toBe('85ms')
+  client.clear()
+})
+
 test('shows measured stages and prefers completion over the log timestamp', () => {
   const queryClient = renderDetails(
     {
@@ -232,6 +378,7 @@ test('shows measured stages and prefers completion over the log timestamp', () =
   )
   expect(rowValue('Total time')).toBe('45.1s')
   expect(rowValue('Pre-relay')).toBe('18.2s')
+  expect(rowValue('Request body read')).toBe('18.0s')
   expect(rowValue('JSON validation')).toBe('7 ms')
   expect(rowValue('Channel selection')).toBe('0 ms')
   expect(rowValue('Local token count cache')).toBe('2.7 MB / 3 MB')

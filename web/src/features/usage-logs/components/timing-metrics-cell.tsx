@@ -30,10 +30,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { toIntlLocale } from '@/i18n/languages'
 import { formatUseTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import {
+  formatStageTime,
+  formatTimingBreakdown,
   getFirstResponseTimeColor,
   getLogTiming,
   getResponseTimeColor,
@@ -55,6 +58,7 @@ const barColorMap: Record<StatusVariant, string> = {
 }
 
 interface TimingMetricsCellProps {
+  isAdmin: boolean
   useTimeSec: number
   completionTokens: number
   other: LogOtherData | null
@@ -70,11 +74,50 @@ interface TimingMetricsCellProps {
   compact?: boolean
 }
 
+function TimingRow(props: {
+  label: string
+  value: string
+  variant?: StatusVariant
+  dot?: boolean
+}) {
+  return (
+    <div className='flex items-baseline justify-between gap-1.5'>
+      <dt className='text-muted-foreground flex items-center gap-1.5'>
+        {props.dot && (
+          <span
+            aria-hidden
+            className={cn(
+              'size-1.5 shrink-0 rounded-full',
+              props.variant && dotColorMap[props.variant]
+            )}
+          />
+        )}
+        {props.label}
+      </dt>
+      <dd
+        className={cn(
+          'whitespace-nowrap',
+          props.variant && textColorMap[props.variant]
+        )}
+      >
+        {props.value}
+      </dd>
+    </div>
+  )
+}
+
 export function TimingMetricsCell(props: TimingMetricsCellProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const indicator = props.indicator ?? 'bar'
   const showFirstToken = props.isStream
   const timing = getLogTiming(props.other)
+  const breakdown = formatTimingBreakdown(
+    props.isAdmin ? timing.stages : undefined,
+    locale,
+    t
+  )
+  const hasBreakdown = breakdown.length > 0
   const legacyFrt = props.other?.frt
   const firstMs =
     timing.firstOutput ??
@@ -96,86 +139,80 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
     totalSeconds,
     props.completionTokens
   )
-  const firstTokenLabel =
-    firstTokenSeconds == null ? t('N/A') : formatUseTime(firstTokenSeconds)
-  const totalTimeLabel = formatUseTime(totalSeconds)
-
-  const labels = (
-    <div
-      className={cn(
-        'flex min-h-8 min-w-0 flex-col justify-center gap-0.5 text-xs leading-tight',
-        props.compact &&
-          'min-h-0 flex-row flex-wrap items-center gap-x-2.5 gap-y-1'
-      )}
-    >
-      {showFirstToken && (
-        <div className='flex items-baseline gap-1.5'>
-          {indicator === 'dot' && (
-            <span
-              aria-hidden
-              className={cn(
-                'size-1.5 shrink-0 rounded-full',
-                dotColorMap[firstTokenVariant]
-              )}
-            />
-          )}
-          <span className='text-muted-foreground shrink-0'>{firstLabel}</span>
-          <span className={cn('tabular-nums', textColorMap[firstTokenVariant])}>
-            {firstTokenLabel}
-          </span>
-        </div>
-      )}
-      <div className='flex items-baseline gap-1.5'>
-        {indicator === 'dot' && (
-          <span
-            aria-hidden
-            className={cn(
-              'size-1.5 shrink-0 rounded-full',
-              dotColorMap[totalTimeVariant]
-            )}
-          />
-        )}
-        <span className='text-muted-foreground shrink-0'>
-          {timing.total == null ? t('Duration') : t('Total time')}
-        </span>
-        <span className={cn('tabular-nums', textColorMap[totalTimeVariant])}>
-          {totalTimeLabel}
-        </span>
-      </div>
-      {timing.beforeRelay != null && (
-        <div className='text-muted-foreground flex items-baseline gap-1.5'>
-          <span>{t('Pre-relay')}</span>
-          <span className='tabular-nums'>
-            {formatUseTime(timing.beforeRelay / 1000)}
-          </span>
-        </div>
-      )}
-    </div>
-  )
-
-  if (indicator === 'dot') {
-    return (
-      <div className={cn('flex items-stretch', props.className)}>{labels}</div>
-    )
-  }
+  const duration = (ms: number) =>
+    hasBreakdown ? formatStageTime(ms, locale) : formatUseTime(ms / 1000)
+  const firstTokenLabel = firstMs == null ? t('N/A') : duration(firstMs)
+  const totalTimeLabel = duration(timing.total ?? props.useTimeSec * 1000)
 
   return (
-    <div className={cn('flex items-stretch gap-2', props.className)}>
-      <span
-        aria-hidden
+    <div
+      data-detailed={hasBreakdown || undefined}
+      className={cn(
+        'flex items-stretch gap-2 text-xs leading-tight tabular-nums',
+        hasBreakdown && !props.compact && 'w-max',
+        props.compact && hasBreakdown && 'grid grid-cols-2 gap-3',
+        props.className
+      )}
+    >
+      {indicator === 'bar' && (
+        <span
+          aria-hidden
+          className={cn(
+            'flex w-1 shrink-0 flex-col overflow-hidden rounded-full',
+            !showFirstToken && barColorMap[totalTimeVariant]
+          )}
+        >
+          {showFirstToken && (
+            <>
+              <span className={cn('flex-1', barColorMap[firstTokenVariant])} />
+              <span className={cn('flex-1', barColorMap[totalTimeVariant])} />
+            </>
+          )}
+        </span>
+      )}
+      <dl
         className={cn(
-          'flex w-1 shrink-0 flex-col overflow-hidden rounded-full',
-          !showFirstToken && barColorMap[totalTimeVariant]
+          'text-muted-foreground flex min-h-8 flex-col justify-center gap-0.5',
+          hasBreakdown && !props.compact && 'min-w-[7.5em]',
+          props.compact &&
+            !hasBreakdown &&
+            'min-h-0 flex-row flex-wrap items-center justify-end gap-x-2.5 gap-y-1'
         )}
       >
         {showFirstToken && (
-          <>
-            <span className={cn('flex-1', barColorMap[firstTokenVariant])} />
-            <span className={cn('flex-1', barColorMap[totalTimeVariant])} />
-          </>
+          <TimingRow
+            label={firstLabel}
+            value={firstTokenLabel}
+            variant={firstTokenVariant}
+            dot={indicator === 'dot'}
+          />
         )}
-      </span>
-      {labels}
+        <TimingRow
+          label={timing.total == null ? t('Duration') : t('Total time')}
+          value={totalTimeLabel}
+          variant={totalTimeVariant}
+          dot={indicator === 'dot'}
+        />
+        {timing.beforeRelay != null && (
+          <TimingRow
+            label={t('Pre-relay')}
+            value={duration(timing.beforeRelay)}
+            dot={indicator === 'dot' && hasBreakdown}
+          />
+        )}
+      </dl>
+      {hasBreakdown && (
+        <dl
+          className={cn(
+            'border-border/70 flex flex-col justify-center gap-0.5 border-s ps-3',
+            !props.compact && 'ms-1 min-w-[7em]'
+          )}
+        >
+          {breakdown.map(({ label, value }) => (
+            <TimingRow key={label} label={label} value={value} />
+          ))}
+        </dl>
+      )}
     </div>
   )
 }

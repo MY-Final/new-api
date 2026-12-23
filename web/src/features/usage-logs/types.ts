@@ -214,8 +214,11 @@ export type RequestPluginAdminStep = {
 
 export interface RelayTiming {
   offsets_from?: string
+  attempt?: number
   relay_start_ms?: number
+  upstream_request_ms?: number
   first_response_ms?: number
+  first_output_received_ms?: number
   first_output_written_ms?: number
   response_completed_ms?: number
   elapsed_at_log_ms?: number

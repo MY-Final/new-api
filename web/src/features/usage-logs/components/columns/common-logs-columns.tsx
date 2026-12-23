@@ -932,6 +932,7 @@ export function useCommonLogsColumns(
 
           return (
             <TimingMetricsCell
+              isAdmin={isAdmin}
               useTimeSec={useTime}
               completionTokens={log.completion_tokens}
               other={other}

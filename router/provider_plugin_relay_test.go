@@ -411,6 +411,13 @@ data: {"type":"response.completed","response":{"status":"completed","usage":{"in
 		assert.Equal(t, timing.Get("first_output_written_ms").Float(), gjson.Get(record.Other, "first_output_ms").Float())
 		assert.Equal(t, timing.Get("first_response_ms").Float(), gjson.Get(record.Other, "first_response_ms").Float())
 		assert.NotContains(t, record.Other, "route-key")
+		personal, _, err := model.GetUserLogs(harness.userID, model.LogFilter{RequestId: record.RequestId}, 0, 1)
+		require.NoError(t, err)
+		require.Len(t, personal, 1)
+		assert.NotContains(t, personal[0].Other, "admin_info")
+		assert.NotContains(t, personal[0].Other, "timing_breakdown")
+		assert.NotContains(t, personal[0].Other, "request_body_ms")
+		assert.Equal(t, timing.Get("relay_start_ms").Float(), gjson.Get(personal[0].Other, "relay_start_ms").Float())
 	}
 }
 

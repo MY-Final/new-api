@@ -28,11 +28,11 @@ import {
   getCachePriceLabels,
   getTierCachePricingMode,
 } from '@/features/pricing/lib/cache-pricing'
-import { formatNumber, formatQuotaPrecise } from '@/lib/format'
+import { formatNumber, formatQuotaPrecise, formatUseTime } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
 
 import type { UsageLog } from '../data/schema'
-import type { LogOtherData, UsageSource } from '../types'
+import type { LogOtherData, RelayTiming, UsageSource } from '../types'
 import { buildQuotaAuditOperation } from './quota-audit-operation'
 
 export { normalizeTierLabel }
@@ -41,6 +41,13 @@ export function measuredTime(value?: number): number | undefined {
   return value != null && Number.isFinite(value) && value >= 0
     ? value
     : undefined
+}
+
+export function formatStageTime(ms: number, locale: string | undefined) {
+  if (ms >= 60000) return formatUseTime(ms / 1000)
+  if (ms >= 1000) return `${formatNumber(ms / 1000, locale)}s`
+  if (ms > 0 && ms < 1) return '<1ms'
+  return `${formatNumber(Math.round(ms), locale)}ms`
 }
 
 export function getLogTiming(other: LogOtherData | null | undefined) {
@@ -63,6 +70,44 @@ export function getLogTiming(other: LogOtherData | null | undefined) {
       measuredTime(other?.first_output_ms) ??
       measuredTime(stages?.first_output_written_ms),
   }
+}
+
+export function formatTimingBreakdown(
+  timing: RelayTiming | undefined,
+  locale: string | undefined,
+  t: (key: string) => string
+) {
+  if (timing?.attempt == null || timing.attempt < 1) return []
+  const upload = measuredTime(timing.request_body_ms)
+  const relay = measuredTime(timing.relay_start_ms)
+  if (upload == null || relay == null || upload > relay) return []
+
+  const stages = [
+    { label: t('Upload'), value: formatStageTime(upload, locale) },
+  ]
+  const start = measuredTime(timing.upstream_request_ms)
+  if (timing.attempt !== 1 || start == null || start < relay) return stages
+
+  const written = measuredTime(timing.first_output_written_ms)
+  const received = measuredTime(
+    written == null ? timing.first_response_ms : timing.first_output_received_ms
+  )
+  const validArrival =
+    received != null &&
+    received >= start &&
+    (written == null || written >= received)
+  const delivery = validArrival && written != null ? written - received : 0
+  stages.push({
+    label: t('Gateway'),
+    value: formatStageTime(start - upload + delivery, locale),
+  })
+  if (validArrival) {
+    stages.push({
+      label: t('Upstream'),
+      value: formatStageTime(received - start, locale),
+    })
+  }
+  return stages
 }
 
 export function logChargeQuota(

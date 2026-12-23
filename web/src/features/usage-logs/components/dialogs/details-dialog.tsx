@@ -94,6 +94,8 @@ import {
   decodeBillingExprB64,
   getInputTokenBreakdown,
   formatUsageTokenCount,
+  formatStageTime,
+  formatTimingBreakdown,
   getTieredBillingSummary,
   estimatedCacheReadSavingsUSD,
   logChargeQuota,
@@ -657,12 +659,19 @@ function RequestTimingDetails(props: {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const timing = getLogTiming(props.other)
   const stages = props.isAdmin ? timing.stages : undefined
-  const durations: [string, number | undefined][] = [
+  const breakdown = formatTimingBreakdown(stages, locale, t)
+  const milestones: [string, number | undefined][] = [
     [t('Total time'), timing.total],
     [t('First response'), timing.firstResponse],
     [t('First output written'), timing.firstOutput],
     [t('Pre-relay'), timing.beforeRelay],
-    [t('Request body read'), stages?.request_body_ms],
+  ]
+  const durations: [string, number | undefined][] = [
+    ...milestones,
+    [
+      t('Request body read'),
+      breakdown.length === 0 ? stages?.request_body_ms : undefined,
+    ],
     [t('JSON validation'), stages?.request_body_json_ms],
     [t('Channel selection'), stages?.channel_select_ms],
     [t('Token estimation'), stages?.token_estimate_ms],
@@ -678,9 +687,28 @@ function RequestTimingDetails(props: {
   const cachedBytes = stages?.token_estimate_cached_bytes
   return (
     <DetailSection label={t('Timing')}>
-      {durations.map(([label, value]) => {
+      {breakdown.map(({ label, value }) => (
+        <DetailRow key={label} label={label} value={value} />
+      ))}
+      {breakdown.length > 0 && (
+        <p className='text-muted-foreground text-xs'>
+          {t(
+            'Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.'
+          )}
+        </p>
+      )}
+      {durations.map(([label, value], index) => {
         const ms = measuredTime(value)
         if (ms == null) return null
+        if (breakdown.length > 0 && index < milestones.length) {
+          return (
+            <DetailRow
+              key={label}
+              label={label}
+              value={formatStageTime(ms, locale)}
+            />
+          )
+        }
         return (
           <DetailRow
             key={label}
