@@ -412,8 +412,7 @@ func InitResources() error {
 	if err != nil {
 		return err
 	}
-	service.LoginIssuer, err = service.NewOIDCIssuer(os.Getenv("OIDC_PROVIDER_ISSUER"), os.Getenv("OIDC_PROVIDER_CLIENTS"), os.Getenv("OIDC_PROVIDER_KEY_FILE"))
-	if err != nil {
+	if err = service.InitOIDCProvider(); err != nil {
 		return err
 	}
 	go common.UsageLogNotifications.Run(context.Background(), common.RDB)

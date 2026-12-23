@@ -95,6 +95,38 @@ export type EmailStatisticsResponse = {
   data: EmailStatistics
 }
 
+export interface OIDCProviderClientSetting {
+  client_id: string
+  name: string
+  redirect_uris: string[]
+  scopes: string[]
+  has_secret: boolean
+}
+
+export interface OIDCProviderSettings {
+  enabled: boolean
+  issuer: string
+  clients: OIDCProviderClientSetting[]
+  has_private_key: boolean
+}
+
+export interface UpdateOIDCProviderSettingsRequest {
+  enabled: boolean
+  issuer: string
+  clients: Array<{
+    client_id: string
+    name: string
+    client_secret?: string
+    redirect_uris: string[]
+    scopes: string[]
+  }>
+  private_key?: string
+}
+
+export interface OIDCProviderSettingsResponse extends UpdateOptionResponse {
+  data: OIDCProviderSettings
+}
+
 export interface PasskeyDomainChange {
   rp_id: string
   legacy_rp_ids: string

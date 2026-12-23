@@ -15,7 +15,7 @@ import (
 )
 
 func OIDCEnabled(c *gin.Context) {
-	if service.LoginIssuer == nil {
+	if service.CurrentLoginIssuer() == nil {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
@@ -25,7 +25,7 @@ func OIDCEnabled(c *gin.Context) {
 }
 
 func OIDCDiscovery(c *gin.Context) {
-	issuer := service.LoginIssuer.Issuer
+	issuer := service.CurrentLoginIssuer().Issuer
 	c.JSON(200, gin.H{
 		"issuer": issuer, "authorization_endpoint": issuer + "/oauth/authorize", "token_endpoint": issuer + "/oauth/token", "userinfo_endpoint": issuer + "/oauth/userinfo", "jwks_uri": issuer + "/oauth/jwks.json",
 		"response_types_supported": []string{"code"}, "response_modes_supported": []string{"query"}, "grant_types_supported": []string{"authorization_code"}, "subject_types_supported": []string{"public"},
@@ -35,21 +35,22 @@ func OIDCDiscovery(c *gin.Context) {
 }
 
 func OIDCJWKS(c *gin.Context) {
-	c.JSON(200, gin.H{"keys": []map[string]string{service.LoginIssuer.PublicJWK()}})
+	c.JSON(200, gin.H{"keys": []map[string]string{service.CurrentLoginIssuer().PublicJWK()}})
 }
 
 func OIDCAuthorize(c *gin.Context) {
+	issuer := service.CurrentLoginIssuer()
 	q, err := url.ParseQuery(c.Request.URL.RawQuery)
 	if err != nil {
 		c.JSON(400, gin.H{"error": "invalid_request"})
 		return
 	}
-	flow, err := service.LoginIssuer.Begin(q)
+	flow, err := issuer.Begin(q)
 	if err != nil {
 		c.JSON(400, gin.H{"error": "invalid_request"})
 		return
 	}
-	c.Redirect(http.StatusFound, service.LoginIssuer.Issuer+"/oidc/consent?flow="+flow)
+	c.Redirect(http.StatusFound, issuer.Issuer+"/oidc/consent?flow="+flow)
 }
 
 func OIDCConsent(c *gin.Context) {
@@ -57,17 +58,18 @@ func OIDCConsent(c *gin.Context) {
 	if !ok {
 		return
 	}
+	issuer := service.CurrentLoginIssuer()
 	var input struct {
 		Flow         string `json:"flow"`
 		Approve      *bool  `json:"approve"`
 		Confirmation string `json:"confirmation"`
 	}
-	if c.GetHeader("Origin") != service.LoginIssuer.Issuer || c.ContentType() != "application/json" || common.DecodeJson(c.Request.Body, &input) != nil || len(input.Flow) != 43 {
+	if c.GetHeader("Origin") != issuer.Issuer || c.ContentType() != "application/json" || common.DecodeJson(c.Request.Body, &input) != nil || len(input.Flow) != 43 {
 		c.JSON(400, gin.H{"error": "invalid_request"})
 		return
 	}
 	r, err := model.GetOIDCRequest(input.Flow)
-	client, valid := service.LoginIssuer.Client(r)
+	client, valid := issuer.Client(r)
 	if err != nil || !valid {
 		c.JSON(400, gin.H{"error": "invalid_request"})
 		return
@@ -99,9 +101,10 @@ func OIDCConsent(c *gin.Context) {
 }
 
 func OIDCToken(c *gin.Context) {
+	issuer := service.CurrentLoginIssuer()
 	id, secret, ok := c.Request.BasicAuth()
 	secret, decodeErr := url.QueryUnescape(secret)
-	if !ok || decodeErr != nil || len(c.Request.Header.Values("Authorization")) != 1 || !service.LoginIssuer.Authenticate(id, secret) {
+	if !ok || decodeErr != nil || len(c.Request.Header.Values("Authorization")) != 1 || !issuer.Authenticate(id, secret) {
 		c.Header("WWW-Authenticate", `Basic realm="oidc"`)
 		c.JSON(401, gin.H{"error": "invalid_client"})
 		return
@@ -126,7 +129,7 @@ func OIDCToken(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "unsupported_grant_type"})
 		return
 	}
-	result, err := service.LoginIssuer.Exchange(id, form.Get("code"), form.Get("redirect_uri"), form.Get("code_verifier"))
+	result, err := issuer.Exchange(id, form.Get("code"), form.Get("redirect_uri"), form.Get("code_verifier"))
 	if err != nil {
 		c.JSON(400, gin.H{"error": "invalid_grant"})
 		return
@@ -135,11 +138,12 @@ func OIDCToken(c *gin.Context) {
 }
 
 func OIDCUserInfo(c *gin.Context) {
+	issuer := service.CurrentLoginIssuer()
 	parts := strings.Fields(c.GetHeader("Authorization"))
 	if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") && len(parts[1]) == 43 && len(c.Request.Header.Values("Authorization")) == 1 {
 		grant, err := model.GetOIDCGrant(parts[1])
 		if err == nil {
-			if claims, err := service.LoginIssuer.Claims(grant); err == nil {
+			if claims, err := issuer.Claims(grant); err == nil {
 				c.JSON(200, claims)
 				return
 			}

@@ -337,6 +337,8 @@ func SetApiRouter(router *gin.Engine) {
 			optionRoute.POST("/email_templates/preview", controller.PreviewEmailTemplate)
 			optionRoute.GET("/email_statistics", controller.GetEmailStatistics)
 			optionRoute.PUT("/passkey/domains", controller.UpdatePasskeyDomains)
+			optionRoute.GET("/oidc-provider", controller.GetOIDCProviderSettings)
+			optionRoute.PUT("/oidc-provider", controller.UpdateOIDCProviderSettings)
 			optionRoute.GET("/model_pricing", controller.GetModelPricingConfig)
 			optionRoute.GET("/model_pricing/issues", controller.GetModelPricingIssues)
 			optionRoute.PATCH("/model_pricing", controller.UpdateModelPricingConfig)

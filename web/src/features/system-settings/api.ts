@@ -23,6 +23,7 @@ import type {
   EmailStatisticsResponse,
   FetchUpstreamRatiosRequest,
   LogCleanupTask,
+  OIDCProviderSettingsResponse,
   PreviewEmailTemplateRequest,
   PreviewEmailTemplateResponse,
   SystemOptionsResponse,
@@ -30,6 +31,7 @@ import type {
   SystemTaskFilters,
   SystemTaskResponse,
   UpdateOptionRequest,
+  UpdateOIDCProviderSettingsRequest,
   UpdateOptionResponse,
   UploadConsoleImageResponse,
   UpdatePasskeyDomainsRequest,
@@ -84,6 +86,23 @@ export async function updatePasskeyDomains(
       validateStatus: (status) =>
         (status >= 200 && status < 300) || status === 409,
     }
+  )
+  return res.data
+}
+
+export async function getOIDCProviderSettings() {
+  const res = await api.get<OIDCProviderSettingsResponse>(
+    '/api/option/oidc-provider'
+  )
+  return res.data
+}
+
+export async function updateOIDCProviderSettings(
+  request: UpdateOIDCProviderSettingsRequest
+) {
+  const res = await api.put<OIDCProviderSettingsResponse>(
+    '/api/option/oidc-provider',
+    request
   )
   return res.data
 }

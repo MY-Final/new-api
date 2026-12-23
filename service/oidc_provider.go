@@ -1,11 +1,14 @@
 package service
 
 import (
+	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"net/url"
 	"os"
@@ -13,10 +16,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/oauth2"
 )
@@ -38,13 +43,37 @@ type OIDCIssuer struct {
 
 var (
 	LoginIssuer     *OIDCIssuer
+	loginIssuerMu   sync.RWMutex
 	ErrOIDCRequest  = errors.New("invalid OIDC request")
 	clientIDPattern = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,64}$`)
 	verifierPattern = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
 )
 
+func CurrentLoginIssuer() *OIDCIssuer {
+	loginIssuerMu.RLock()
+	defer loginIssuerMu.RUnlock()
+	return LoginIssuer
+}
+
+func SetLoginIssuer(issuer *OIDCIssuer) {
+	loginIssuerMu.Lock()
+	LoginIssuer = issuer
+	loginIssuerMu.Unlock()
+}
+
 func NewOIDCIssuer(issuer, clients, keyFile string) (*OIDCIssuer, error) {
 	if issuer == "" && clients == "" && keyFile == "" {
+		return nil, nil
+	}
+	pemData, err := os.ReadFile(keyFile)
+	if err != nil {
+		return nil, errors.New("cannot read OIDC_PROVIDER_KEY_FILE")
+	}
+	return NewOIDCIssuerFromPEM(issuer, clients, string(pemData))
+}
+
+func NewOIDCIssuerFromPEM(issuer, clients, keyPEM string) (*OIDCIssuer, error) {
+	if issuer == "" && clients == "" && keyPEM == "" {
 		return nil, nil
 	}
 	origin, err := common.NormalizeOrigin(issuer)
@@ -76,17 +105,69 @@ func NewOIDCIssuer(issuer, clients, keyFile string) (*OIDCIssuer, error) {
 		}
 		p.clients[c.ID] = c
 	}
-	pem, err := os.ReadFile(keyFile)
-	if err != nil {
-		return nil, errors.New("cannot read OIDC_PROVIDER_KEY_FILE")
-	}
-	p.key, err = jwt.ParseRSAPrivateKeyFromPEM(pem)
+	p.key, err = jwt.ParseRSAPrivateKeyFromPEM([]byte(strings.TrimSpace(keyPEM)))
 	if err != nil || p.key.N.BitLen() < 2048 || p.key.E != 65537 || p.key.Validate() != nil {
 		return nil, errors.New("invalid OIDC signing key")
 	}
 	digest := sha256.Sum256(p.key.N.Bytes())
 	p.KeyID = base64.RawURLEncoding.EncodeToString(digest[:16])
 	return p, nil
+}
+
+func GenerateOIDCProviderKey() (string, error) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return "", err
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), nil
+}
+
+func InitOIDCProvider() error {
+	settings := system_setting.OIDCProviderSettingsSnapshot()
+	if !settings.HasStoredConfig() {
+		p, err := NewOIDCIssuer(os.Getenv("OIDC_PROVIDER_ISSUER"), os.Getenv("OIDC_PROVIDER_CLIENTS"), os.Getenv("OIDC_PROVIDER_KEY_FILE"))
+		if err != nil {
+			return err
+		}
+		SetLoginIssuer(p)
+		return nil
+	}
+	if !settings.Enabled {
+		SetLoginIssuer(nil)
+		return nil
+	}
+	clientsJSON, err := settings.ClientsJSON()
+	if err != nil {
+		return err
+	}
+	p, err := NewOIDCIssuerFromPEM(settings.Issuer, clientsJSON, settings.PrivateKey)
+	if err != nil {
+		return err
+	}
+	SetLoginIssuer(p)
+	return nil
+}
+
+func ReloadOIDCProviderFromSettings() error {
+	settings := system_setting.OIDCProviderSettingsSnapshot()
+	if !settings.Enabled {
+		SetLoginIssuer(nil)
+		return nil
+	}
+	clientsJSON, err := settings.ClientsJSON()
+	if err != nil {
+		return err
+	}
+	p, err := NewOIDCIssuerFromPEM(settings.Issuer, clientsJSON, settings.PrivateKey)
+	if err != nil {
+		return err
+	}
+	SetLoginIssuer(p)
+	return nil
 }
 
 func secureOIDCURL(raw string) bool {
