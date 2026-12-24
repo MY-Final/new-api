@@ -21,7 +21,8 @@ type BillingRecord struct {
 	Id              int     `json:"id"`
 	RecordType      string  `json:"record_type"`
 	UserId          int     `json:"user_id"`
-	Amount          int64   `json:"amount"`
+	Amount          float64 `json:"amount"`
+	CreditQuota     *int    `json:"credit_quota,omitempty"`
 	Money           float64 `json:"money"`
 	TradeNo         string  `json:"trade_no"`
 	PaymentMethod   string  `json:"payment_method"`
@@ -140,11 +141,18 @@ func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo
 		})
 	}
 	for _, topUp := range topUps {
+		amount := float64(topUp.Amount)
+		if topUp.PaymentProvider == PaymentProviderStripe && topUp.CheckoutMoney != nil {
+			amount = topUp.Money
+		} else if topUp.FractionalUnits != nil {
+			amount = *topUp.FractionalUnits
+		}
 		records = append(records, &BillingRecord{
 			Id:              topUp.Id,
 			RecordType:      BillingRecordTypeTopup,
 			UserId:          topUp.UserId,
-			Amount:          topUp.Amount,
+			Amount:          amount,
+			CreditQuota:     topUp.CreditQuota,
 			Money:           topUp.Money,
 			TradeNo:         topUp.TradeNo,
 			PaymentMethod:   topUp.PaymentMethod,

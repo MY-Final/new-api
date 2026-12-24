@@ -1526,8 +1526,36 @@ func IncreaseUserQuota(id int, quota int, db bool) (err error) {
 	return CreditUserQuota(id, quota, QuotaSourceBonus, db)
 }
 
-func increaseUserQuota(id int, quota int) (err error) {
-	return CreditUserQuota(id, quota, QuotaSourceBonus, true)
+func increaseUserQuota(tx *gorm.DB, id int, quota int) (err error) {
+	if quota < 0 {
+		return errors.New("quota cannot be negative")
+	}
+	if err := common.ValidateWalletQuota(quota); err != nil {
+		return err
+	}
+	if err := normalizeUserQuotaSourcesTx(tx, id); err != nil {
+		return err
+	}
+	result := tx.Model(&User{}).
+		Where("id = ? AND quota <= ?", id, common.MaxWalletQuota-quota).
+		Updates(map[string]any{
+			"quota":      gorm.Expr("quota + ?", quota),
+			"paid_quota": gorm.Expr("paid_quota + ?", quota),
+		})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 1 {
+		return nil
+	}
+	var count int64
+	if err := tx.Model(&User{}).Where("id = ?", id).Count(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return ErrWalletQuotaLimitExceeded
 }
 
 func DecreaseUserQuota(id int, quota int, db bool) (err error) {
@@ -1536,8 +1564,7 @@ func DecreaseUserQuota(id int, quota int, db bool) (err error) {
 }
 
 func decreaseUserQuota(id int, quota int) (err error) {
-	_, err = ConsumeUserQuota(id, quota, true)
-	return err
+	return DB.Model(&User{}).Where("id = ?", id).Update("quota", gorm.Expr("quota - ?", quota)).Error
 }
 
 func DeltaUpdateUserQuota(id int, delta int) (err error) {
@@ -1600,12 +1627,20 @@ func updateUserUsedQuotaAndRequestCount(id int, quota int, count int) {
 	//}
 }
 
-func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, bonusQuota int, paidQuota int, usedQuota int, requestCount int) {
+func updateUserQuotaUsedQuotaAndRequestCount(
+	db *gorm.DB,
+	id int,
+	quota int,
+	bonusQuota int,
+	paidQuota int,
+	usedQuota int,
+	requestCount int,
+) error {
 	if quota == 0 && bonusQuota == 0 && paidQuota == 0 && usedQuota == 0 && requestCount == 0 {
-		return
+		return nil
 	}
 
-	err := DB.Model(&User{}).Where("id = ?", id).Updates(
+	return db.Model(&User{}).Where("id = ?", id).Updates(
 		map[string]any{
 			"quota":         gorm.Expr("quota + ?", quota),
 			"bonus_quota":   gorm.Expr("bonus_quota + ?", bonusQuota),
@@ -1614,9 +1649,6 @@ func updateUserQuotaUsedQuotaAndRequestCount(id int, quota int, bonusQuota int, 
 			"request_count": gorm.Expr("request_count + ?", requestCount),
 		},
 	).Error
-	if err != nil {
-		common.SysLog(common.LogText("failed to batch update user quota, used quota and request count: %s", err.Error()))
-	}
 }
 
 // GetUsernameById gets username from Redis first, falls back to DB if needed

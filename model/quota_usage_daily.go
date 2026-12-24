@@ -185,7 +185,7 @@ func flushQuotaUsageDaily() {
 
 // applyQuotaUsageDaily atomically accumulates the daily source totals.
 func applyQuotaUsageDaily(userId int, date string, allocation QuotaAllocation) error {
-	return applyQuotaUsageDailyTx(DB, userId, date, allocation)
+	return applyQuotaUsageDailyTx(DB.Session(&gorm.Session{SkipDefaultTransaction: true}), userId, date, allocation)
 }
 
 func applyQuotaUsageDailyTx(tx *gorm.DB, userId int, date string, allocation QuotaAllocation) error {

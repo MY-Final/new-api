@@ -427,14 +427,25 @@ func (o *SubscriptionOrder) InsertForPlan(quoted *SubscriptionPlan) error {
 }
 
 func GetSubscriptionOrderByTradeNo(tradeNo string) *SubscriptionOrder {
+	order, _ := FindSubscriptionOrderByTradeNo(tradeNo)
+	return order
+}
+
+// FindSubscriptionOrderByTradeNo returns (nil, nil) for a missing order and
+// preserves database errors so webhook callers can request redelivery.
+func FindSubscriptionOrderByTradeNo(tradeNo string) (*SubscriptionOrder, error) {
 	if tradeNo == "" {
-		return nil
+		return nil, nil
 	}
 	var order SubscriptionOrder
-	if err := DB.Where("trade_no = ?", tradeNo).First(&order).Error; err != nil {
-		return nil
+	err := DB.Where("trade_no = ?", tradeNo).First(&order).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
 	}
-	return &order
+	if err != nil {
+		return nil, err
+	}
+	return &order, nil
 }
 
 // User subscription instance
@@ -1997,6 +2008,9 @@ func refundSubscriptionPreConsume(requestId string, reservationId int) error {
 		if refund <= 0 {
 			refund = record.PreConsumed
 		}
+		if record.UserSubscriptionId <= 0 {
+			return errors.New("invalid userSubscriptionId")
+		}
 		if err := postConsumeUserSubscriptionDeltaTx(tx, record.UserSubscriptionId, -refund); err != nil {
 			return err
 		}
@@ -2117,80 +2131,92 @@ func postConsumeUserSubscriptionDeltaTx(tx *gorm.DB, userSubscriptionId int, del
 }
 
 func PostConsumeUserSubscriptionDelta(userSubscriptionId int, delta int64) error {
+	return PostConsumeSubscriptionQuota(userSubscriptionId, delta, nil)
+}
+
+// PostConsumeSubscriptionQuota keeps the strict allowance check used for
+// reservations and realtime usage, including when a token is charged.
+func PostConsumeSubscriptionQuota(userSubscriptionId int, delta int64, token *SettlementToken) error {
 	if userSubscriptionId <= 0 {
 		return errors.New("invalid userSubscriptionId")
 	}
 	if delta == 0 {
 		return nil
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
-		return postConsumeUserSubscriptionDeltaTx(tx, userSubscriptionId, delta)
+	return settleQuota(delta, token, func(tx *gorm.DB) (bool, error) {
+		return true, postConsumeUserSubscriptionDeltaTx(tx, userSubscriptionId, delta)
 	})
 }
 
 // AdjustSubscriptionUsage updates one request's settled rolling-window usage
 // and its subscription lifetime total in the same transaction.
 func AdjustSubscriptionUsage(requestId string, delta int64) error {
-	return adjustSubscriptionUsage(requestId, delta, false)
+	return adjustSubscriptionUsage(requestId, delta, false, nil)
+}
+
+// AdjustSubscriptionUsageQuota updates rolling-window usage and the token in
+// the same transaction.
+func AdjustSubscriptionUsageQuota(requestId string, delta int64, token *SettlementToken) error {
+	return adjustSubscriptionUsage(requestId, delta, false, token)
 }
 
 // ReserveSubscriptionUsage raises an existing reservation before another
 // upstream attempt, checking all snapshotted budgets in the same transaction.
 func ReserveSubscriptionUsage(requestId string, delta int64) error {
-	return adjustSubscriptionUsage(requestId, delta, true)
+	return adjustSubscriptionUsage(requestId, delta, true, nil)
 }
 
-func adjustSubscriptionUsage(requestId string, delta int64, enforceBudget bool) error {
+func adjustSubscriptionUsage(requestId string, delta int64, enforceBudget bool, token *SettlementToken) error {
 	if strings.TrimSpace(requestId) == "" {
 		return errors.New("requestId is empty")
 	}
 	if delta == 0 {
 		return nil
 	}
-	return DB.Transaction(func(tx *gorm.DB) error {
+	return settleQuota(delta, token, func(tx *gorm.DB) (bool, error) {
 		var record SubscriptionPreConsumeRecord
 		if err := lockForUpdate(tx).
 			Where("request_id = ?", requestId).
 			First(&record).Error; err != nil {
-			return err
+			return false, err
 		}
 		if record.Status == SubscriptionUsageStatusRefunded {
-			return nil
+			return false, nil
 		}
 		newUsage := record.UsageQuota + delta
 		if newUsage < 0 {
-			return errors.New("subscription usage cannot be negative")
+			return false, errors.New("subscription usage cannot be negative")
 		}
 		if delta > 0 {
 			var subscription UserSubscription
 			if err := lockForUpdate(tx).Where("id = ?", record.UserSubscriptionId).First(&subscription).Error; err != nil {
-				return err
+				return false, err
 			}
 			if enforceBudget {
 				now := getDBTimestampTx(tx)
 				if subscription.Status != "active" || subscription.EndTime <= now {
-					return ErrNoActiveSubscription
+					return false, ErrNoActiveSubscription
 				}
 				windows, err := LoadUserSubscriptionQuotaWindowsTx(tx, subscription.Id)
 				if err != nil {
-					return err
+					return false, err
 				}
 				if len(windows) > 0 {
 					if err := checkSubscriptionQuotaWindowsTx(tx, subscription.Id, windows, delta, now); err != nil {
-						return err
+						return false, err
 					}
 				} else if subscription.AmountTotal > 0 && delta > subscription.AmountTotal-subscription.AmountUsed {
-					return fmt.Errorf("%w, need=%d", ErrSubscriptionQuotaInsufficient, delta)
+					return false, fmt.Errorf("%w, need=%d", ErrSubscriptionQuotaInsufficient, delta)
 				}
 			} else if subscription.AmountTotal > 0 && delta > subscription.AmountTotal-subscription.AmountUsed {
-				return errors.New("subscription used exceeds total")
+				return false, errors.New("subscription used exceeds total")
 			}
 		}
 		if err := postConsumeUserSubscriptionDeltaTx(tx, record.UserSubscriptionId, delta); err != nil {
-			return err
+			return false, err
 		}
 		record.UsageQuota = newUsage
-		return tx.Save(&record).Error
+		return true, tx.Save(&record).Error
 	})
 }
 
@@ -2236,16 +2262,22 @@ func settleUserSubscriptionDeltaTx(tx *gorm.DB, userSubscriptionId int, delta in
 // to AmountTotal and logs the uncovered part so subsequent requests do not keep
 // passing small pre-consumes on an unexhausted plan.
 func SettleUserSubscriptionDelta(userSubscriptionId int, delta int64) (applied int64, err error) {
+	return SettleSubscriptionQuota(userSubscriptionId, delta, nil)
+}
+
+// SettleSubscriptionQuota caps the plan charge but accounts for the full
+// request on the token, in the same transaction.
+func SettleSubscriptionQuota(userSubscriptionId int, delta int64, token *SettlementToken) (applied int64, err error) {
 	if userSubscriptionId <= 0 {
 		return 0, errors.New("invalid userSubscriptionId")
 	}
 	if delta == 0 {
 		return 0, nil
 	}
-	err = DB.Transaction(func(tx *gorm.DB) error {
+	err = settleQuota(delta, token, func(tx *gorm.DB) (bool, error) {
 		var settleErr error
 		applied, settleErr = settleUserSubscriptionDeltaTx(tx, userSubscriptionId, delta)
-		return settleErr
+		return true, settleErr
 	})
 	if err != nil {
 		return 0, err
@@ -2260,6 +2292,12 @@ func SettleUserSubscriptionDelta(userSubscriptionId int, delta int64) (applied i
 // with its subscription total. Completed work is capped at the plan total, and
 // the returned delta is the amount actually applied to both records.
 func SettleSubscriptionUsage(requestId string, delta int64) (applied int64, err error) {
+	return SettleSubscriptionUsageQuota(requestId, delta, nil)
+}
+
+// SettleSubscriptionUsageQuota settles one request's rolling-window usage
+// together with its subscription total and token in one transaction.
+func SettleSubscriptionUsageQuota(requestId string, delta int64, token *SettlementToken) (applied int64, err error) {
 	if strings.TrimSpace(requestId) == "" {
 		return 0, errors.New("requestId is empty")
 	}
@@ -2268,29 +2306,29 @@ func SettleSubscriptionUsage(requestId string, delta int64) (applied int64, err 
 	}
 	var subscriptionId int
 	var refunded bool
-	err = DB.Transaction(func(tx *gorm.DB) error {
+	err = settleQuota(delta, token, func(tx *gorm.DB) (bool, error) {
 		var record SubscriptionPreConsumeRecord
 		if err := lockForUpdate(tx).
 			Where("request_id = ?", requestId).
 			First(&record).Error; err != nil {
-			return err
+			return false, err
 		}
 		if record.Status == SubscriptionUsageStatusRefunded {
 			refunded = true
-			return nil
+			return false, nil
 		}
 		subscriptionId = record.UserSubscriptionId
 		var settleErr error
 		applied, settleErr = settleUserSubscriptionDeltaTx(tx, subscriptionId, delta)
 		if settleErr != nil {
-			return settleErr
+			return false, settleErr
 		}
 		newUsage := record.UsageQuota + applied
 		if newUsage < 0 {
-			return errors.New("subscription usage cannot be negative")
+			return false, errors.New("subscription usage cannot be negative")
 		}
 		record.UsageQuota = newUsage
-		return tx.Save(&record).Error
+		return true, tx.Save(&record).Error
 	})
 	if err != nil {
 		return 0, err

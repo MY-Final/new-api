@@ -452,7 +452,7 @@ func AdjustTaskRequestBillingFunding(task *Task, delta int) error {
 				bonus := min(max(target.BonusQuota, 0), delta)
 				change = QuotaAllocation{Bonus: bonus, Paid: delta - bonus}
 				if common.RedisEnabled {
-					result, allocation, cacheErr := cacheTryReserveUserQuota(task.UserId, int64(delta), true)
+					result, allocation, _, cacheErr := cacheReserveUserQuota(task.UserId, int64(delta), true)
 					if cacheErr != nil {
 						return cacheErr
 					}

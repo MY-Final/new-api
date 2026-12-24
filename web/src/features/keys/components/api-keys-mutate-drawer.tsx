@@ -66,7 +66,7 @@ import {
   getApiKey,
   getTokenAutoGroups,
 } from '../api'
-import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
+import { DEFAULT_GROUP, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import { useApiKeyGroupOptions } from '../hooks/use-api-key-group-options'
 import {
   getApiKeyFormSchema,
@@ -77,7 +77,10 @@ import {
 } from '../lib'
 import type { ApiKey, CreatedApiKey } from '../types'
 import { ApiKeyColorPicker } from './api-key-color-picker'
-import { ApiKeyGroupCombobox } from './api-key-group-combobox'
+import {
+  ApiKeyGroupCombobox,
+  type ApiKeyGroupOption,
+} from './api-key-group-combobox'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
 
@@ -150,6 +153,10 @@ export function ApiKeysMutateDrawer({
   })
 
   const models = modelsData?.data || []
+  const groupSelectOptions = useMemo<ApiKeyGroupOption[]>(
+    () => [{ value: DEFAULT_GROUP, label: t('Follow user group') }, ...groups],
+    [groups, t]
+  )
   const backendHasAuto = groups.some((g) => g.value === 'auto')
   const availableAutoGroupNames = useMemo(
     () => groups.filter((group) => group.value !== 'auto').map((g) => g.value),
@@ -502,7 +509,7 @@ export function ApiKeysMutateDrawer({
                 <FormLabel>{t('Group')}</FormLabel>
                 <FormControl>
                   <ApiKeyGroupCombobox
-                    options={groups}
+                    options={groupSelectOptions}
                     value={field.value}
                     onValueChange={(group) => {
                       field.onChange(group)

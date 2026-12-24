@@ -17,8 +17,8 @@ type FundingSource interface {
 	Source() string
 	// PreConsume 从该资金来源预扣 amount 额度
 	PreConsume(amount int) error
-	// Settle 根据差额调整资金来源（正数补扣，负数退还）
-	Settle(delta int) error
+	// Settle 在同一事务内调整资金来源和令牌（正数补扣，负数退还）
+	Settle(delta int, token *model.SettlementToken) error
 	// Refund 退还所有预扣费
 	Refund() error
 }
@@ -74,12 +74,12 @@ func (w *WalletFunding) ReserveAdditional(amount int) error {
 	return nil
 }
 
-func (w *WalletFunding) Settle(delta int) error {
+func (w *WalletFunding) Settle(delta int, token *model.SettlementToken) error {
 	if delta == 0 {
 		return nil
 	}
 	if delta > 0 {
-		allocation, err := model.ConsumeUserQuota(w.userId, delta, true)
+		allocation, err := model.SettleWalletQuotaAllocation(w.userId, delta, model.QuotaAllocation{}, token)
 		if err != nil {
 			return err
 		}
@@ -97,7 +97,7 @@ func (w *WalletFunding) Settle(delta int) error {
 	}
 	bonusRefund := refund - paidRefund
 	allocation := model.QuotaAllocation{Bonus: bonusRefund, Paid: paidRefund}
-	if err := model.AdjustUserQuotaAllocation(w.userId, allocation, false); err != nil {
+	if _, err := model.SettleWalletQuotaAllocation(w.userId, delta, allocation, token); err != nil {
 		return err
 	}
 	w.reserved.Bonus -= bonusRefund
@@ -106,14 +106,18 @@ func (w *WalletFunding) Settle(delta int) error {
 }
 
 func (w *WalletFunding) Refund() error {
-	if w.reserved.Total() <= 0 {
+	allocation := w.reserved
+	if allocation.Total() == 0 && w.consumed > 0 {
+		allocation = model.QuotaAllocation{Bonus: w.consumed}
+	}
+	if allocation.Total() <= 0 {
 		return nil
 	}
-	allocation := w.reserved
 	if err := model.AdjustUserQuotaAllocation(w.userId, allocation, false); err != nil {
 		return err
 	}
 	w.reserved = model.QuotaAllocation{}
+	w.consumed = 0
 	return nil
 }
 
@@ -174,12 +178,18 @@ func (s *SubscriptionFunding) PreConsume(_ int) error {
 	return nil
 }
 
-func (s *SubscriptionFunding) Settle(delta int) error {
+func (s *SubscriptionFunding) Settle(delta int, token *model.SettlementToken) error {
 	if delta == 0 {
 		s.settledDelta = 0
 		return nil
 	}
-	applied, err := model.SettleSubscriptionUsage(s.requestId, int64(delta))
+	var applied int64
+	var err error
+	if s.requestId != "" {
+		applied, err = model.SettleSubscriptionUsageQuota(s.requestId, int64(delta), token)
+	} else {
+		applied, err = model.SettleSubscriptionQuota(s.subscriptionId, int64(delta), token)
+	}
 	if err != nil {
 		return err
 	}

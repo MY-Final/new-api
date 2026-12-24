@@ -293,6 +293,7 @@ export interface BillingRecord {
   complete_time?: number
   status: TopupStatus | 'used'
   source?: 'topup' | 'subscription'
+  credit_quota?: number
   credited_quota?: number
   refunded_at?: number
   refund_reason?: string
@@ -314,8 +315,10 @@ export interface TopupRecord {
   id: number
   /** User ID */
   user_id: number
-  /** Topup amount (quota) */
+  /** Price units at checkout, including fractional purchases. */
   amount: number
+  /** Exact credit on orders created with a quota snapshot. */
+  credit_quota?: number
   /** Payment amount (actual money paid) */
   money: number
   /** Trade/order number */
