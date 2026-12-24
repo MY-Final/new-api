@@ -32,7 +32,7 @@ jobs:
       - name: Check out the official plugin marketplace
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
-          repository: QuantumNous/new-api-plugins
+          repository: MY-Final/new-api-plugins
           ref: main
           path: new-api-plugins
           persist-credentials: false
