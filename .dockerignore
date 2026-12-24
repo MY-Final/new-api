@@ -3,6 +3,9 @@
 *.md
 .vscode
 .gitignore
+cloudfare-r2.env
+cloudflare-r2.env
+token.prod.env
 Makefile
 docs
 .eslintcache
