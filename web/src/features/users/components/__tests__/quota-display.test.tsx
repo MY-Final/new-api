@@ -78,6 +78,7 @@ function QuotaTable(props: {
       column.id ?? ('accessorKey' in column ? String(column.accessorKey) : '')
     )
   )
+  // oxlint-disable-next-line react/incompatible-library
   const table = useReactTable({
     columns,
     data: [
@@ -166,7 +167,9 @@ it('shows balance above secondary usage text and opens quota details on click', 
   const cells = screen.getAllByRole('cell')
   expect(cells).toHaveLength(1)
   expect(within(cells[0]).getByText('0.0038')).toBeInTheDocument()
-  expect(within(cells[0]).queryByText('Available Balance')).not.toBeInTheDocument()
+  expect(
+    within(cells[0]).queryByText('Available Balance')
+  ).not.toBeInTheDocument()
   expect(within(cells[0]).getByText('0.0022')).toBeInTheDocument()
   // Balance reads first, usage second, so narrow columns stack instead of
   // squeezing both numbers into one line.
@@ -280,7 +283,10 @@ function UsersPage() {
   )
 }
 
-async function renderUsersList(emptyInvitation = false) {
+async function renderUsersList(
+  emptyInvitation = false,
+  inviterUsername?: string
+) {
   useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
   const usersResponse = {
     data: {
@@ -302,6 +308,7 @@ async function renderUsersList(emptyInvitation = false) {
             aff_count: emptyInvitation ? 0 : 2,
             aff_history_quota: emptyInvitation ? 0 : 500000,
             inviter_id: emptyInvitation ? 0 : 42,
+            inviter_username: inviterUsername,
           },
         ],
         total: 1,
@@ -361,6 +368,11 @@ it('sends balance sorting to the server and keeps invitation details on two line
   ).not.toBeInTheDocument()
   expect(screen.getByText('Inviter ID: 42')).toBeInTheDocument()
   expect(screen.getByText(/Invited 2 users · Earnings:/)).toBeInTheDocument()
+})
+
+it('shows the inviter username alongside the inviter ID when available', async () => {
+  await renderUsersList(false, 'li')
+  expect(screen.getByText('Inviter: li (#42)')).toBeInTheDocument()
 })
 
 it('shows balance above usage on mobile cards in Chinese', async () => {

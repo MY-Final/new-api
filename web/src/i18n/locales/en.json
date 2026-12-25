@@ -9851,6 +9851,7 @@
     "No redemption codes to export": "No redemption codes to export",
     "Failed to export redemption codes": "Failed to export redemption codes",
     "Used or refunded redemption codes can only be renamed.": "Used or refunded redemption codes can only be renamed.",
-    "Selected codes include used or refunded codes. Only the name can be changed.": "Selected codes include used or refunded codes. Only the name can be changed."
+    "Selected codes include used or refunded codes. Only the name can be changed.": "Selected codes include used or refunded codes. Only the name can be changed.",
+    "Inviter: {{name}} (#{{id}})": "Inviter: {{name}} (#{{id}})"
   }
 }

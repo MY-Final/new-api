@@ -112,6 +112,7 @@ type User struct {
 	AffHistoryQuota      int                        `json:"aff_history_quota" gorm:"type:int;default:0;column:aff_history"` // 邀请历史额度
 	AffReversedQuota     int                        `json:"aff_reversed_quota" gorm:"type:bigint;default:0;column:aff_reversed_quota"`
 	InviterId            int                        `json:"inviter_id" gorm:"type:int;column:inviter_id;index"`
+	InviterUsername      string                     `json:"inviter_username,omitempty" gorm:"-"`
 	DeletedAt            gorm.DeletedAt             `gorm:"index"`
 	LinuxDOId            string                     `json:"linux_do_id" gorm:"column:linux_do_id;index"`
 	Setting              string                     `json:"setting" gorm:"type:text;column:setting"`
@@ -484,6 +485,48 @@ func GetMaxUserId() int {
 	return user.Id
 }
 
+func populateInviterUsernames(users []*User) {
+	if len(users) == 0 {
+		return
+	}
+	inviterIDs := make([]int, 0, len(users))
+	seen := make(map[int]struct{}, len(users))
+	for _, user := range users {
+		if user == nil || user.InviterId <= 0 {
+			continue
+		}
+		if _, exists := seen[user.InviterId]; exists {
+			continue
+		}
+		seen[user.InviterId] = struct{}{}
+		inviterIDs = append(inviterIDs, user.InviterId)
+	}
+	if len(inviterIDs) == 0 {
+		return
+	}
+	var inviters []struct {
+		Id       int    `gorm:"column:id"`
+		Username string `gorm:"column:username"`
+	}
+	if err := DB.Unscoped().Model(&User{}).Select("id, username").Where("id IN ?", inviterIDs).Find(&inviters).Error; err != nil {
+		return
+	}
+	usernameByID := make(map[int]string, len(inviters))
+	for _, inviter := range inviters {
+		if inviter.Username != "" {
+			usernameByID[inviter.Id] = inviter.Username
+		}
+	}
+	for _, user := range users {
+		if user == nil || user.InviterId <= 0 {
+			continue
+		}
+		if username, ok := usernameByID[user.InviterId]; ok {
+			user.InviterUsername = username
+		}
+	}
+}
+
 func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (users []*User, total int64, err error) {
 	// Start transaction
 	tx := DB.Begin()
@@ -516,6 +559,7 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 		return nil, 0, err
 	}
 
+	populateInviterUsernames(users)
 	return users, total, nil
 }
 
@@ -585,6 +629,7 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 		return nil, 0, err
 	}
 
+	populateInviterUsernames(users)
 	return users, total, nil
 }
 

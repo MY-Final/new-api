@@ -9851,6 +9851,7 @@
     "No redemption codes to export": "沒有可匯出的兌換碼",
     "Failed to export redemption codes": "匯出兌換碼失敗",
     "Used or refunded redemption codes can only be renamed.": "已使用或已退款的兌換碼只能修改名稱。",
-    "Selected codes include used or refunded codes. Only the name can be changed.": "所選兌換碼包含已使用或已退款紀錄，僅可修改名稱。"
+    "Selected codes include used or refunded codes. Only the name can be changed.": "所選兌換碼包含已使用或已退款紀錄，僅可修改名稱。",
+    "Inviter: {{name}} (#{{id}})": "邀請人：{{name}}（ID: {{id}}）"
   }
 }

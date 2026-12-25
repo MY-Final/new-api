@@ -64,3 +64,19 @@ func TestSearchUsersSortsBeforePagination(t *testing.T) {
 	assert.Equal(t, int64(42), total)
 	assert.Equal(t, []int{21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40}, collectUserIDs(users))
 }
+
+func TestUserListsIncludeInviterUsername(t *testing.T) {
+	truncateTables(t)
+	insertUsersForPaginationTest(t, 3)
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", 2).Update("inviter_id", 1).Error)
+
+	users, _, err := GetAllUsers(&common.PageInfo{Page: 1, PageSize: 20}, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	require.Len(t, users, 3)
+	assert.Equal(t, "user01", users[1].InviterUsername)
+
+	searched, _, err := SearchUsers("user02", "", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	require.Len(t, searched, 1)
+	assert.Equal(t, "user01", searched[0].InviterUsername)
+}

@@ -9851,6 +9851,7 @@
     "No redemption codes to export": "Không có mã đổi thưởng để xuất",
     "Failed to export redemption codes": "Xuất mã đổi thưởng thất bại",
     "Used or refunded redemption codes can only be renamed.": "Mã đổi thưởng đã sử dụng hoặc đã hoàn tiền chỉ có thể đổi tên.",
-    "Selected codes include used or refunded codes. Only the name can be changed.": "Các mã đã chọn bao gồm mã đã sử dụng hoặc đã hoàn tiền. Chỉ có thể đổi tên."
+    "Selected codes include used or refunded codes. Only the name can be changed.": "Các mã đã chọn bao gồm mã đã sử dụng hoặc đã hoàn tiền. Chỉ có thể đổi tên.",
+    "Inviter: {{name}} (#{{id}})": "Người mời: {{name}} (#{{id}})"
   }
 }
