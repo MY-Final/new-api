@@ -9852,6 +9852,7 @@
     "Failed to export redemption codes": "引き換えコードのエクスポートに失敗しました",
     "Used or refunded redemption codes can only be renamed.": "使用済みまたは返金済みの引き換えコードは名前のみ変更できます。",
     "Selected codes include used or refunded codes. Only the name can be changed.": "選択したコードには使用済みまたは返金済みのものが含まれます。名前のみ変更できます。",
-    "Inviter: {{name}} (#{{id}})": "招待者：{{name}}（#{{id}}）"
+    "Inviter: {{name}} (#{{id}})": "招待者：{{name}}（#{{id}}）",
+    "Filter by inviter username or ID...": "招待者のユーザー名または ID で絞り込み..."
   }
 }

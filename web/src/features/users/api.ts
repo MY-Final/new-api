@@ -79,6 +79,7 @@ export async function searchUsers(
     group = '',
     role = '',
     status = '',
+    inviter = '',
     p = 1,
     page_size = 10,
     sort_by,
@@ -89,6 +90,7 @@ export async function searchUsers(
   queryParams.set('group', group)
   if (role) queryParams.set('role', role)
   if (status) queryParams.set('status', status)
+  if (inviter) queryParams.set('inviter', inviter)
   queryParams.set('p', String(p))
   queryParams.set('page_size', String(page_size))
   if (sort_by) queryParams.set('sort_by', sort_by)

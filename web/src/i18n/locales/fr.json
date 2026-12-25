@@ -9852,6 +9852,7 @@
     "Failed to export redemption codes": "Échec de l'exportation des codes d'échange",
     "Used or refunded redemption codes can only be renamed.": "Les codes d'échange utilisés ou remboursés peuvent uniquement être renommés.",
     "Selected codes include used or refunded codes. Only the name can be changed.": "Les codes sélectionnés incluent des codes utilisés ou remboursés. Seul le nom peut être modifié.",
-    "Inviter: {{name}} (#{{id}})": "Parrain : {{name}} (#{{id}})"
+    "Inviter: {{name}} (#{{id}})": "Parrain : {{name}} (#{{id}})",
+    "Filter by inviter username or ID...": "Filtrer par nom d'utilisateur ou ID du parrain..."
   }
 }

@@ -59,7 +59,7 @@ func TestSearchUsersSortsBeforePagination(t *testing.T) {
 	truncateTables(t)
 	insertUsersForPaginationTest(t, 42)
 
-	users, total, err := SearchUsers("user", "", nil, nil, 20, 20, NewUserSortOptions("id", "asc"))
+	users, total, err := SearchUsers("user", "", nil, nil, nil, 20, 20, NewUserSortOptions("id", "asc"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(42), total)
 	assert.Equal(t, []int{21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40}, collectUserIDs(users))
@@ -75,8 +75,30 @@ func TestUserListsIncludeInviterUsername(t *testing.T) {
 	require.Len(t, users, 3)
 	assert.Equal(t, "user01", users[1].InviterUsername)
 
-	searched, _, err := SearchUsers("user02", "", nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
+	searched, _, err := SearchUsers("user02", "", nil, nil, nil, 0, 20, NewUserSortOptions("id", "asc"))
 	require.NoError(t, err)
 	require.Len(t, searched, 1)
 	assert.Equal(t, "user01", searched[0].InviterUsername)
+}
+
+func TestSearchUsersByInviter(t *testing.T) {
+	truncateTables(t)
+	insertUsersForPaginationTest(t, 4)
+	require.NoError(t, DB.Model(&User{}).Where("id IN ?", []int{2, 4}).Update("inviter_id", 1).Error)
+
+	resolvedID, err := FindUserIdByIdentifier("user01")
+	require.NoError(t, err)
+	assert.Equal(t, 1, resolvedID)
+	resolvedID, err = FindUserIdByIdentifier("1")
+	require.NoError(t, err)
+	assert.Equal(t, 1, resolvedID)
+
+	users, total, err := SearchUsers("", "", nil, nil, &resolvedID, 0, 20, NewUserSortOptions("id", "asc"))
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), total)
+	assert.Equal(t, []int{2, 4}, collectUserIDs(users))
+
+	missingID, err := FindUserIdByIdentifier("no-such-user")
+	require.NoError(t, err)
+	assert.Zero(t, missingID)
 }

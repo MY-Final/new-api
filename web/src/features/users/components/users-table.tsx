@@ -28,7 +28,9 @@ import {
   DISABLED_ROW_MOBILE,
   DataTablePage,
   useDataTable,
+  useDebouncedColumnFilter,
 } from '@/components/data-table'
+import { Input } from '@/components/ui/input'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import {
@@ -89,6 +91,7 @@ export function UsersTable() {
       { columnId: 'status', searchKey: 'status', type: 'array' },
       { columnId: 'role', searchKey: 'role', type: 'array' },
       { columnId: 'group', searchKey: 'group', type: 'array' },
+      { columnId: 'inviter', searchKey: 'inviter', type: 'string' },
     ],
   })
   const statusFilter =
@@ -103,6 +106,18 @@ export function UsersTable() {
     (columnFilters.find((filter) => filter.id === 'group')?.value as
       | string[]
       | undefined) ?? []
+  const {
+    value: inviterFilter,
+    inputValue: inviterFilterInput,
+    onChange: onInviterFilterChange,
+    onCompositionStart: onInviterFilterCompositionStart,
+    onCompositionEnd: onInviterFilterCompositionEnd,
+    resetInput: resetInviterFilterInput,
+  } = useDebouncedColumnFilter({
+    columnFilters,
+    columnId: 'inviter',
+    onColumnFiltersChange,
+  })
 
   const { data: groupsData } = useQuery({
     queryKey: ['groups'],
@@ -142,6 +157,7 @@ export function UsersTable() {
       statusFilter,
       roleFilter,
       groupFilter,
+      inviterFilter,
       sortParams,
       refreshTrigger,
     ],
@@ -150,7 +166,8 @@ export function UsersTable() {
       const hasColumnFilter =
         statusFilter.length > 0 ||
         roleFilter.length > 0 ||
-        groupFilter.length > 0
+        groupFilter.length > 0 ||
+        inviterFilter.trim() !== ''
       const params = {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
@@ -165,6 +182,7 @@ export function UsersTable() {
               status: statusFilter[0] ?? '',
               role: roleFilter[0] ?? '',
               group: groupFilter[0] ?? '',
+              inviter: inviterFilter.trim(),
             })
           : await getUsers(params)
 
@@ -238,6 +256,18 @@ export function UsersTable() {
       toolbarProps={{
         searchPlaceholder: t('Filter by username, name or email...'),
         searchDebounceMs: 500,
+        onReset: resetInviterFilterInput,
+        additionalSearch: (
+          <Input
+            placeholder={t('Filter by inviter username or ID...')}
+            aria-label={t('Filter by inviter username or ID...')}
+            value={inviterFilterInput}
+            onChange={onInviterFilterChange}
+            onCompositionStart={onInviterFilterCompositionStart}
+            onCompositionEnd={onInviterFilterCompositionEnd}
+            className='w-full sm:w-[220px] lg:w-[260px]'
+          />
+        ),
         filters: [
           {
             columnId: 'status',

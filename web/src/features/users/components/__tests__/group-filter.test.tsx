@@ -176,3 +176,22 @@ it('restores the user group filter from the page URL on load', async () => {
   expect(get).not.toHaveBeenCalledWith('/api/user/', expect.anything())
   expect(getGroupFilterTrigger()).toHaveTextContent('premium')
 })
+
+it('filters users by inviter username or ID and keeps it in the URL', async () => {
+  const user = userEvent.setup()
+  const { get, router } = await renderUsers()
+
+  const input = screen.getByRole('textbox', {
+    name: 'Filter by inviter username or ID...',
+  })
+  await user.type(input, 'li')
+
+  await waitFor(
+    () =>
+      expect(get).toHaveBeenLastCalledWith(
+        '/api/user/search?keyword=&group=&inviter=li&p=1&page_size=20'
+      ),
+    { timeout: 3000 }
+  )
+  expect(router.state.location.search).toMatchObject({ inviter: 'li' })
+})

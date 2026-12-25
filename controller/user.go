@@ -442,9 +442,25 @@ func SearchUsers(c *gin.Context) {
 			status = &parsed
 		}
 	}
+	var inviterID *int
+	if inviter := strings.TrimSpace(c.Query("inviter")); inviter != "" {
+		resolvedID, err := model.FindUserIdByIdentifier(inviter)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if resolvedID == 0 {
+			pageInfo := common.GetPageQuery(c)
+			pageInfo.SetTotal(0)
+			pageInfo.SetItems([]*model.User{})
+			common.ApiSuccess(c, pageInfo)
+			return
+		}
+		inviterID = &resolvedID
+	}
 	pageInfo := common.GetPageQuery(c)
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
-	users, total, err := model.SearchUsers(keyword, group, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
+	users, total, err := model.SearchUsers(keyword, group, role, status, inviterID, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
 	if err != nil {
 		common.ApiError(c, err)
 		return

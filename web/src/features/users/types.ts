@@ -199,6 +199,7 @@ export interface SearchUsersParams {
   group?: string
   role?: string
   status?: string
+  inviter?: string
   p?: number
   page_size?: number
   sort_by?: UserSortBy

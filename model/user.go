@@ -563,7 +563,29 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 	return users, total, nil
 }
 
-func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+func FindUserIdByIdentifier(identifier string) (int, error) {
+	identifier = strings.TrimSpace(identifier)
+	if identifier == "" {
+		return 0, nil
+	}
+	var user User
+	query := DB.Unscoped().Model(&User{}).Select("id")
+	var err error
+	if id, parseErr := strconv.Atoi(identifier); parseErr == nil {
+		err = query.Where("id = ? OR username = ?", id, identifier).First(&user).Error
+	} else {
+		err = query.Where("username = ?", identifier).First(&user).Error
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return user.Id, nil
+}
+
+func SearchUsers(keyword string, group string, role *int, status *int, inviterID *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
 	var users []*User
 	var total int64
 	var err error
@@ -595,6 +617,9 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	}
 
 	query = query.Where("("+likeCondition+")", likeArgs...)
+	if inviterID != nil {
+		query = query.Where("inviter_id = ?", *inviterID)
+	}
 	if group != "" {
 		query = query.Where(commonGroupCol+" = ?", group)
 	}
