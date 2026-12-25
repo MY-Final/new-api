@@ -114,18 +114,12 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
   const timing = getLogTiming(props.other)
   const breakdown = formatTimingBreakdown(timing.stages, locale, t)
   const hasBreakdown = breakdown.length > 0
-  const legacyFrt = props.other?.frt
-  const firstMs =
-    timing.ttft ??
-    timing.firstOutput ??
-    timing.firstResponse ??
-    (legacyFrt != null && legacyFrt > 0 ? legacyFrt : undefined)
+  const firstMs = timing.ttft ?? timing.legacyFrt
   const firstTokenSeconds = firstMs == null ? null : firstMs / 1000
-  let firstLabel = t('First token')
-  if (timing.firstOutput == null && timing.total != null) {
-    firstLabel =
-      timing.firstResponse == null ? t('Relay FRT') : t('First response')
-  }
+  const firstLabel =
+    timing.ttft == null && timing.legacyFrt != null
+      ? t('Relay FRT')
+      : t('First token')
   const totalSeconds =
     timing.total == null ? props.useTimeSec : timing.total / 1000
   const firstTokenVariant: StatusVariant =

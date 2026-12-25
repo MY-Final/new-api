@@ -3615,6 +3615,7 @@
     "First output written": "Первая запись ответа",
     "First response": "Первый ответ",
     "First token": "Первый токен",
+    "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.": "Время до первого токена отсчитывается от окончания чтения тела запроса до получения первых содержательных данных от провайдера. Загрузка запроса и отправка ответа клиенту не учитываются.",
     "First-token latency": "До первого токена",
     "First/Last Frame to Video": "Первый/последний кадр в видео",
     "Fix Abilities": "Восстановить согласованность каналов",

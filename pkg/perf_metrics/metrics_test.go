@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/go-redis/redis/v8"
 	"github.com/samber/lo"
@@ -66,7 +70,7 @@ func TestGroupHealthFromLogs(t *testing.T) {
 			}
 			logs = append(logs,
 				model.Log{Group: "a", CreatedAt: 1700000100, Type: model.LogTypeError, RequestId: "retry"},
-				model.Log{Group: "a", CreatedAt: 1700000100, Type: model.LogTypeConsume, RequestId: "retry", IsStream: true, Other: `{"frt":100,"admin_info":{"timing":{"first_output_received_ms":200}}}`},
+				model.Log{Group: "a", CreatedAt: 1700000100, Type: model.LogTypeConsume, RequestId: "retry", IsStream: true, Other: `{"ttft_ms":30,"frt":100,"timing":{"request_body_completed_ms":170},"admin_info":{"timing":{"first_output_received_ms":200}}}`},
 				model.Log{Group: "a", CreatedAt: 1700000101, Type: model.LogTypeError, RequestId: "bad-input", Other: `{"status_code":400}`},
 				model.Log{Group: "a", CreatedAt: 1700000102, Type: model.LogTypeConsume, IsStream: true, Other: `{"frt":80,"stream_status":{"status":"error"}}`},
 				model.Log{Group: "a", CreatedAt: 1700000103, Type: model.LogTypeError},
@@ -82,7 +86,7 @@ func TestGroupHealthFromLogs(t *testing.T) {
 			assert.Equal(t, int64(1700000004), got["a"].Samples[0].At)
 			assert.Equal(t, []GroupHealthSample{{1700000100, true}, {1700000101, false}, {1700000102, false}, {1700000103, false}}, got["a"].Samples[96:])
 			require.NotNil(t, got["a"].TtftMs)
-			assert.Equal(t, 140.0, *got["a"].TtftMs)
+			assert.Equal(t, 30.0, *got["a"].TtftMs, "legacy first responses do not measure upstream output")
 			server := miniredis.RunT(t)
 			client := redis.NewClient(&redis.Options{Addr: server.Addr()})
 			t.Cleanup(func() { _ = client.Close() })
@@ -101,6 +105,41 @@ func TestGroupHealthFromLogs(t *testing.T) {
 			assert.Equal(t, GroupHealthSample{1700000106, false}, fresh["a"].Samples[99])
 		})
 	}
+}
+
+func TestRecordRelayTTFTIgnoresInitialEventAndKeepsRequestBoundaryAcrossRetries(t *testing.T) {
+	hotBuckets.Clear()
+	t.Cleanup(func() { hotBuckets.Clear() })
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/v1/responses", nil)
+	entry := time.Now().Add(-20 * time.Second)
+	common.SetContextKey(c, constant.ContextKeyRequestEntryTime, entry)
+	common.SetContextKey(c, constant.ContextKeyRequestStartTime, entry.Add(8*time.Second))
+	common.RequestTimingFor(c).BodyReadCompletedAt = entry.Add(7 * time.Second)
+	info := relaycommon.GenRelayInfoResponses(c, &dto.OpenAIResponsesRequest{})
+	info.OriginModelName, info.UsingGroup, info.IsStream = "test-model", "a", true
+	info.SetFirstResponseTime()
+	info.MarkFirstOutputReceivedAt(entry.Add(9 * time.Second))
+	info.RetryIndex = 1
+	info.InitChannelMeta(c)
+	RecordRelayResult(t.Context(), info, nil)
+	info.MarkFirstOutputReceivedAt(entry.Add(12 * time.Second))
+	RecordRelayResult(t.Context(), info, nil)
+	got := mergedHotBuckets()[bucketKey{model: "test-model", group: "a"}]
+	assert.EqualValues(t, 1, got.ttftCount)
+	assert.EqualValues(t, 5000, got.ttftSumMs)
+}
+
+func TestGroupHealthOnlyAveragesMeasuredFirstOutput(t *testing.T) {
+	health := groupLogHealth([]model.Log{
+		{IsStream: true, Other: `{"ttft_ms":9000,"timing":{"request_body_ms":100,"first_output_written_ms":9100}}`},
+		{IsStream: true, Other: `{"frt":50,"timing":{"request_body_completed_ms":150,"first_response_ms":200}}`},
+		{IsStream: true, Other: `{"timing":{"request_body_completed_ms":150,"first_output_received_ms":120}}`},
+		{IsStream: true, Other: `{"ttft_ms":0,"timing":{"request_body_completed_ms":150,"first_output_received_ms":150}}`},
+		{IsStream: true, Other: `{"timing":{"request_body_completed_ms":150,"first_output_received_ms":270}}`},
+	})
+	require.NotNil(t, health.TtftMs)
+	assert.Equal(t, 60.0, *health.TtftMs)
 }
 
 func TestClassifyRelayOutcome(t *testing.T) {

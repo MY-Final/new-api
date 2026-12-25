@@ -6,7 +6,6 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/tidwall/gjson"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -20,7 +19,7 @@ type GroupHealth struct {
 	TtftMs  *float64            `json:"ttft_ms,omitempty"`
 }
 
-const groupKeyPrefix = "perf-group:logs:v2:"
+const groupKeyPrefix = "perf-group:logs:v3:"
 const groupCacheTTL = 25 * time.Second
 
 var groupLoads singleflight.Group
@@ -95,16 +94,20 @@ func groupLogHealth(logs []model.Log) GroupHealth {
 	var sum, count float64
 	for i := len(logs) - 1; i >= 0; i-- {
 		row := &logs[i]
-		meta := gjson.Parse(row.Other)
-		ok := row.Type == model.LogTypeConsume && !meta.Get("empty_failure").Bool() &&
-			meta.Get("stream_status.status").String() != "error" && meta.Get("stream_status.response_status").String() != "failed"
+		var meta struct {
+			model.LogFirstToken
+			EmptyFailure bool `json:"empty_failure"`
+			Stream       struct {
+				Status         string `json:"status"`
+				ResponseStatus string `json:"response_status"`
+			} `json:"stream_status"`
+		}
+		_ = common.UnmarshalJsonStr(row.Other, &meta)
+		ok := row.Type == model.LogTypeConsume && !meta.EmptyFailure &&
+			meta.Stream.Status != "error" && meta.Stream.ResponseStatus != "failed"
 		health.Samples = append(health.Samples, GroupHealthSample{At: row.CreatedAt, OK: ok})
 		if row.IsStream {
-			first := meta.Get("admin_info.timing.first_output_received_ms").Float()
-			if first <= 0 {
-				first = meta.Get("frt").Float()
-			}
-			if first > 0 {
+			if first, measured := meta.TimeToFirstTokenMS(); measured {
 				sum += first
 				count++
 			}

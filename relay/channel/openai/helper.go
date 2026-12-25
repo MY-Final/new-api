@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/gin-gonic/gin"
 )
 
@@ -42,6 +43,67 @@ type chatStreamFrame struct {
 	} `json:"choices"`
 	Error any        `json:"error"`
 	Usage *dto.Usage `json:"usage"`
+}
+
+// HasStreamOutput checks the already decoded upstream frame for the first
+// generated payload. The legacy first-response and retry predicates also
+// consider some placeholders and must remain independent of this timing.
+func (frame *chatStreamFrame) HasStreamOutput() bool {
+	if frame == nil || frame.Error != nil {
+		return false
+	}
+	for i := range frame.Choices {
+		choice := &frame.Choices[i]
+		if choice.FinishReason != nil && *choice.FinishReason == "error" {
+			continue
+		}
+		delta := &choice.Delta
+		for _, raw := range []json.RawMessage{choice.Text, delta.Content, delta.ReasoningContent, delta.Reasoning, delta.Refusal} {
+			// RawMessage is already valid JSON. Keep whitespace tokens without
+			// decoding or copying the string again.
+			if len(raw) > 2 && raw[0] == '"' {
+				return true
+			}
+			if hasStreamPart(raw, "text", "refusal", "image_url.url", "image_url", "b64_json", "audio.data", "audio.transcript") {
+				return true
+			}
+		}
+		if hasStreamPart(delta.ReasoningDetails, "text", "summary", "data") ||
+			hasStreamPart(delta.ToolCalls, "function.name", "function.arguments", "custom.name", "custom.input") ||
+			hasStreamPart(delta.FunctionCall, "name", "arguments") ||
+			hasStreamPart(delta.Audio, "data", "transcript") ||
+			hasStreamPart(delta.Images, "image_url.url", "image_url", "url", "b64_json") {
+			return true
+		}
+	}
+	return false
+}
+
+// A compatible provider may send a single part or an array of parts. Inspect
+// only payload fields, without materializing a slice or copying media blobs.
+func hasStreamPart(raw json.RawMessage, fields ...string) bool {
+	if len(raw) < 3 || raw[0] != '{' && raw[0] != '[' {
+		return false
+	}
+	value := ojson.GetBytesNoCopy(raw, "@this")
+	if value.IsObject() {
+		return hasPayloadString(value, fields...)
+	}
+	var found bool
+	value.ForEach(func(_, part ojson.Result) bool {
+		found = part.IsObject() && hasPayloadString(part, fields...)
+		return !found
+	})
+	return found
+}
+
+func hasPayloadString(value ojson.Result, fields ...string) bool {
+	for _, field := range fields {
+		if value.Get(field).Str != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *openAIMessageOutput) hasOutput() bool {

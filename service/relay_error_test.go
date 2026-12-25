@@ -14,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitdto "github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/system_setting"
@@ -349,6 +350,53 @@ func TestRequestPolicyEventsReachLogAdminInfo(t *testing.T) {
 	other := model.NewLogOther()
 	AppendRelayLogAdminInfo(untouched, nil, other)
 	assert.NotContains(t, other.Snapshot()["admin_info"], "request_policy", "requests without decisions do not carry an empty record")
+}
+
+func TestRelayLogTTFTUsesBodyCompletionAndUpstreamArrival(t *testing.T) {
+	entry := time.Now().Add(-20 * time.Second)
+	for _, tc := range []struct {
+		name               string
+		bodyDone, received time.Duration
+		write, nonStream   bool
+		want               any
+	}{
+		{name: "pre-read work and delayed write excluded", bodyDone: 7 * time.Second, received: 10 * time.Second, write: true, want: 3000.0},
+		{name: "received before disconnect", bodyDone: 7 * time.Second, received: 10 * time.Second, want: 3000.0},
+		{name: "zero elapsed", bodyDone: 7 * time.Second, received: 7 * time.Second, want: 0.0},
+		{name: "first event only", bodyDone: 7 * time.Second},
+		{name: "missing completion", received: 10 * time.Second, write: true},
+		{name: "invalid order", bodyDone: 7 * time.Second, received: 6 * time.Second},
+		{name: "non-stream", bodyDone: 7 * time.Second, received: 10 * time.Second, write: true, nonStream: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			common.SetContextKey(c, constant.ContextKeyRequestEntryTime, entry)
+			common.SetContextKey(c, constant.ContextKeyRequestStartTime, entry.Add(8*time.Second))
+			common.SetContextKey(c, constant.ContextKeyRelayStartTime, entry.Add(9*time.Second))
+			ingress := common.RequestTimingFor(c)
+			ingress.BodyStored, ingress.BodyRead = true, 5*time.Second
+			if tc.bodyDone > 0 {
+				ingress.BodyReadCompletedAt = entry.Add(tc.bodyDone)
+			}
+			info := relaycommon.GenRelayInfoResponses(c, &kitdto.OpenAIResponsesRequest{Model: "test"})
+			info.IsStream = !tc.nonStream
+			info.SetFirstResponseTime()
+			if tc.received > 0 {
+				info.MarkFirstOutputReceivedAt(entry.Add(tc.received))
+			}
+			if tc.write {
+				info.MarkFirstOutputWritten()
+			}
+			other := model.NewLogOther()
+			AppendRelayLogAdminInfo(c, info, other)
+			log := other.Snapshot()
+			assert.Equal(t, tc.want, log["ttft_ms"])
+			assert.Contains(t, log, "first_response_ms")
+			_, written := log["first_output_ms"]
+			assert.Equal(t, tc.write, written)
+		})
+	}
 }
 
 func TestAppendRelayLogAdminInfoPublishesTimingStages(t *testing.T) {

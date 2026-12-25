@@ -227,6 +227,7 @@ export interface RelayTiming {
   request_body_encoding?: string
   request_body_disk?: boolean
   request_body_ms?: number
+  request_body_completed_ms?: number
   request_body_json_ms?: number
   channel_select_ms?: number
   token_estimate_ms?: number

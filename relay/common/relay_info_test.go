@@ -22,11 +22,13 @@ import (
 func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.T) {
 	entry := time.Date(2026, time.October, 18, 12, 0, 0, 0, time.UTC)
 	info := &RelayInfo{
+		IsStream:          true,
 		StartTime:         entry.Add(5 * time.Millisecond),
 		FirstResponseTime: entry.Add(30 * time.Millisecond),
 		timing: &relayTiming{
 			entry:               entry,
 			entrySource:         "request_entry",
+			ingress:             common.RequestTiming{BodyReadCompletedAt: entry.Add(3 * time.Millisecond)},
 			relayStarted:        entry.Add(10 * time.Millisecond),
 			attempt:             2,
 			channelID:           8,
@@ -42,6 +44,7 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 		"offsets_from": "request_entry", "attempt": 2, "channel_id": 8,
 		"relay_start_ms": 10.0, "upstream_request_ms": 20.0, "upstream_headers_ms": 30.0,
 		"first_output_received_ms": 40.0, "first_output_written_ms": 41.0, "response_completed_ms": 90.0,
+		"request_body_completed_ms": 3.0, "ttft_ms": 37.0,
 	} {
 		assert.Equal(t, value, snapshot[key], key)
 	}
@@ -51,11 +54,13 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 	assert.Equal(t, entry.Add(30*time.Millisecond), info.FirstResponseTime)
 
 	info.beginTimingAttempt(3, 9)
+	info.MarkFirstOutputReceivedAt(time.Time{})
 	info.MarkFirstOutputWritten()
 	snapshot = info.TimingSnapshot()
 	assert.Equal(t, 3, snapshot["attempt"])
 	assert.Equal(t, 9, snapshot["channel_id"])
 	assert.Equal(t, 10.0, snapshot["relay_start_ms"])
+	assert.NotContains(t, snapshot, "ttft_ms")
 	for _, key := range []string{"upstream_request_ms", "upstream_headers_ms", "first_output_received_ms", "first_output_written_ms", "response_completed_ms"} {
 		assert.NotContains(t, snapshot, key, "a retry cannot inherit output or completion from its predecessor")
 	}
@@ -74,11 +79,13 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 	info.MarkResponseCompleted()
 	snapshot = info.TimingSnapshot()
 	assert.Equal(t, 100.0, snapshot["first_output_received_ms"], "queued handler time must not replace the scanner receive timestamp")
+	assert.Equal(t, 97.0, snapshot["ttft_ms"])
 	for _, key := range []string{"first_output_received_ms", "first_output_written_ms", "response_completed_ms"} {
 		assert.Greater(t, snapshot[key].(float64), 90.0, "retry reset also reopens the one-time marker")
 	}
 	info.MarkUpstreamRequestStarted()
 	snapshot = info.TimingSnapshot()
+	assert.NotContains(t, snapshot, "ttft_ms")
 	assert.NotContains(t, snapshot, "first_output_received_ms")
 	assert.NotContains(t, snapshot, "first_output_written_ms")
 	assert.NotContains(t, snapshot, "response_completed_ms")

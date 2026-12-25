@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -90,8 +91,9 @@ func FormatClaudeResponseInfo(claudeResponse *dto.ClaudeResponse, oaiResponse *d
 // estimate. A converter can buffer or drop a whole Claude content block.
 type Stream struct {
 	*ClaudeResponseInfo
-	started    bool
-	sentOutput bool
+	started        bool
+	receivedOutput bool
+	sentOutput     bool
 }
 
 func NewStream(c *gin.Context, info *relaycommon.RelayInfo) *Stream {
@@ -142,11 +144,17 @@ func (s *Stream) decodeEvent(c *gin.Context, info *relaycommon.RelayInfo, data s
 
 // acceptBlock uses only the upstream block, even when a valid hosted tool
 // produces no client-facing chunk. A rejected block is never committed.
-func (s *Stream) acceptBlock(info *relaycommon.RelayInfo, event *dto.ClaudeResponse) {
+func (s *Stream) acceptBlock(info *relaycommon.RelayInfo, event *dto.ClaudeResponse, receivedAt time.Time) {
 	if event.Type != "content_block_start" && event.Type != "content_block_delta" {
 		return
 	}
 	FormatClaudeResponseInfo(event, nil, s.ClaudeResponseInfo)
+	// ResponseText includes text, thinking and streamed tool arguments. The
+	// client's converter may buffer or hide an entire upstream block.
+	if !s.receivedOutput && (s.ResponseText.Len() > 0 || event.ContentBlock != nil && claudeBlockHasPayload(event.ContentBlock)) {
+		info.MarkFirstOutputReceivedAt(receivedAt)
+		s.receivedOutput = true
+	}
 	countClaudeStreamBillableTools(info, event)
 	info.Generation.HasOutput = info.Generation.HasOutput || s.ResponseText.Len() > 0 ||
 		event.ContentBlock != nil && claudeBlockHasOutput(event.ContentBlock)
@@ -163,14 +171,44 @@ func claudeBlockHasOutput(block *dto.ClaudeMediaMessage) bool {
 	}
 }
 
-func (s *Stream) HandleData(c *gin.Context, info *relaycommon.RelayInfo, data string) *types.NewAPIError {
+// Unlike generation accounting, timing requires payload even for tool and media blocks.
+func claudeBlockHasPayload(block *dto.ClaudeMediaMessage) bool {
+	switch block.Type {
+	case "text", "thinking", "redacted_thinking", "":
+		return claudeBlockHasOutput(block)
+	case "tool_use", "server_tool_use", "mcp_tool_use":
+		args, _ := block.Input.(map[string]any)
+		return block.Name != "" || len(args) > 0
+	case "image", "document", "audio":
+		if block.Source == nil {
+			return block.Data != ""
+		}
+		data, _ := block.Source.Data.(string)
+		return block.Source.Url != "" || strings.TrimSpace(data) != ""
+	}
+	if !strings.HasSuffix(block.Type, "tool_result") || block.IsError != nil && *block.IsError || block.ErrorCode != "" {
+		return false
+	}
+	switch content := block.Content.(type) {
+	case string:
+		return content != ""
+	case []any:
+		return len(content) > 0
+	case map[string]any:
+		kind, _ := content["type"].(string)
+		return len(content) > 0 && !strings.HasSuffix(kind, "_error")
+	}
+	return false
+}
+
+func (s *Stream) HandleData(c *gin.Context, info *relaycommon.RelayInfo, data string, receivedAt time.Time) *types.NewAPIError {
 	var claudeResponse dto.ClaudeResponse
 	recognized, apiErr := s.decodeEvent(c, info, data, &claudeResponse)
 	if apiErr != nil {
 		return apiErr
 	}
 	if info.RelayFormat == types.RelayFormatClaude {
-		s.acceptBlock(info, &claudeResponse)
+		s.acceptBlock(info, &claudeResponse, receivedAt)
 		if claudeResponse.Type == "message_start" {
 			// message_start, 获取usage
 			if claudeResponse.Message != nil {
@@ -208,7 +246,7 @@ func (s *Stream) HandleData(c *gin.Context, info *relaycommon.RelayInfo, data st
 			return types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
 
-		s.acceptBlock(info, &claudeResponse)
+		s.acceptBlock(info, &claudeResponse, receivedAt)
 		if !recognized || response == nil {
 			return nil
 		}
@@ -232,7 +270,7 @@ func (s *Stream) HandleData(c *gin.Context, info *relaycommon.RelayInfo, data st
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
-		s.acceptBlock(info, &claudeResponse)
+		s.acceptBlock(info, &claudeResponse, receivedAt)
 		if !recognized {
 			return nil
 		}
@@ -436,7 +474,7 @@ func ClaudeStreamHandler(c *gin.Context, resp *http.Response, info *relaycommon.
 	stream := NewStream(c, info)
 	var err *types.NewAPIError
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
-		err = stream.HandleData(c, info, data)
+		err = stream.HandleData(c, info, data, sr.DataReceivedAt)
 		if err != nil {
 			sr.Stop(err)
 		}

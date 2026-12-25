@@ -48,6 +48,7 @@ func NormalizeRelayPath(path string) string {
 
 type RequestTiming struct {
 	BodyRead, BodyJSON, ChannelSelect        time.Duration
+	BodyReadCompletedAt                      time.Time
 	BodyBytes, WireBytes                     int64
 	ContentEncoding                          string
 	Disk                                     bool
@@ -104,7 +105,7 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 	// 使用新的存储系统
 	started := time.Now()
 	storage, err := CreateBodyStorageFromReader(c.Request.Body, contentLength, maxBytes)
-	elapsed := time.Since(started)
+	completed := time.Now()
 	_ = c.Request.Body.Close()
 
 	if err != nil {
@@ -116,7 +117,11 @@ func GetRequestBody(c *gin.Context) (io.Seeker, error) {
 	}
 
 	timing := RequestTimingFor(c)
-	timing.BodyRead += elapsed
+	timing.BodyRead += completed.Sub(started)
+	// Replaying or replacing a stored body must leave the original boundary intact.
+	if timing.BodyReadCompletedAt.IsZero() {
+		timing.BodyReadCompletedAt = completed
+	}
 	timing.BodyStored = true
 	timing.BodyBytes = storage.Size()
 	timing.Disk = storage.IsDisk()

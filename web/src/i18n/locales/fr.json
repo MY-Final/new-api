@@ -3615,6 +3615,7 @@
     "First output written": "Première écriture",
     "First response": "Première réponse",
     "First token": "1er token",
+    "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.": "Le délai du premier jeton va de la fin de la lecture du corps de la requête à la réception du premier contenu généré en amont. Il exclut le téléversement et l’envoi au client.",
     "First-token latency": "Délai du premier jeton",
     "First/Last Frame to Video": "Première/Dernière image vers vidéo",
     "Fix Abilities": "Réparer la cohérence des canaux",

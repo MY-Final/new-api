@@ -68,6 +68,7 @@ func operationDistribution(values []float64) *OperationDistribution {
 }
 
 type operationTiming struct {
+	LogFirstToken
 	FirstResponse float64 `json:"frt"`
 	Admin         struct {
 		Channels []string                `json:"use_channel"`
@@ -145,12 +146,15 @@ func getOperationsOverview(filter LogAnalysisFilter, trend []LogAnalysisTrendPoi
 			durations = append(durations, ms)
 		}
 		if stream {
+			if ttft, ok := meta.TimeToFirstTokenMS(); ok {
+				firstTokens = append(firstTokens, ttft)
+			}
+			// Subtract an offset on the duration's clock, never the body-relative TTFT.
 			first := meta.Admin.Timing.FirstOutput
 			if first <= 0 {
 				first = meta.FirstResponse
 			}
 			if first > 0 {
-				firstTokens = append(firstTokens, first)
 				ms -= first
 			}
 		}

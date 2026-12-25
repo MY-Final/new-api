@@ -78,6 +78,9 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 		if publicTiming := model.PublicTimingSnapshot(timing); len(publicTiming) > 0 {
 			other.SetPublic("timing", publicTiming)
 		}
+		if first, ok := timing["ttft_ms"].(float64); ok {
+			other.SetPublic("ttft_ms", first)
+		}
 		if timing["offsets_from"] == "request_entry" && timing["relay_start_ms"] != nil {
 			total := timing["response_completed_ms"]
 			if total == nil {
@@ -88,12 +91,8 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 			if first := timing["first_response_ms"]; first != nil {
 				other.SetPublic("first_response_ms", first)
 			}
-			if first, ok := timing["first_output_written_ms"].(float64); ok {
+			if first := timing["first_output_written_ms"]; first != nil {
 				other.SetPublic("first_output_ms", first)
-				// Keep entry-relative milestones intact; only TTFT excludes ingress reads.
-				if upload, ok := timing["request_body_ms"].(float64); ok && upload >= 0 && upload <= first {
-					other.SetPublic("ttft_ms", first-upload)
-				}
 			}
 		}
 		if billingModel := relayInfo.GetBillingModelName(); billingModel != "" && billingModel != relayInfo.OriginModelName {

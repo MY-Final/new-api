@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -23,6 +24,37 @@ import (
 
 func commonPointer[T any](value T) *T {
 	return &value
+}
+
+func TestClaudeStreamFirstOutput(t *testing.T) {
+	for _, tc := range []struct{ name, event string }{
+		{"text", `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`},
+		{"thinking", `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan"}}`},
+		{"redacted thinking", `{"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":"opaque"}}`},
+		{"hosted tool", `{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","name":"web_search","input":{}}}`},
+		{"tool argument", `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"q\":"}}`},
+		{"image", `{"type":"content_block_start","index":0,"content_block":{"type":"image","source":{"type":"base64","data":"YQ=="}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+			info := &relaycommon.RelayInfo{StartTime: time.Unix(100, 0), RelayFormat: types.RelayFormatClaude, ChannelMeta: &relaycommon.ChannelMeta{}}
+			stream := NewStream(c, info)
+			for _, event := range []string{
+				`{"type":"ping"}`,
+				`{"type":"message_start","message":{"role":"assistant","usage":{"output_tokens":1}}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+				`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","input":{}}}`,
+				`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}`,
+				`{"type":"message_delta","usage":{"output_tokens":2}}`,
+			} {
+				require.Nil(t, stream.HandleData(c, info, event, info.StartTime))
+			}
+			assert.NotContains(t, info.TimingSnapshot(), "first_output_received_ms")
+			require.Nil(t, stream.HandleData(c, info, tc.event, info.StartTime.Add(37*time.Millisecond)))
+			assert.Equal(t, 37.0, info.TimingSnapshot()["first_output_received_ms"])
+		})
+	}
 }
 
 func TestClaudeStreamFinalUsageEstimatesOnlyUncountedUsage(t *testing.T) {
@@ -45,14 +77,14 @@ func TestClaudeStreamFinalUsageEstimatesOnlyUncountedUsage(t *testing.T) {
 			info.SetEstimatePromptTokens(1200)
 			state := NewStream(c, info)
 			start := fmt.Sprintf(`{"type":"message_start","message":{"id":"msg_1","model":"claude-opus-4-8","usage":%s}}`, tc.startUsage)
-			require.Nil(t, state.HandleData(c, info, start))
+			require.Nil(t, state.HandleData(c, info, start, time.Now()))
 			if tc.streamText {
-				require.Nil(t, state.HandleData(c, info, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}`))
+				require.Nil(t, state.HandleData(c, info, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hello"}}`, time.Now()))
 			}
 			if tc.deltaUsage != "" {
 				delta := fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q},"usage":%s}`, tc.stopReason, tc.deltaUsage)
-				require.Nil(t, state.HandleData(c, info, delta))
-				require.Nil(t, state.HandleData(c, info, `{"type":"message_stop"}`))
+				require.Nil(t, state.HandleData(c, info, delta, time.Now()))
+				require.Nil(t, state.HandleData(c, info, `{"type":"message_stop"}`, time.Now()))
 			}
 			_, apiErr := state.Finish(c, info, nil)
 			require.Nil(t, apiErr)
@@ -185,8 +217,9 @@ data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}
 			writer := &failingResponsesWriter{ResponseRecorder: httptest.NewRecorder(), failEvent: event}
 			c, _ := gin.CreateTestContext(writer)
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
-			info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAIResponses, IsStream: true, DisablePing: true, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "claude-test"}}
+			info := &relaycommon.RelayInfo{StartTime: time.Now(), RelayFormat: types.RelayFormatOpenAIResponses, IsStream: true, DisablePing: true, ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "claude-test"}}
 			usage, apiErr := ClaudeResponsesStreamHandler(c, &http.Response{Body: io.NopCloser(strings.NewReader(body))}, info)
+			assert.Contains(t, info.TimingSnapshot(), "first_output_received_ms", "upstream text arrived even if writing it failed")
 			assert.True(t, info.StreamStatus.ResponseFailed())
 			if event == "response.output_text.delta" {
 				assert.NotContains(t, writer.Body.String(), "hello")
@@ -638,7 +671,7 @@ func TestClaudeResponsePassesInputTransformationsThrough(t *testing.T) {
 	c.Request = httptest.NewRequest("POST", "/v1/messages", nil)
 	event := `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-5","content":[],` +
 		transformations + `,"usage":{"input_tokens":5,"output_tokens":1}}}`
-	require.Nil(t, NewStream(c, info).HandleData(c, info, event))
+	require.Nil(t, NewStream(c, info).HandleData(c, info, event, time.Now()))
 	assert.Contains(t, w.Body.String(), "data: "+event+"\n")
 }
 

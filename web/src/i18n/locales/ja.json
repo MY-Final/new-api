@@ -3615,6 +3615,7 @@
     "First output written": "初回出力の書き込み",
     "First response": "初回応答",
     "First token": "先頭トークン",
+    "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.": "初回トークンの時間は、リクエスト本文の読み取り完了から上流の最初の有効な出力を受信するまでです。アップロードとクライアントへの送信時間は含みません。",
     "First-token latency": "初回トークン時間",
     "First/Last Frame to Video": "先頭/末尾フレームから動画",
     "Fix Abilities": "チャネル整合性を修復",

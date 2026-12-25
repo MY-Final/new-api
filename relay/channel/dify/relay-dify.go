@@ -257,6 +257,9 @@ func difyStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 		}
 		openaiResponse := *streamResponseDify2OpenAI(difyResponse)
 		if len(openaiResponse.Choices) != 0 {
+			if responseText == "" && openaiResponse.Choices[0].Delta.GetContentString() != "" {
+				info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
+			}
 			responseText += openaiResponse.Choices[0].Delta.GetContentString()
 			if openaiResponse.Choices[0].Delta.ReasoningContent != nil {
 				nodeToken += 1

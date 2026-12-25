@@ -3615,6 +3615,7 @@
     "First output written": "首次输出写入",
     "First response": "首次响应",
     "First token": "首字",
+    "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.": "首字从本站读完请求体开始，到收到上游首个有效输出为止，不含上传和向客户端写回的时间。",
     "First-token latency": "首字延迟",
     "First/Last Frame to Video": "首尾生视频",
     "Fix Abilities": "修复渠道一致性",

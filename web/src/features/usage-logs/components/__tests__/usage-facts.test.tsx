@@ -74,7 +74,8 @@ function renderDetails(
   other: LogOtherData,
   promptTokens = 0,
   admin = false,
-  type: UsageLog['type'] = 2
+  type: UsageLog['type'] = 2,
+  isStream = false
 ): QueryClient {
   useSystemConfigStore.getState().setConfig({
     currency: {
@@ -100,7 +101,12 @@ function renderDetails(
   render(
     <QueryClientProvider client={queryClient}>
       <DetailsDialog
-        log={{ ...makeLog(other), type, prompt_tokens: promptTokens }}
+        log={{
+          ...makeLog(other),
+          type,
+          prompt_tokens: promptTokens,
+          is_stream: isStream,
+        }}
         isAdmin={admin}
         isRoot={false}
         open
@@ -149,7 +155,7 @@ test.each(['bar', 'dot'] as const)(
   }
 )
 
-test('distinguishes the first event from actual output in personal logs', () => {
+test('legacy logs keep relay FRT separate from entry-relative events and writes', () => {
   const other = { frt: 20256, first_response_ms: 38460, total_time_ms: 45113 }
   const props = {
     isAdmin: false,
@@ -158,9 +164,7 @@ test('distinguishes the first event from actual output in personal logs', () => 
     completionTokens: 487,
   }
   const view = render(<TimingMetricsCell {...props} other={other} />)
-  expect(screen.getByText('First response').parentElement).toHaveTextContent(
-    '38.5s'
-  )
+  expect(rowValue('Relay FRT')).toBe('20.3s')
   expect(screen.getByText('Total time').parentElement).toHaveTextContent(
     '45.1s'
   )
@@ -172,9 +176,20 @@ test('distinguishes the first event from actual output in personal logs', () => 
     />
   )
   expect(screen.getByText('Pre-relay').parentElement).toHaveTextContent('18.2s')
-  expect(screen.getByText('First token').parentElement).toHaveTextContent(
-    '39.1s'
+  expect(rowValue('Relay FRT')).toBe('20.3s')
+  expect(screen.queryByText('First token')).not.toBeInTheDocument()
+  view.rerender(
+    <TimingMetricsCell
+      {...props}
+      other={{
+        ...other,
+        ttft_ms: 21000,
+        first_output_ms: 39100,
+        timing: { offsets_from: 'request_entry', request_body_ms: 18100 },
+      }}
+    />
   )
+  expect(rowValue('Relay FRT')).toBe('20.3s')
 })
 
 test.each([true, false])(
@@ -221,28 +236,116 @@ const measuredTiming = {
     timing: {
       offsets_from: 'request_entry',
       attempt: 1,
-      request_body_ms: 7030.33,
+      request_body_ms: 6000,
+      request_body_completed_ms: 7030,
       relay_start_ms: 7084.87,
       upstream_request_ms: 7158.02,
-      first_response_ms: 11098,
-      first_output_received_ms: 11103.09,
+      first_response_ms: 8000,
+      first_output_received_ms: 10030,
       first_output_written_ms: 11104.55,
     },
   },
 }
 
-test('uses public TTFT without admin timing and preserves total time', () => {
+test('uses a standalone public TTFT without relabeling it as a first response', () => {
   render(
     <TimingMetricsCell
       isAdmin={false}
       isStream
-      useTimeSec={12}
+      useTimeSec={8}
       completionTokens={79}
-      other={{ first_output_ms: 11000, ttft_ms: 4000, total_time_ms: 12000 }}
+      other={{ first_response_ms: 11000, ttft_ms: 4000, total_time_ms: 12000 }}
     />
   )
-  expect(screen.getByText('First token').parentElement).toHaveTextContent('4.0s')
-  expect(screen.getByText('Total time').parentElement).toHaveTextContent('12.0s')
+  expect(rowValue('First token')).toBe('4.0s')
+  expect(rowValue('Total time')).toBe('12.0s')
+})
+
+test.each([
+  { name: 'initial event only', other: { first_response_ms: 9000 } },
+  { name: 'entry-relative write only', other: { first_output_ms: 11000 } },
+  { name: 'legacy sentinel', other: { frt: -1000 } },
+  {
+    name: 'realtime session greeting',
+    other: { ws: true, frt: 500, first_response_ms: 800 },
+  },
+  {
+    name: 'no output after reading a new request',
+    other: {
+      frt: 300,
+      timing: {
+        offsets_from: 'request_entry',
+        request_body_completed_ms: 500,
+        first_response_ms: 900,
+      },
+    },
+  },
+  {
+    name: 'legacy upload duration has no end timestamp',
+    other: {
+      first_output_ms: 11000,
+      timing: {
+        offsets_from: 'request_entry',
+        request_body_ms: 7000,
+        first_output_received_ms: 10000,
+      },
+    },
+  },
+  {
+    name: 'empty retry after an earlier event',
+    other: {
+      frt: 120,
+      first_response_ms: 9000,
+      timing: {
+        offsets_from: 'request_entry',
+        request_body_completed_ms: 7000,
+        attempt: 2,
+      },
+    },
+  },
+  {
+    name: 'arrival before body completion',
+    other: {
+      timing: {
+        offsets_from: 'request_entry',
+        request_body_completed_ms: 7000,
+        first_output_received_ms: 6000,
+      },
+    },
+  },
+])('shows no invented first token for $name', ({ other }) => {
+  render(
+    <TimingMetricsCell
+      isAdmin={false}
+      isStream
+      useTimeSec={4}
+      completionTokens={0}
+      other={other}
+    />
+  )
+  expect(rowValue('First token')).toBe('N/A')
+})
+
+test('a zero TTFT survives retries and a delayed downstream write', () => {
+  render(
+    <TimingMetricsCell
+      isAdmin={false}
+      isStream
+      useTimeSec={4}
+      completionTokens={1}
+      other={{
+        ttft_ms: 0,
+        frt: 500,
+        timing: {
+          ...measuredTiming.admin_info.timing,
+          first_output_received_ms: 7030,
+          attempt: 2,
+        },
+      }}
+    />
+  )
+  expect(rowValue('First token')).toBe('0ms')
+  expect(screen.queryByText('Gateway')).not.toBeInTheDocument()
 })
 
 test.each(['bar', 'dot'] as const)(
@@ -265,10 +368,10 @@ test.each(['bar', 'dot'] as const)(
     expect(stages).toHaveClass('flex-col')
     expect(
       Array.from(summary?.children ?? [], (row) => row.textContent)
-    ).toEqual(['First token4.07s', 'Total time12.25s', 'Pre-relay7.08s'])
+    ).toEqual(['First token3s', 'Total time12.25s', 'Pre-relay7.08s'])
     expect(
       Array.from(stages?.children ?? [], (row) => row.textContent)
-    ).toEqual(['Upload7.03s', 'Gateway129ms', 'Upstream3.95s'])
+    ).toEqual(['Upload6s', 'Gateway128ms', 'Upstream2.87s'])
   }
 )
 
@@ -287,28 +390,35 @@ test.each(['bar', 'dot'] as const)(
       timing: measuredTiming.admin_info.timing,
     }
     render(<TimingMetricsCell {...props} isAdmin={false} other={other} />)
-    expect(screen.getByText('Upload').parentElement).toHaveTextContent('7.03s')
-    expect(screen.getByText('Gateway').parentElement).toHaveTextContent('129ms')
-    expect(screen.getByText('Upstream').parentElement).toHaveTextContent(
-      '3.95s'
-    )
-    expect(screen.getByText('First token')).toBeInTheDocument()
+    expect(rowValue('Upload')).toBe('6s')
+    expect(rowValue('Gateway')).toBe('128ms')
+    expect(rowValue('Upstream')).toBe('2.87s')
+    expect(rowValue('First token')).toBe('3s')
     expect(screen.getByText('Pre-relay')).toBeInTheDocument()
     expect(screen.getByText('Total time')).toBeInTheDocument()
   }
 )
 
 test('personal details show the public timing stages and their meaning', () => {
-  const client = renderDetails({
-    total_time_ms: measuredTiming.total_time_ms,
-    timing: measuredTiming.admin_info.timing,
-  })
-  expect(rowValue('Upload')).toBe('7.03s')
-  expect(rowValue('Gateway')).toBe('129ms')
-  expect(rowValue('Upstream')).toBe('3.95s')
+  const client = renderDetails(
+    {
+      total_time_ms: measuredTiming.total_time_ms,
+      timing: measuredTiming.admin_info.timing,
+    },
+    0,
+    false,
+    2,
+    true
+  )
+  expect(rowValue('First token')).toBe('3s')
+  expect(rowValue('First response')).toBe('8s')
+  expect(rowValue('First output written')).toBe('11.1s')
+  expect(rowValue('Upload')).toBe('6s')
+  expect(rowValue('Gateway')).toBe('128ms')
+  expect(rowValue('Upstream')).toBe('2.87s')
   expect(
     screen.getByText(
-      'Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.'
+      'First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.'
     )
   ).toBeInTheDocument()
   expect(rowValue('Pre-relay')).toBe('7.08s')
@@ -317,9 +427,10 @@ test('personal details show the public timing stages and their meaning', () => {
 
 test('admin details show the first output breakdown', () => {
   const client = renderDetails(measuredTiming, 0, true)
-  expect(rowValue('Upload')).toBe('7.03s')
-  expect(rowValue('Gateway')).toBe('129ms')
-  expect(rowValue('Upstream')).toBe('3.95s')
+  expect(screen.queryByText('First token')).not.toBeInTheDocument()
+  expect(rowValue('Upload')).toBe('6s')
+  expect(rowValue('Gateway')).toBe('128ms')
+  expect(rowValue('Upstream')).toBe('2.87s')
   expect(rowValue('Total time')).toBe('12.25s')
   expect(rowValue('Pre-relay')).toBe('7.08s')
   expect(screen.queryByText('Channel selection')).not.toBeInTheDocument()

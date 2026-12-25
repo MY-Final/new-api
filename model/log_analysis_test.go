@@ -672,7 +672,7 @@ func TestLogAnalysisOperations(t *testing.T) {
 			assert.Equal(t, map[TaskStatus]int64{TaskStatusQueued: 1, TaskStatusInProgress: 1}, tasks)
 			now := time.Now().Unix()
 			require.NoError(t, db.Create(&[]Log{
-				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, CompletionTokens: 20, Other: `{"frt":100,"admin_info":{"use_channel":["1","1","2"],"timing":{"first_output_received_ms":200,"response_completed_ms":1200}}}`},
+				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, CompletionTokens: 20, Other: `{"ttft_ms":30,"frt":100,"timing":{"request_body_completed_ms":170},"admin_info":{"use_channel":["1","1","2"],"timing":{"first_output_received_ms":200,"response_completed_ms":1200}}}`},
 				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", UseTime: 2, CompletionTokens: 10},
 				{CreatedAt: now, Type: LogTypeError, Group: "pool", ChannelId: 2, Other: `{"status_code":529}`},
 				{CreatedAt: now, Type: LogTypeError, Group: "pool", ChannelId: 2, Other: `{"status_code":502}`},
@@ -691,7 +691,8 @@ func TestLogAnalysisOperations(t *testing.T) {
 			assert.Equal(t, 1, ops.ClientErrors)
 			assert.Equal(t, 1, ops.UpstreamErrors)
 			assert.Equal(t, 1, ops.UpstreamLimited)
-			assert.Equal(t, 200.0, ops.TTFT.P99)
+			require.NotNil(t, ops.TTFT)
+			assert.Equal(t, 30.0, ops.TTFT.P99)
 			assert.Equal(t, 2000.0, ops.Duration.P99)
 			assert.Equal(t, 1600.0, ops.Duration.Avg)
 			assert.Equal(t, 12.5, ops.OutputTPS.Avg)

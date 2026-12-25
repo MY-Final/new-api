@@ -201,6 +201,31 @@ func (o *LogOther) MarshalJSON() ([]byte, error) {
 	return common.Marshal(o.toMap())
 }
 
+// LogFirstToken is the public timing subset shared by log-based metrics.
+// Older ttft_ms values measured output writes minus time spent reading; only
+// records with a body completion milestone have the new receipt-based clock.
+type LogFirstToken struct {
+	TTFT   *float64 `json:"ttft_ms"`
+	Timing struct {
+		BodyCompleted *float64 `json:"request_body_completed_ms"`
+		Received      *float64 `json:"first_output_received_ms"`
+	} `json:"timing"`
+}
+
+func (m LogFirstToken) TimeToFirstTokenMS() (float64, bool) {
+	start := m.Timing.BodyCompleted
+	if start == nil || *start < 0 {
+		return 0, false
+	}
+	if m.TTFT != nil && *m.TTFT >= 0 {
+		return *m.TTFT, true
+	}
+	if received := m.Timing.Received; received != nil && *received >= *start {
+		return *received - *start, true
+	}
+	return 0, false
+}
+
 // PublicTimingSnapshot keeps the request stage offsets that log owners may see
 // while dropping internal fields such as channel_id and token estimation.
 func PublicTimingSnapshot(timing map[string]any) map[string]any {
@@ -208,6 +233,7 @@ func PublicTimingSnapshot(timing map[string]any) map[string]any {
 		"offsets_from",
 		"attempt",
 		"request_body_ms",
+		"request_body_completed_ms",
 		"relay_start_ms",
 		"upstream_request_ms",
 		"first_response_ms",

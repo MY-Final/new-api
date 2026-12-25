@@ -40,8 +40,10 @@ func cfStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Res
 	id := helper.GetResponseID(c)
 	var responseText string
 	isFirst := true
+	var outputReceived bool
 
 	for scanner.Scan() {
+		receivedAt := time.Now()
 		data := scanner.Text()
 		if len(data) < len("data: ") {
 			continue
@@ -54,7 +56,11 @@ func cfStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Res
 			break
 		}
 
-		openai.ObserveChatStreamOutcome(info, data)
+		frame := openai.ObserveChatStreamOutcome(info, data)
+		if !outputReceived && frame.HasStreamOutput() {
+			info.MarkFirstOutputReceivedAt(receivedAt)
+			outputReceived = true
+		}
 		var response dto.ChatCompletionsStreamResponse
 		err := common.UnmarshalJsonStr(data, &response)
 		if err != nil {

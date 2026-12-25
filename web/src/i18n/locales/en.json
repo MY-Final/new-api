@@ -3615,6 +3615,7 @@
     "First output written": "First output written",
     "First response": "First response",
     "First token": "First token",
+    "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.": "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.",
     "First-token latency": "First-token latency",
     "First/Last Frame to Video": "First/Last Frame to Video",
     "Fix Abilities": "Repair Channel Consistency",

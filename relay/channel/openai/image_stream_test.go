@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
@@ -528,6 +529,7 @@ func TestOpenaiImageStreamHandlerWrapsNonStandardDataShapes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, recorder, resp, info := newImageTestContext(t, tc.body, "application/json", true)
+			info.StartTime = time.Now()
 			info.PriceData.UsePrice = true
 			info.PriceData.AddOtherRatio("n", 3)
 
@@ -536,6 +538,8 @@ func TestOpenaiImageStreamHandlerWrapsNonStandardDataShapes(t *testing.T) {
 			out := recorder.Body.String()
 			assert.Equal(t, tc.wantEvents, strings.Count(out, "event: image_generation.completed"))
 			assert.Equal(t, tc.wantEvents, info.ReceivedResponseCount)
+			_, received := info.TimingSnapshot()["first_output_received_ms"]
+			assert.Equal(t, tc.wantEvents > 0, received)
 			for _, want := range tc.wantBody {
 				assert.Contains(t, out, want)
 			}

@@ -940,6 +940,9 @@ export function useCommonLogsColumns(
                 </TooltipTrigger>
                 <TooltipContent side='top' className='max-w-xs text-xs'>
                   {t(
+                    'First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.'
+                  )}{' '}
+                  {t(
                     'Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.'
                   )}
                 </TooltipContent>

@@ -98,6 +98,7 @@ func tencentStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *htt
 	helper.SetEventStreamHeaders(c)
 
 	for scanner.Scan() {
+		receivedAt := time.Now()
 		data := scanner.Text()
 		if len(data) < 5 || !strings.HasPrefix(data, "data:") {
 			continue
@@ -113,6 +114,9 @@ func tencentStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *htt
 
 		response := streamResponseTencent2OpenAI(&tencentResponse)
 		if len(response.Choices) != 0 {
+			if responseText.Len() == 0 && tencentResponse.Error.Code == 0 && response.Choices[0].Delta.GetContentString() != "" {
+				info.MarkFirstOutputReceivedAt(receivedAt)
+			}
 			responseText.WriteString(response.Choices[0].Delta.GetContentString())
 		}
 

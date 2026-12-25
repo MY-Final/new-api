@@ -174,7 +174,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	var secondLastStreamData string // 保留倒数第二个stream data；部分兼容网关把完整usage放在倒数第二个事件
 	var hasOutput bool
 	var emptyUsage *dto.Usage
-	var firstOutputReceived, firstOutputWritten bool
+	var firstOutputWritten bool
 
 	scanChatStream(c, resp, info, func(data string, sr *helper.StreamResult) {
 		if data == "" {
@@ -204,10 +204,6 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			secondLastStreamData = lastStreamData
 		}
 		lastStreamData = data
-		if frameHasOutput && !firstOutputReceived {
-			info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
-			firstOutputReceived = true
-		}
 		if err := processTokenData(info, data, &responseTextBuilder, &toolCount); err != nil {
 			logger.LogError(c, common.LogText("error processing stream token data: %s", err.Error()))
 			sr.Error(err)
@@ -524,8 +520,13 @@ func scanChatStream(c *gin.Context, resp *http.Response, info *relaycommon.Relay
 	seen := make(map[string]struct{})
 	var names []string
 	var convertedText strings.Builder
+	var firstOutputReceived bool
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		frame := observeStreamChoices(info, data, seen, &names)
+		if !firstOutputReceived && frame.HasStreamOutput() {
+			info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
+			firstOutputReceived = true
+		}
 		// 转 Claude 和 Gemini 时，客户端的 RelayMode 不会走 Chat 的文本估算。
 		// 复用已解码的上游帧，避免改变给客户端补发的 usage。
 		if frame != nil && (info.RelayFormat == types.RelayFormatClaude || info.RelayFormat == types.RelayFormatGemini) {

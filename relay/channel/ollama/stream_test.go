@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -197,11 +198,14 @@ func TestOllamaStreamHandlerDoneToolCalls(t *testing.T) {
 		Body:       io.NopCloser(strings.NewReader(`{"model":"qwen3-coder","created_at":"2026-05-27T12:00:00Z","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"get_weather","arguments":{"city":"北京"}}},{"function":{"name":"get_time","arguments":{"timezone":"Asia/Shanghai"}}}]},"done":true,"done_reason":"stop","prompt_eval_count":5,"eval_count":7}`)),
 	}
 
-	usage, apiErr := ollamaStreamHandler(c, &relaycommon.RelayInfo{
+	info := &relaycommon.RelayInfo{
+		StartTime:   time.Now(),
 		ChannelMeta: &relaycommon.ChannelMeta{UpstreamModelName: "fallback-model"},
-	}, resp)
+	}
+	usage, apiErr := ollamaStreamHandler(c, info, resp)
 	require.Nil(t, apiErr)
 	require.NotNil(t, usage)
+	assert.Contains(t, info.TimingSnapshot(), "first_output_received_ms")
 	assert.Equal(t, 12, usage.TotalTokens)
 
 	var chunks []dto.ChatCompletionsStreamResponse

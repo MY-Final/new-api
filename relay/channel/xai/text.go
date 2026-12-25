@@ -40,6 +40,7 @@ func xAIStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	var responseTextBuilder strings.Builder
 	var toolCount int
 	var containStreamUsage bool
+	var outputReceived bool
 
 	helper.SetEventStreamHeaders(c)
 
@@ -51,7 +52,11 @@ func xAIStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			return
 		}
 
-		openai.ObserveChatStreamOutcome(info, data)
+		frame := openai.ObserveChatStreamOutcome(info, data)
+		if !outputReceived && frame.HasStreamOutput() {
+			info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
+			outputReceived = true
+		}
 		// 把 xAI 的usage转换为 OpenAI 的usage
 		if xAIResp.Usage != nil {
 			containStreamUsage = true

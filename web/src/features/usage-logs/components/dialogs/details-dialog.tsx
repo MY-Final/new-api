@@ -651,16 +651,16 @@ interface DetailsDialogProps {
 }
 
 function RequestTimingDetails(props: {
-  other: LogOtherData | null
+  timing: ReturnType<typeof getLogTiming>
   log: UsageLog
-  isAdmin: boolean
 }) {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
-  const timing = getLogTiming(props.other)
+  const timing = props.timing
   const stages = timing.stages
   const breakdown = formatTimingBreakdown(stages, locale, t)
   const milestones: [string, number | undefined][] = [
+    [t('First token'), props.log.is_stream ? timing.ttft : undefined],
     [t('Total time'), timing.total],
     [t('First response'), timing.firstResponse],
     [t('First output written'), timing.firstOutput],
@@ -680,13 +680,20 @@ function RequestTimingDetails(props: {
     [t('Upstream upload'), stages?.upstream_upload_ms],
     [t('Upstream wait'), stages?.upstream_wait_ms],
   ]
-  const frt = props.other?.frt
+  const frt = timing.legacyFrt
   const bodyBytes = stages?.request_body_bytes
   const wireBytes = stages?.request_body_wire_bytes
   const textBytes = stages?.token_estimate_text_bytes
   const cachedBytes = stages?.token_estimate_cached_bytes
   return (
     <DetailSection label={t('Timing')}>
+      {props.log.is_stream && timing.ttft != null && (
+        <p className='text-muted-foreground text-xs'>
+          {t(
+            'First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.'
+          )}
+        </p>
+      )}
       {breakdown.map(({ label, value }) => (
         <DetailRow key={label} label={label} value={value} />
       ))}
@@ -764,7 +771,7 @@ function RequestTimingDetails(props: {
           value={formatUseTime(props.log.use_time)}
         />
       )}
-      {props.log.is_stream && frt != null && frt > 0 && (
+      {props.log.is_stream && frt != null && (
         <DetailRow label={t('Relay FRT')} value={formatUseTime(frt / 1000)} />
       )}
     </DetailSection>
@@ -799,7 +806,14 @@ export function DetailsDialog(props: DetailsDialogProps) {
   )
   const hasAudioTokens = other?.ws || other?.audio
   const showTiming = isTimingLogType(props.log.type)
-  const hasEntryTiming = showTiming && getLogTiming(other).total != null
+  const timing = getLogTiming(other)
+  const hasEntryTiming =
+    showTiming &&
+    (timing.total != null ||
+      (props.log.is_stream &&
+        (timing.ttft != null ||
+          timing.firstOutput != null ||
+          timing.firstResponse != null)))
   const showAdminIp =
     !!props.log.ip && (showTiming || (props.isAdmin && isTopup))
   const adminInfo = other?.admin_info
@@ -1050,21 +1064,19 @@ export function DetailsDialog(props: DetailsDialogProps) {
                   )}
                 >
                   {formatUseTime(props.log.use_time)}
-                  {props.log.is_stream &&
-                    other?.frt != null &&
-                    other.frt > 0 && (
-                      <span
-                        className={cn(
-                          'font-normal',
-                          timingTextColorClass(
-                            getFirstResponseTimeColor(other.frt / 1000)
-                          )
-                        )}
-                      >
-                        {' '}
-                        (FRT: {formatUseTime(other.frt / 1000)})
-                      </span>
-                    )}
+                  {props.log.is_stream && timing.legacyFrt != null && (
+                    <span
+                      className={cn(
+                        'font-normal',
+                        timingTextColorClass(
+                          getFirstResponseTimeColor(timing.legacyFrt / 1000)
+                        )
+                      )}
+                    >
+                      {' '}
+                      (FRT: {formatUseTime(timing.legacyFrt / 1000)})
+                    </span>
+                  )}
                 </span>
               }
             />
@@ -1072,11 +1084,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
         </div>
 
         {hasEntryTiming && (
-          <RequestTimingDetails
-            log={props.log}
-            other={other}
-            isAdmin={props.isAdmin}
-          />
+          <RequestTimingDetails log={props.log} timing={timing} />
         )}
 
         {failedUsage && (

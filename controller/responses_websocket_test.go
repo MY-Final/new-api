@@ -1028,6 +1028,14 @@ func TestResponsesEmptyFailureBilling(t *testing.T) {
 				var other map[string]any
 				require.NoError(t, common.UnmarshalJsonStr(logs[0].Other, &other))
 				assert.Equal(t, tc.emptyFailure, other["empty_failure"] == true)
+				if transport == "websocket" {
+					if tc.name == "bill delivered output despite reported zero" {
+						require.Contains(t, other, "ttft_ms")
+						assert.GreaterOrEqual(t, other["ttft_ms"].(float64), 0.0)
+					} else if tc.emptyFailure {
+						assert.NotContains(t, other, "ttft_ms", "created and failed events have no generated content")
+					}
+				}
 				stream, ok := other["stream_status"].(map[string]any)
 				require.True(t, ok)
 				assert.Equal(t, "error", stream["status"])

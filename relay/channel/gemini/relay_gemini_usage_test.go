@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -62,6 +63,40 @@ func TestStreamResponseGeminiChat2OpenAIAttachesUsageMetadata(t *testing.T) {
 	})
 	require.NotNil(t, withoutUsage)
 	require.Nil(t, withoutUsage.Usage)
+}
+
+func TestGeminiStreamFirstOutput(t *testing.T) {
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+	for _, tc := range []struct{ name, part string }{
+		{"thinking", `{"thought":true,"text":"plan"}`},
+		{"tool", `{"functionCall":{"name":"lookup","args":{}}}`},
+		{"partial argument", `{"functionCall":{"partialArgs":[{"jsonPath":"$.flag","boolValue":false}]}}`},
+		{"audio", `{"inlineData":{"mimeType":"audio/wav","data":"YQ=="}}`},
+		{"code", `{"executableCode":{"code":"print(1)"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1beta/models/test:streamGenerateContent", nil)
+			info := &relaycommon.RelayInfo{StartTime: time.Now(), IsStream: true, ChannelMeta: &relaycommon.ChannelMeta{}}
+			body := strings.Join([]string{
+				`data: {"usageMetadata":{"promptTokenCount":5}}`,
+				`data: {"candidates":[{"content":{"role":"model","parts":[{"text":""},{"thoughtSignature":"sig"},{"inlineData":{"data":""}},{"functionCall":{"partialArgs":[{}]}},{"functionResponse":{}}]}}]}`,
+				`data: {"error":{"code":500},"candidates":[{"content":{"parts":[{"text":"error"}]}}]}`,
+				`data: {"candidates":[{}, {"content":{"parts":[` + tc.part + `]}}]}`,
+				`data: [DONE]`,
+			}, "\n\n")
+			var received []bool
+			_, apiErr := geminiStreamHandler(c, info, &http.Response{Body: io.NopCloser(strings.NewReader(body))}, func(string, *dto.GeminiChatResponse) bool {
+				_, marked := info.TimingSnapshot()["first_output_received_ms"]
+				received = append(received, marked)
+				return true
+			})
+			require.Nil(t, apiErr)
+			assert.Equal(t, []bool{false, false, false, true}, received)
+		})
+	}
 }
 
 func TestGeminiChatStreamHandlerClaudeFirstFrameUsesUpstreamUsage(t *testing.T) {

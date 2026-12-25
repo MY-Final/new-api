@@ -3615,6 +3615,7 @@
     "First output written": "Ghi đầu ra đầu tiên",
     "First response": "Phản hồi đầu tiên",
     "First token": "Token đầu",
+    "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.": "Thời gian đến token đầu tiên được tính từ lúc đọc xong nội dung yêu cầu đến khi nhận được đầu ra có nội dung đầu tiên từ nhà cung cấp. Không tính thời gian tải lên và gửi về máy khách.",
     "First-token latency": "Độ trễ token đầu",
     "First/Last Frame to Video": "Khung đầu/cuối sang video",
     "Fix Abilities": "Sửa tính nhất quán kênh",

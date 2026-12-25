@@ -45,7 +45,7 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 			return
 		}
 		if consumed {
-			stream.acceptBlock(info, &claudeResponse)
+			stream.acceptBlock(info, &claudeResponse, sr.DataReceivedAt)
 		}
 		for _, event := range hostedEvents {
 			if writeErr = stream.sendResponsesEvent(c, event); writeErr != nil {
@@ -63,7 +63,7 @@ func ClaudeResponsesStreamHandler(c *gin.Context, resp *http.Response, info *rel
 			sr.Stop(upstreamErr)
 			return
 		}
-		stream.acceptBlock(info, &claudeResponse)
+		stream.acceptBlock(info, &claudeResponse, sr.DataReceivedAt)
 		if writeErr = stream.sendResponsesResults(c, results); writeErr != nil {
 			sr.Stop(writeErr)
 		}

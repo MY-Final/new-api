@@ -258,6 +258,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		}
 	}
 
+	var firstOutputReceived bool
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		if streamErr != nil {
 			stopStream(sr, streamErr)
@@ -269,6 +270,10 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			logger.LogError(c, common.LogText("failed to unmarshal responses stream event: %s", err.Error()))
 			sr.Error(err)
 			return
+		}
+		if !firstOutputReceived && HasResponsesStreamOutput(streamResp, data) {
+			info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
+			firstOutputReceived = true
 		}
 
 		if streamResp.Type == "response.error" || streamResp.Type == "response.failed" {

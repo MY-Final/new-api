@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -50,6 +51,92 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	return info.Generation.Usage, nil
 }
 
+// HasResponsesStreamOutput checks an already decoded event for generated output.
+// Read the original wire data only for payload fields omitted from the DTO.
+func HasResponsesStreamOutput(event *dto.ResponsesStreamResponse, data string) bool {
+	if event == nil || ojson.Get(data, "error").Type != ojson.Null {
+		return false
+	}
+	if event.Response != nil && (event.Response.Error != nil || string(event.Response.Status) == `"failed"`) {
+		return false
+	}
+	switch event.Type {
+	case "response.output_text.delta", "response.refusal.delta", "response.reasoning_text.delta",
+		"response.reasoning_summary_text.delta", "response.function_call_arguments.delta",
+		"response.custom_tool_call_input.delta", "response.mcp_call_arguments.delta",
+		"response.code_interpreter_call_code.delta", "response.audio.delta", "response.output_audio.delta",
+		"response.audio_transcript.delta", "response.output_audio_transcript.delta":
+		return event.Delta != ""
+	case "response.output_text.done", "response.reasoning_text.done", "response.reasoning_summary_text.done":
+		return event.Text != nil && *event.Text != ""
+	case "response.function_call_arguments.done", "response.mcp_call_arguments.done":
+		return event.Name != "" || event.Arguments != nil && *event.Arguments != ""
+	case "response.custom_tool_call_input.done":
+		return event.Name != "" || event.Input != nil && *event.Input != ""
+	case "response.code_interpreter_call_code.done":
+		return event.Code != ""
+	case "response.refusal.done":
+		return ojson.Get(data, "refusal").Str != ""
+	case "response.audio_transcript.done", "response.output_audio_transcript.done":
+		return ojson.Get(data, "transcript").Str != ""
+	case "response.audio.done", "response.output_audio.done":
+		return hasPayloadString(ojson.Parse(data), "audio", "audio.data")
+	case "response.image_generation_call.partial_image", "response.image_generation_call.completed":
+		return hasPayloadString(ojson.Parse(data), "partial_image_b64", "b64_json", "result", "url")
+	case "response.content_part.added", "response.content_part.done",
+		"response.reasoning_summary_part.added", "response.reasoning_summary_part.done":
+		return event.Part != nil && (event.Part.Text != "" || hasPayloadString(ojson.Get(data, "part"), "refusal", "audio.data", "image_url.url", "b64_json"))
+	case dto.ResponsesOutputTypeItemAdded, dto.ResponsesOutputTypeItemDone:
+		return event.Item != nil && responsesItemHasPayload(event.Item, data, "item")
+	case "response.completed", "response.done", "response.incomplete":
+		if event.Response == nil {
+			return false
+		}
+		for i := range event.Response.Output {
+			if responsesItemHasPayload(&event.Response.Output[i], data, "response.output."+strconv.Itoa(i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func responsesItemHasPayload(item *dto.ResponsesOutput, data, path string) bool {
+	if item.Status == "failed" || hasNonEmptyJSONValue(item.ItemError) {
+		return false
+	}
+	switch item.Type {
+	case "message", "reasoning":
+		for _, part := range item.Content {
+			if part.Text != "" {
+				return true
+			}
+		}
+		for _, part := range item.Summary {
+			if part.Text != "" {
+				return true
+			}
+		}
+		if item.Type == "reasoning" && ojson.Get(data, path+".encrypted_content").Str != "" {
+			return true
+		}
+		if len(item.Content) == 0 {
+			return false
+		}
+		content := ojson.Get(data, path+".content")
+		return hasStreamPart(common.StringToByteSlice(content.Raw), "refusal", "audio.data", "image_url.url", "b64_json")
+	case dto.ResponsesOutputTypeImageGenerationCall:
+		return item.Result != ""
+	case dto.BuildInCallFunctionCall, dto.BuildInCallToolUse, "custom_tool_call", "mcp_call":
+		return item.Name != "" || hasNonEmptyJSONValue(item.Arguments) || hasNonEmptyJSONValue(item.Input)
+	case dto.BuildInCallWebSearchCall, dto.BuildInCallFileSearchCall:
+		return hasStreamPart(item.Action, "query", "queries.0", "url", "pattern") || ojson.GetBytesNoCopy(item.Queries, "0").Str != ""
+	case "code_interpreter_call":
+		return hasNonEmptyJSONValue(item.Code)
+	}
+	return false
+}
+
 func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
 	if resp == nil || resp.Body == nil {
 		logger.LogError(c, common.LogText("invalid response or response body"))
@@ -60,7 +147,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	accumulator := service.NewResponsesUsageAccumulator(info)
 	lifetime := info.ResponsesStreamLifetime
-	outputWritten := false
+	var outputReceived, outputWritten bool
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 
@@ -71,13 +158,14 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			sr.Error(err)
 			return
 		}
+		if !outputReceived && HasResponsesStreamOutput(streamResponse, data) {
+			info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
+			outputReceived = true
+		}
 		if streamResponse.Response != nil {
 			data = string(rewriteSGLangResponsesCreatedAt(info, []byte(data), "response.created_at", streamResponse.Response.CreatedAt))
 		}
-		firstOutput := !outputWritten && streamResponse.Delta != "" && strings.HasSuffix(streamResponse.Type, ".delta")
-		if firstOutput {
-			info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
-		}
+		firstDelta := outputReceived && !outputWritten && streamResponse.Delta != "" && strings.HasSuffix(streamResponse.Type, ".delta")
 		delivered := lifetime == nil || !lifetime.Disconnected()
 		if delivered {
 			if err := helper.ResponseChunkData(c, *streamResponse, data); err != nil {
@@ -87,7 +175,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				}
 				lifetime.Disconnect(err)
 				delivered = false
-			} else if firstOutput {
+			} else if firstDelta {
 				info.MarkFirstOutputWritten()
 				outputWritten = true
 			}

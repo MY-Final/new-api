@@ -172,12 +172,14 @@ func ollamaStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	var responseId = common.GetUUID()
 	var created = time.Now().Unix()
 	var toolCallIndex int
+	outputReceived := false
 	start := helper.GenerateStartEmptyResponse(responseId, created, model, nil)
 	if data, err := common.Marshal(start); err == nil {
 		_ = helper.StringData(c, string(data))
 	}
 
 	for scanner.Scan() {
+		receivedAt := time.Now()
 		line := scanner.Text()
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -194,18 +196,21 @@ func ollamaStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 		created = toUnix(chunk.CreatedAt)
 
-		if !chunk.Done {
-			delta, _ := buildOllamaStreamDelta(&chunk, responseId, created, model, &toolCallIndex)
-			if data, err := common.Marshal(delta); err == nil {
-				_ = helper.StringData(c, string(data))
+		delta, hasPayload := buildOllamaStreamDelta(&chunk, responseId, created, model, &toolCallIndex)
+		if !outputReceived && hasPayload && chunk.DoneReason != "error" {
+			part := delta.Choices[0].Delta
+			if part.GetContentString() != "" || part.GetReasoningContent() != "" || len(part.ToolCalls) > 0 {
+				info.MarkFirstOutputReceivedAt(receivedAt)
+				outputReceived = true
 			}
-			continue
 		}
-		// done frame
-		if delta, hasPayload := buildOllamaStreamDelta(&chunk, responseId, created, model, &toolCallIndex); hasPayload {
+		if !chunk.Done || hasPayload {
 			if data, err := common.Marshal(delta); err == nil {
 				_ = helper.StringData(c, string(data))
 			}
+		}
+		if !chunk.Done {
+			continue
 		}
 		// finalize once and break loop
 		usage.PromptTokens = chunk.PromptEvalCount

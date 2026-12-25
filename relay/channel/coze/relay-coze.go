@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -107,6 +108,7 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 
 	var currentEvent string
 	var currentData string
+	var receivedAt time.Time
 	var usage = &dto.Usage{}
 
 	for scanner.Scan() {
@@ -115,7 +117,7 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 		if line == "" {
 			if currentEvent != "" && currentData != "" {
 				// handle last event
-				handleCozeEvent(c, currentEvent, currentData, &responseText, usage, id, info)
+				handleCozeEvent(c, currentEvent, currentData, &responseText, usage, id, info, receivedAt)
 				currentEvent = ""
 				currentData = ""
 			}
@@ -128,6 +130,7 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 		}
 
 		if strings.HasPrefix(line, "data:") {
+			receivedAt = time.Now()
 			currentData = strings.TrimSpace(line[5:])
 			continue
 		}
@@ -135,7 +138,7 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 
 	// Last event
 	if currentEvent != "" && currentData != "" {
-		handleCozeEvent(c, currentEvent, currentData, &responseText, usage, id, info)
+		handleCozeEvent(c, currentEvent, currentData, &responseText, usage, id, info, receivedAt)
 	}
 
 	if err := scanner.Err(); err != nil && c.Request.Context().Err() == nil {
@@ -155,7 +158,7 @@ func cozeChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *ht
 	return usage, nil
 }
 
-func handleCozeEvent(c *gin.Context, event string, data string, responseText *string, usage *dto.Usage, id string, info *relaycommon.RelayInfo) {
+func handleCozeEvent(c *gin.Context, event string, data string, responseText *string, usage *dto.Usage, id string, info *relaycommon.RelayInfo, receivedAt time.Time) {
 	switch event {
 	case "conversation.chat.completed":
 		// 将 data 解析为 CozeChatResponseData
@@ -190,6 +193,9 @@ func handleCozeEvent(c *gin.Context, event string, data string, responseText *st
 			return
 		}
 
+		if *responseText == "" && content != "" {
+			info.MarkFirstOutputReceivedAt(receivedAt)
+		}
 		*responseText += content
 
 		openaiResponse := dto.ChatCompletionsStreamResponse{

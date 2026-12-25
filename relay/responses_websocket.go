@@ -24,6 +24,7 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/pkg/wsmanager"
 	relaychannel "github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/channel/openai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
@@ -69,9 +70,10 @@ type responsesWSErrorEvent struct {
 }
 
 type responsesWSMessage struct {
-	kind int
-	body []byte
-	err  error
+	receivedAt time.Time
+	kind       int
+	body       []byte
+	err        error
 }
 
 // responsesWSControl is a client control event (response.cancel) whose
@@ -84,10 +86,11 @@ type responsesWSControl struct {
 // Only the request worker reads or changes billing state. Socket readers pass
 // bounded messages to it; cancellation never performs an independent refund.
 type responsesWSCallState struct {
-	inbox    chan responsesWSMessage
-	controls chan responsesWSControl
-	done     chan struct{}
-	terminal *responsesWSMessage
+	createReceivedAt time.Time
+	inbox            chan responsesWSMessage
+	controls         chan responsesWSControl
+	done             chan struct{}
+	terminal         *responsesWSMessage
 	// A nonzero closeCode ends the connection after this request.
 	closeCode   int
 	closeReason string
@@ -152,6 +155,7 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 
 	for {
 		_, message, err := client.ReadMessage()
+		receivedAt := time.Now()
 		if err != nil {
 			return nil
 		}
@@ -179,7 +183,12 @@ func ResponsesWebSocketHelper(c *gin.Context, client *websocket.Conn, runner Res
 			}
 			continue
 		}
-		state := &responsesWSCallState{inbox: make(chan responsesWSMessage), controls: make(chan responsesWSControl, 1), done: make(chan struct{})}
+		state := &responsesWSCallState{
+			createReceivedAt: receivedAt,
+			inbox:            make(chan responsesWSMessage),
+			controls:         make(chan responsesWSControl, 1),
+			done:             make(chan struct{}),
+		}
 		if !s.tryReserveCurrent(state) {
 			s.sendError(envelope.EventID, streamID, types.NewErrorWithStatusCode(errors.New("another response.create is already in progress on this websocket connection"), types.ErrorCodeInvalidRequest, http.StatusConflict, types.ErrOptionWithSkipRetry()))
 			continue
@@ -237,6 +246,10 @@ func (s *responsesWSSession) runRequest(state *responsesWSCallState, message []b
 		}
 		c.Request.Body = io.NopCloser(bytes.NewReader(create.Body))
 		c.Request.ContentLength = int64(len(create.Body))
+		// Each complete response.create frame is a new request. Re-reading its
+		// in-memory copy during ingress must not move the start of this turn.
+		common.SetContextKey(c, appconstant.ContextKeyRequestEntryTime, state.createReceivedAt)
+		common.RequestTimingFor(c).BodyReadCompletedAt = state.createReceivedAt
 		callErr := s.runCall(c, state, create)
 		upstreamURLs = common.UpstreamAddresses(c)
 		return callErr
@@ -483,6 +496,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 	idle := time.NewTimer(timeout)
 	defer idle.Stop()
 	accepted := false
+	outputReceived := false
 	var pendingControl []byte
 	var sentControl []byte
 	// cancelled is set once the response.cancel of a stop went upstream.
@@ -571,6 +585,10 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 					return rejected
 				}
 				if strings.HasPrefix(event.Type, "response.") {
+					if !outputReceived && openai.HasResponsesStreamOutput(&event.ResponsesStreamResponse, string(incoming.body)) {
+						info.MarkFirstOutputReceivedAt(incoming.receivedAt)
+						outputReceived = true
+					}
 					if !accepted {
 						// Like HTTP, bind the session only once upstream accepted the request.
 						service.RecordChannelAffinity(c, s.lockedChannelID)
@@ -826,7 +844,7 @@ func (s *responsesWSSession) startTargetReader(target *websocket.Conn) {
 	s.workers.Go(func() {
 		for {
 			kind, body, err := target.ReadMessage()
-			incoming := responsesWSMessage{kind: kind, body: body, err: err}
+			incoming := responsesWSMessage{receivedAt: time.Now(), kind: kind, body: body, err: err}
 			if state := s.getCurrent(); state != nil {
 				select {
 				case state.inbox <- incoming:

@@ -394,6 +394,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 		}()
 
 		for scanner.Scan() {
+			receivedAt := time.Now()
 			// 检查是否需要停止
 			select {
 			case <-stopChan:
@@ -407,7 +408,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			data := scanner.Text()
 			logger.LogDebug(c, "stream scanner data: %s", data)
 			if cfg.rawLines {
-				message := streamData{data: data, receivedAt: time.Now()}
+				message := streamData{data: data, receivedAt: receivedAt}
 				select {
 				case dataChan <- message:
 				case <-ctx.Done():
@@ -435,7 +436,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 				continue
 			}
 			if data != "[DONE]" {
-				message := streamData{data: data, receivedAt: time.Now()}
+				message := streamData{data: data, receivedAt: receivedAt}
 				if info.IsFirstResponsePending() && (cfg.isFirstResponse == nil || cfg.isFirstResponse(data)) {
 					info.SetFirstResponseTime()
 				}

@@ -125,12 +125,15 @@ func cohereStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 		return 0, nil, nil
 	})
-	dataChan := make(chan string)
+	type chunk struct {
+		data       string
+		receivedAt time.Time
+	}
+	dataChan := make(chan chunk)
 	stopChan := make(chan bool)
 	go func() {
 		for scanner.Scan() {
-			data := scanner.Text()
-			dataChan <- data
+			dataChan <- chunk{receivedAt: time.Now(), data: scanner.Text()}
 		}
 		if err := scanner.Err(); err != nil {
 			common.SysLog(common.LogText("error reading stream: %s", err.Error()))
@@ -141,17 +144,20 @@ func cohereStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	isFirst := true
 	info.Generation.DownstreamStopped = c.Stream(func(w io.Writer) bool {
 		select {
-		case data := <-dataChan:
+		case frame := <-dataChan:
 			if isFirst {
 				isFirst = false
 				info.FirstResponseTime = time.Now()
 			}
-			data = strings.TrimSuffix(data, "\r")
+			data := strings.TrimSuffix(frame.data, "\r")
 			var cohereResp CohereResponse
 			err := common.UnmarshalJsonStr(data, &cohereResp)
 			if err != nil {
 				common.SysLog(common.LogText("error unmarshalling stream response: %s", err.Error()))
 				return true
+			}
+			if responseText == "" && (cohereResp.Text != "" || cohereResp.Response != nil && cohereResp.Response.Text != "") {
+				info.MarkFirstOutputReceivedAt(frame.receivedAt)
 			}
 			info.Generation.HasOutput = info.Generation.HasOutput || cohereResp.Text != ""
 			if cohereResp.IsFinished || cohereResp.EventType == "stream-end" {

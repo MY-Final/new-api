@@ -51,21 +51,36 @@ export function formatStageTime(ms: number, locale: string | undefined) {
 }
 
 export function getLogTiming(other: LogOtherData | null | undefined) {
-  const timing = other?.admin_info?.timing ?? other?.timing
-  const stages = timing?.offsets_from === 'request_entry' ? timing : undefined
+  const admin = other?.admin_info?.timing
+  const timing = other?.timing
+  const publicStages =
+    timing?.offsets_from === 'request_entry' ? timing : undefined
+  let stages = publicStages
+  if (admin?.offsets_from === 'request_entry') {
+    stages =
+      publicStages && publicStages.attempt === admin.attempt
+        ? { ...publicStages, ...admin }
+        : admin
+  }
   const firstOutput =
     measuredTime(other?.first_output_ms) ??
     measuredTime(stages?.first_output_written_ms)
-  const upload = measuredTime(stages?.request_body_ms)
-  // Older logs may have raw milestones but no derived TTFT.
-  let ttft = measuredTime(other?.ttft_ms)
+  const bodyDone = measuredTime(stages?.request_body_completed_ms)
+  const received = measuredTime(stages?.first_output_received_ms)
+  // Older entry-relative logs measured write minus read duration. They lack
+  // the instant the body was ready, so that number cannot recover receipt TTFT.
+  const legacy = stages?.request_body_completed_ms == null
+  let ttft =
+    legacy && stages?.request_body_ms != null
+      ? undefined
+      : measuredTime(other?.ttft_ms)
   if (
     ttft == null &&
-    firstOutput != null &&
-    upload != null &&
-    upload <= firstOutput
+    bodyDone != null &&
+    received != null &&
+    received >= bodyDone
   ) {
-    ttft = firstOutput - upload
+    ttft = received - bodyDone
   }
   const total =
     measuredTime(stages?.response_completed_ms) ??
@@ -82,6 +97,10 @@ export function getLogTiming(other: LogOtherData | null | undefined) {
       measuredTime(stages?.first_response_ms),
     firstOutput,
     ttft,
+    legacyFrt:
+      legacy && !other?.ws && (stages?.attempt ?? 1) === 1
+        ? measuredTime(other?.frt)
+        : undefined,
   }
 }
 
@@ -93,28 +112,31 @@ export function formatTimingBreakdown(
   if (timing?.attempt == null || timing.attempt < 1) return []
   const upload = measuredTime(timing.request_body_ms)
   const relay = measuredTime(timing.relay_start_ms)
-  if (upload == null || relay == null || upload > relay) return []
+  const bodyDone = measuredTime(timing.request_body_completed_ms)
+  // Some URL-routed requests read the body after entering the relay.
+  if (upload == null || relay == null || upload > (bodyDone ?? relay)) return []
 
   const stages = [
     { label: t('Upload'), value: formatStageTime(upload, locale) },
   ]
   const start = measuredTime(timing.upstream_request_ms)
-  if (timing.attempt !== 1 || start == null || start < relay) return stages
+  if (
+    timing.attempt !== 1 ||
+    start == null ||
+    start < relay ||
+    start < (bodyDone ?? upload)
+  ) {
+    return stages
+  }
 
-  const written = measuredTime(timing.first_output_written_ms)
-  const received = measuredTime(
-    written == null ? timing.first_response_ms : timing.first_output_received_ms
-  )
-  const validArrival =
-    received != null &&
-    received >= start &&
-    (written == null || written >= received)
-  const delivery = validArrival && written != null ? written - received : 0
+  const received =
+    measuredTime(timing.first_output_received_ms) ??
+    measuredTime(timing.first_response_ms)
   stages.push({
     label: t('Gateway'),
-    value: formatStageTime(start - upload + delivery, locale),
+    value: formatStageTime(start - (bodyDone ?? upload), locale),
   })
-  if (validArrival) {
+  if (received != null && received >= start) {
     stages.push({
       label: t('Upstream'),
       value: formatStageTime(received - start, locale),

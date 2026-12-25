@@ -402,7 +402,7 @@ data: {"type":"response.completed","response":{"status":"completed","usage":{"in
 		assert.Equal(t, passThrough, timing.Get("request_body_disk").Bool())
 		assert.EqualValues(t, len(payload), timing.Get("request_body_bytes").Int())
 		assert.EqualValues(t, compressed.Len(), timing.Get("request_body_wire_bytes").Int())
-		for _, field := range []string{"request_body_ms", "request_body_json_ms", "channel_select_ms", "token_estimate_ms", "request_build_ms", "upstream_connect_ms", "upstream_upload_ms", "upstream_wait_ms", "relay_start_ms", "first_response_ms", "first_output_written_ms", "response_completed_ms"} {
+		for _, field := range []string{"request_body_ms", "request_body_completed_ms", "request_body_json_ms", "channel_select_ms", "token_estimate_ms", "request_build_ms", "upstream_connect_ms", "upstream_upload_ms", "upstream_wait_ms", "relay_start_ms", "first_response_ms", "first_output_received_ms", "first_output_written_ms", "response_completed_ms"} {
 			assert.Equal(t, gjson.Number, timing.Get(field).Type, field)
 		}
 		assert.True(t, gjson.Get(record.Other, "frt").Exists())
@@ -417,8 +417,16 @@ data: {"type":"response.completed","response":{"status":"completed","usage":{"in
 		assert.NotContains(t, personal[0].Other, "admin_info")
 		assert.NotContains(t, personal[0].Other, "timing_breakdown")
 		assert.Equal(t, timing.Get("request_body_ms").Raw, gjson.Get(personal[0].Other, "timing.request_body_ms").Raw)
-		wantTTFT := timing.Get("first_output_written_ms").Float() - timing.Get("request_body_ms").Float()
-		assert.Equal(t, wantTTFT, gjson.Get(personal[0].Other, "ttft_ms").Float())
+		bodyDone := timing.Get("request_body_completed_ms").Float()
+		assert.GreaterOrEqual(t, bodyDone, timing.Get("request_body_ms").Float())
+		assert.LessOrEqual(t, bodyDone, timing.Get("relay_start_ms").Float())
+		assert.Equal(t, timing.Get("request_body_completed_ms").Raw, gjson.Get(personal[0].Other, "timing.request_body_completed_ms").Raw)
+		wantTTFT := timing.Get("first_output_received_ms").Float() - bodyDone
+		for _, other := range []string{record.Other, personal[0].Other} {
+			first := gjson.Get(other, "ttft_ms")
+			require.Equal(t, gjson.Number, first.Type)
+			assert.InDelta(t, wantTTFT, first.Float(), 0.000001)
+		}
 		assert.Equal(t, timing.Get("relay_start_ms").Float(), gjson.Get(personal[0].Other, "relay_start_ms").Float())
 	}
 }

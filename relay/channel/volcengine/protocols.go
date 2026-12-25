@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -207,6 +208,8 @@ func (t EventType) String() string {
 }
 
 type Message struct {
+	receivedAt time.Time
+
 	Version       VersionBits
 	HeaderSize    HeaderSizeBits
 	MsgType       MsgType
@@ -506,6 +509,7 @@ func (m *Message) readPayload(buf *bytes.Buffer) error {
 
 func ReceiveMessage(conn *websocket.Conn) (*Message, error) {
 	mt, frame, err := conn.ReadMessage()
+	receivedAt := time.Now()
 	if err != nil {
 		return nil, err
 	}
@@ -516,6 +520,7 @@ func ReceiveMessage(conn *websocket.Conn) (*Message, error) {
 	if err != nil {
 		return nil, err
 	}
+	msg.receivedAt = receivedAt
 	return msg, nil
 }
 

@@ -157,6 +157,29 @@ func geminiPartHasOutput(part dto.GeminiPart) bool {
 		part.CodeExecutionResult != nil && (part.CodeExecutionResult.Output != "" || part.CodeExecutionResult.Outcome != "")
 }
 
+// An empty tool declaration is not the start of a generated answer.
+func geminiPartHasPayload(part dto.GeminiPart) bool {
+	if part.FunctionCall == nil && part.FunctionResponse == nil {
+		return geminiPartHasOutput(part)
+	}
+	if part.Text != "" {
+		return true
+	}
+	if call := part.FunctionCall; call != nil {
+		args, _ := call.Arguments.(map[string]any)
+		if call.FunctionName != "" || len(args) > 0 {
+			return true
+		}
+		for _, arg := range call.PartialArgs {
+			if arg.StringValue != nil && *arg.StringValue != "" || arg.NumberValue != nil || arg.BoolValue != nil || arg.NullValue != nil {
+				return true
+			}
+		}
+	}
+	result := part.FunctionResponse
+	return result != nil && (result.Name != "" || len(result.Response) > 0)
+}
+
 // geminiGroundingCounter accumulates Google Search grounding across one
 // upstream response (every stream frame and candidate). Gemini 3 bills each
 // unique non-empty search query ("we ignore the empty web search queries when
@@ -403,6 +426,7 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 	var usage = &dto.Usage{}
 	var inlineOutput geminiInlineOutput
 	var hasBillableUsageMetadata bool
+	var firstOutputReceived bool
 	var downstreamStopped bool
 	var streamErr error
 	var accumulatedUsageMetadata *dto.GeminiUsageMetadata
@@ -418,6 +442,15 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 
 		observeGeminiResponse(c, info, &geminiResponse, common.StringToByteSlice(data), &grounding)
+		if !firstOutputReceived && !info.StreamStatus.ResponseFailed() && !ojson.Get(data, "error").IsObject() {
+			for _, candidate := range geminiResponse.Candidates {
+				if slices.ContainsFunc(candidate.Content.Parts, geminiPartHasPayload) {
+					info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
+					firstOutputReceived = true
+					break
+				}
+			}
+		}
 
 		// 统计图片和音频输出
 		inlineOutput.observe(&geminiResponse)

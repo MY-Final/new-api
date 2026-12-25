@@ -155,18 +155,38 @@ func (info *RelayInfo) MarkFirstOutputReceived() {
 // MarkFirstOutputReceivedAt retains the scanner's receive time so waiting in
 // the handler queue is not charged to upstream generation latency.
 func (info *RelayInfo) MarkFirstOutputReceivedAt(receivedAt time.Time) {
+	if receivedAt.IsZero() {
+		return
+	}
 	timing := info.relayTimingState()
 	if timing == nil {
 		return
 	}
 	timing.mu.Lock()
 	defer timing.mu.Unlock()
-	if timing.firstOutputReceived.IsZero() {
-		if receivedAt.IsZero() {
-			receivedAt = time.Now()
-		}
+	if timing.firstOutputReceived.IsZero() && !receivedAt.Before(timing.ingress.BodyReadCompletedAt) {
 		timing.firstOutputReceived = receivedAt
 	}
+}
+
+// TimeToFirstToken spans the completed client body and the current attempt's
+// first meaningful upstream output. Retries keep the original body boundary.
+func (info *RelayInfo) TimeToFirstToken() (time.Duration, bool) {
+	if info == nil || !info.IsStream {
+		return 0, false
+	}
+	timing := info.relayTimingState()
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	return timing.timeToFirstToken()
+}
+
+func (timing *relayTiming) timeToFirstToken() (time.Duration, bool) {
+	start, end := timing.ingress.BodyReadCompletedAt, timing.firstOutputReceived
+	if start.IsZero() || end.IsZero() || end.Before(start) {
+		return 0, false
+	}
+	return end.Sub(start), true
 }
 
 // MarkFirstOutputWritten records a successful output write, not an upstream
@@ -212,6 +232,11 @@ func (info *RelayInfo) TimingSnapshot() map[string]any {
 		"elapsed_at_log_ms": float64(time.Since(timing.entry)) / float64(time.Millisecond),
 	}
 	ingress := timing.ingress
+	if info.IsStream {
+		if elapsed, ok := timing.timeToFirstToken(); ok {
+			snapshot["ttft_ms"] = float64(elapsed) / float64(time.Millisecond)
+		}
+	}
 	if ingress.BodyStored {
 		snapshot["request_body_ms"] = float64(ingress.BodyRead) / float64(time.Millisecond)
 		snapshot["request_body_bytes"] = ingress.BodyBytes
@@ -253,13 +278,14 @@ func (info *RelayInfo) TimingSnapshot() map[string]any {
 		snapshot["channel_id"] = timing.channelID
 	}
 	for name, stamp := range map[string]time.Time{
-		"relay_start_ms":           timing.relayStarted,
-		"first_response_ms":        timing.firstResponse,
-		"upstream_request_ms":      timing.upstreamRequested,
-		"upstream_headers_ms":      timing.upstreamHeaders,
-		"first_output_received_ms": timing.firstOutputReceived,
-		"first_output_written_ms":  timing.firstOutputWritten,
-		"response_completed_ms":    timing.responseCompleted,
+		"request_body_completed_ms": ingress.BodyReadCompletedAt,
+		"relay_start_ms":            timing.relayStarted,
+		"first_response_ms":         timing.firstResponse,
+		"upstream_request_ms":       timing.upstreamRequested,
+		"upstream_headers_ms":       timing.upstreamHeaders,
+		"first_output_received_ms":  timing.firstOutputReceived,
+		"first_output_written_ms":   timing.firstOutputWritten,
+		"response_completed_ms":     timing.responseCompleted,
 	} {
 		if !stamp.IsZero() && !stamp.Before(timing.entry) {
 			snapshot[name] = float64(stamp.Sub(timing.entry)) / float64(time.Millisecond)

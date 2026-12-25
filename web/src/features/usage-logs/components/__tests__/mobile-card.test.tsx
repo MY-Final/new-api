@@ -17,15 +17,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import {
-  getCoreRowModel,
-  useReactTable,
-  type VisibilityState,
-} from '@tanstack/react-table'
+import type { VisibilityState } from '@tanstack/react-table'
 import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 
+import { useDataTable } from '@/components/data-table'
 import { api } from '@/lib/api'
 
 import { usageLogSchema, type UsageLog } from '../../data/schema'
@@ -89,11 +86,11 @@ function Fixture(props: {
 }) {
   const columns = useCommonLogsColumns(props.admin ?? true, false)
   const context = useUsageLogsContext()
-  const table = useReactTable({
+  const { table } = useDataTable({
     data: props.logs ?? [log],
     columns,
-    getCoreRowModel: getCoreRowModel(),
-    state: { columnVisibility: props.visibility ?? {} },
+    columnVisibility: props.visibility ?? {},
+    manualPagination: true,
   })
   return (
     <>
@@ -270,7 +267,11 @@ it.each([false, true])(
           ...log,
           is_stream: streaming,
           use_time: 58,
-          other: JSON.stringify({ frt: 58000 }),
+          other: JSON.stringify({
+            frt: 58000,
+            ttft_ms: 3250,
+            first_output_ms: 22000,
+          }),
         },
       ],
     })
@@ -287,7 +288,13 @@ it.each([false, true])(
         .closest('.col-start-2')
     ).not.toBeNull()
     if (streaming) {
-      expect(within(row as HTMLElement).getByText('First token')).toBeVisible()
+      expect(
+        within(row as HTMLElement).getByText('First token').nextElementSibling
+      ).toHaveTextContent(/^3\.3s$/)
+    } else {
+      expect(
+        within(row as HTMLElement).queryByText('First token')
+      ).not.toBeInTheDocument()
     }
   }
 )

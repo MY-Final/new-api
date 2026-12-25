@@ -289,6 +289,7 @@ streamLoop:
 		case <-ctx.Done():
 			break streamLoop
 		case event, ok := <-events:
+			receivedAt := time.Now()
 			if !ok {
 				break streamLoop
 			}
@@ -299,7 +300,7 @@ streamLoop:
 			switch v := event.(type) {
 			case *bedrockruntimeTypes.ResponseStreamMemberChunk:
 				info.SetFirstResponseTime()
-				streamErr = output.HandleData(c, info, string(v.Value.Bytes))
+				streamErr = output.HandleData(c, info, string(v.Value.Bytes), receivedAt)
 			case *bedrockruntimeTypes.UnknownUnionMember:
 				fmt.Println(common.LogText("unknown tag: %v", v.Tag))
 				streamErr = types.NewError(errors.New("unknown response type"), types.ErrorCodeInvalidRequest)

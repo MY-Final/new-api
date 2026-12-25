@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
@@ -37,7 +38,18 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 	c.Writer.WriteHeader(resp.StatusCode)
 
 	if info.IsStream {
+		var firstOutputReceived bool
 		helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
+			if !firstOutputReceived {
+				event := ojson.Parse(data)
+				switch event.Get("type").Str {
+				case "speech.audio.delta", "audio.delta", "response.audio.delta", "response.output_audio.delta":
+					if event.Get("error").Type == ojson.Null && hasPayloadString(event, "audio", "delta", "audio.data") && ojson.Valid(data) {
+						info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
+						firstOutputReceived = true
+					}
+				}
+			}
 			if service.SundaySearch(data, "usage") {
 				var simpleResponse dto.SimpleResponse
 				if err := common.Unmarshal([]byte(data), &simpleResponse); err != nil {

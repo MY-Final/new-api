@@ -133,14 +133,15 @@ func TestMultipartBodyStorageReplaysFilesAndFields(t *testing.T) {
 	for _, disk := range []bool{false, true} {
 		t.Run(map[bool]string{false: "memory", true: "file"}[disk], func(t *testing.T) {
 			SetDiskCacheConfig(DiskCacheConfig{Enabled: disk, ThresholdMB: 0, MaxSizeMB: 16, Path: t.TempDir()})
-			storage, err := CreateBodyStorage(payload.Bytes())
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, storage.Close()) })
-			require.Equal(t, disk, storage.IsDisk())
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(payload.Bytes()))
 			c.Request.Header.Set("Content-Type", writer.FormDataContentType())
-			c.Set(KeyBodyStorage, storage)
+			storage, err := GetBodyStorage(c)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, storage.Close()) })
+			require.Equal(t, disk, storage.IsDisk())
+			bodyDone := RequestTimingFor(c).BodyReadCompletedAt
+			require.False(t, bodyDone.IsZero())
 			form, err := ParseMultipartFormReusable(c)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, form.RemoveAll()) })
@@ -160,6 +161,7 @@ func TestMultipartBodyStorageReplaysFilesAndFields(t *testing.T) {
 			replay, err := io.ReadAll(c.Request.Body)
 			require.NoError(t, err)
 			assert.Equal(t, payload.Bytes(), replay)
+			assert.Equal(t, bodyDone, RequestTimingFor(c).BodyReadCompletedAt, "multipart replay keeps the original read completion")
 		})
 	}
 }

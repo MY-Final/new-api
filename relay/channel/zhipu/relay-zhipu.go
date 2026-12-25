@@ -163,7 +163,9 @@ func zhipuStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 	metaChan := make(chan string)
 	stopChan := make(chan bool)
 	go func() {
+		var outputReceived bool
 		for scanner.Scan() {
+			receivedAt := time.Now()
 			data := scanner.Text()
 			lines := strings.Split(data, "\n")
 			for i, line := range lines {
@@ -171,6 +173,10 @@ func zhipuStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 					continue
 				}
 				if line[:5] == "data:" {
+					if !outputReceived && len(line) > 5 && strings.TrimSpace(line[5:]) != "[DONE]" {
+						info.MarkFirstOutputReceivedAt(receivedAt)
+						outputReceived = true
+					}
 					dataChan <- line[5:]
 					if i != len(lines)-1 {
 						dataChan <- "\n"
