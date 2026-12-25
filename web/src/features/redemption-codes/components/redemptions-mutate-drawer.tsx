@@ -73,7 +73,13 @@ import {
 import { handleServerError } from '@/lib/handle-server-error'
 import { addTimeToDate } from '@/lib/time'
 
-
+import {
+  createRedemption,
+  updateRedemption,
+  renameRedemption,
+  getRedemption,
+} from '../api'
+import { REDEMPTION_STATUS, SUCCESS_MESSAGES } from '../constants'
 import {
   getRedemptionFormSchema,
   type RedemptionFormValues,
@@ -108,6 +114,9 @@ export function RedemptionsMutateDrawer({
   const { t } = useTranslation()
   const isUpdate = !!currentRow
   const redemptionId = currentRow?.id
+  const isLocked =
+    currentRow?.status === REDEMPTION_STATUS.USED ||
+    currentRow?.status === REDEMPTION_STATUS.REFUNDED
   const { triggerRefresh } = useRedemptions()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [createdCodes, setCreatedCodes] = useState<RedemptionExportData | null>(
@@ -198,6 +207,15 @@ export function RedemptionsMutateDrawer({
       const basePayload = transformFormDataToPayload(data)
 
       if (isUpdate && currentRow && loadedRedemption) {
+        if (isLocked) {
+          const result = await renameRedemption(currentRow.id, data.name)
+          if (result.success) {
+            toast.success(t(SUCCESS_MESSAGES.REDEMPTION_UPDATED))
+            onOpenChange(false)
+            triggerRefresh()
+          }
+          return
+        }
         const paidQuota =
           loadedRedemption.paid_quota ??
           (loadedRedemption.type === 'paid' ? loadedRedemption.quota : 0)
@@ -381,6 +399,13 @@ export function RedemptionsMutateDrawer({
                 className='contents'
               >
                 <SideDrawerSection>
+                  {isLocked && (
+                    <p className='bg-muted/40 text-muted-foreground rounded-md border px-3 py-2 text-sm'>
+                      {t(
+                        'Used or refunded redemption codes can only be renamed.'
+                      )}
+                    </p>
+                  )}
                   {!isUpdate && (
                     <div className='space-y-2'>
                       <div className='flex items-center justify-between gap-2'>
@@ -499,7 +524,7 @@ export function RedemptionsMutateDrawer({
                               type='number'
                               min='0'
                               step={quotaStep}
-                              disabled={selectedType === 'reward'}
+                              disabled={selectedType === 'reward' || isLocked}
                               placeholder={quotaPlaceholder}
                               onChange={(e) =>
                                 field.onChange(
@@ -528,6 +553,7 @@ export function RedemptionsMutateDrawer({
                               type='number'
                               min='0'
                               step={quotaStep}
+                              disabled={isLocked}
                               placeholder={quotaPlaceholder}
                               onChange={(e) =>
                                 field.onChange(
@@ -562,6 +588,7 @@ export function RedemptionsMutateDrawer({
                             { value: 'reward', label: t('Reward code') },
                           ]}
                           value={field.value}
+                          disabled={isLocked}
                           onValueChange={(value) => {
                             const nextType =
                               value === 'paid' ? 'paid' : 'reward'
@@ -622,6 +649,7 @@ export function RedemptionsMutateDrawer({
                                 field.onChange(date ?? undefined)
                               }
                               placeholder={t('Never expires')}
+                              disabled={isLocked}
                             />
                           </FormControl>
                           <div className='grid grid-cols-4 gap-1.5 sm:flex sm:gap-2'>
@@ -629,6 +657,7 @@ export function RedemptionsMutateDrawer({
                               type='button'
                               variant='outline'
                               size='sm'
+                              disabled={isLocked}
                               onClick={() => handleSetExpiry(0, 0, 0)}
                             >
                               {t('Never')}
@@ -637,6 +666,7 @@ export function RedemptionsMutateDrawer({
                               type='button'
                               variant='outline'
                               size='sm'
+                              disabled={isLocked}
                               onClick={() => handleSetExpiry(1, 0, 0)}
                             >
                               {t('1M')}
@@ -645,6 +675,7 @@ export function RedemptionsMutateDrawer({
                               type='button'
                               variant='outline'
                               size='sm'
+                              disabled={isLocked}
                               onClick={() => handleSetExpiry(0, 7, 0)}
                             >
                               {t('1W')}
@@ -653,6 +684,7 @@ export function RedemptionsMutateDrawer({
                               type='button'
                               variant='outline'
                               size='sm'
+                              disabled={isLocked}
                               onClick={() => handleSetExpiry(0, 1, 0)}
                             >
                               {t('1 Day')}

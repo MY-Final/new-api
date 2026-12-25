@@ -202,6 +202,26 @@ describe('redemption drawer', () => {
     expect(getControlByLabel('Paid quota (USD)')).toBeEnabled()
   })
 
+  test('renames a used redemption code with name only', async () => {
+    const used = { ...redemption(2), status: 3, name: 'wrong-name' }
+    const updates: Array<Record<string, unknown>> = []
+    apiClient.get = async () => ({ data: { success: true, data: used } })
+    apiClient.put = async (_url, data) => {
+      updates.push(data as Record<string, unknown>)
+      return { data: { success: true, data: used } }
+    }
+
+    await renderDrawer(used)
+    await waitForLoadedForm()
+    expect(getControlByLabel('Name')).toBeEnabled()
+    expect(getControlByLabel('Bonus quota (USD)')).toBeDisabled()
+    changeInput(getControlByLabel('Name'), 'right-name')
+    submitForm()
+
+    await waitFor(() => expect(updates).toHaveLength(1))
+    expect(updates[0]).toEqual({ id: 2, name: 'right-name' })
+  })
+
   test('sends sequential naming for batch creation', async () => {
     const posts: Array<Record<string, unknown>> = []
     apiClient.post = async (_url, data) => {

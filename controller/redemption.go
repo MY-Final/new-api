@@ -209,6 +209,27 @@ func UpdateRedemption(c *gin.Context) {
 		return
 	}
 	if statusOnly == "" {
+		if cleanRedemption.Status == common.RedemptionCodeStatusUsed || cleanRedemption.Status == common.RedemptionCodeStatusRefunded {
+			if request.Quota != nil || request.PaidQuota != nil || request.BonusQuota != nil || request.Type != nil || request.ExpiredTime != 0 {
+				common.ApiErrorT(c, "Used or refunded redemption codes can only be renamed")
+				return
+			}
+			if utf8.RuneCountInString(request.Name) == 0 || utf8.RuneCountInString(request.Name) > 20 {
+				common.ApiErrorT(c, "Redemption code name length must be between 1-20")
+				return
+			}
+			cleanRedemption.Name = request.Name
+			if err = cleanRedemption.UpdateName(); err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"success": true,
+				"message": "",
+				"data":    cleanRedemption,
+			})
+			return
+		}
 		if request.Quota != nil {
 			if *request.Quota <= 0 {
 				common.ApiErrorT(c, "Redemption quota must be positive")

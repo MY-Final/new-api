@@ -43,6 +43,8 @@ await i18n.use(initReactI18next).init({
         'Reward code': 'Reward code',
         Selected: 'Selected',
         Unused: 'Unused',
+        'Selected codes include used or refunded codes. Only the name can be changed.':
+          'Selected codes include used or refunded codes. Only the name can be changed.',
       },
     },
   },
@@ -64,8 +66,8 @@ function redemption(): Redemption {
   }
 }
 
-function tableFixture(): Table<Redemption> {
-  const row = { original: redemption() }
+function tableFixture(status = 1): Table<Redemption> {
+  const row = { original: { ...redemption(), status } }
   return {
     getFilteredSelectedRowModel: () => ({ rows: [row] }),
     getSelectedRowModel: () => ({ rows: [row] }),
@@ -99,5 +101,36 @@ describe('redemption batch action editor', () => {
     })
     expect(typeSelect).toHaveClass('w-full')
     expect(typeSelect.parentElement).toHaveClass('pl-7')
+  })
+
+  test('lets locked rows open the editor but limits changes to the name', async () => {
+    const user = userEvent.setup()
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={i18n}>
+          <RedemptionsProvider>
+            <DataTableBulkActions table={tableFixture(3)} />
+          </RedemptionsProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+
+    expect(
+      screen.getByText(
+        'Selected codes include used or refunded codes. Only the name can be changed.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Change name' })).toBeEnabled()
+    expect(
+      screen.getByRole('checkbox', { name: 'Change type' })
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      screen.getByRole('checkbox', { name: 'Change status' })
+    ).toHaveAttribute('aria-disabled', 'true')
   })
 })

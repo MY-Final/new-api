@@ -81,7 +81,7 @@ export function DataTableRowActions<TData>({
     }
   }
 
-  const canEdit = isEnabled && !isExpired
+  const canEdit = (isEnabled && !isExpired) || isUsed
   const canToggle = !isUsed && !isExpired
 
   return (

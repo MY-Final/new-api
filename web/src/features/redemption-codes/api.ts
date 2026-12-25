@@ -113,6 +113,14 @@ export async function updateRedemption(
   return res.data
 }
 
+export async function renameRedemption(
+  id: number,
+  name: string
+): Promise<ApiResponse<Redemption>> {
+  const res = await api.put('/api/redemption/', { id, name })
+  return res.data
+}
+
 // Update redemption code status (enable/disable)
 export async function updateRedemptionStatus(
   id: number,

@@ -157,6 +157,13 @@ export function DataTableBulkActions<TData>({
     }
     if (fields.status) data.status = Number(status)
     if (
+      hasLockedSelection &&
+      (fields.type || fields.paidQuota || fields.bonusQuota || fields.status)
+    ) {
+      toast.error(t('Used or refunded redemption codes can only be renamed.'))
+      return
+    }
+    if (
       !fields.name &&
       !fields.type &&
       !fields.paidQuota &&
@@ -222,10 +229,13 @@ export function DataTableBulkActions<TData>({
 
   const openEditor = () => {
     if (hasLockedSelection) {
-      toast.error(
-        t('Please select only unused redemption codes for batch operations')
-      )
-      return
+      setFields({
+        name: false,
+        type: false,
+        paidQuota: false,
+        bonusQuota: false,
+        status: false,
+      })
     }
     setEditOpen(true)
   }
@@ -260,7 +270,6 @@ export function DataTableBulkActions<TData>({
                 size='icon'
                 className='size-8'
                 onClick={openEditor}
-                disabled={hasLockedSelection}
                 aria-label={t('Edit')}
               />
             }
@@ -308,6 +317,13 @@ export function DataTableBulkActions<TData>({
             <div className='text-muted-foreground text-sm'>
               {t('Selected')}: {selectedRedemptions.length}
             </div>
+            {hasLockedSelection && (
+              <p className='bg-muted/40 text-muted-foreground rounded-md border px-3 py-2 text-sm'>
+                {t(
+                  'Selected codes include used or refunded codes. Only the name can be changed.'
+                )}
+              </p>
+            )}
             <div className='space-y-2'>
               <div className='flex items-center gap-3'>
                 <Checkbox
@@ -335,6 +351,7 @@ export function DataTableBulkActions<TData>({
                 <Checkbox
                   id='bulk-change-type-enabled'
                   checked={fields.type}
+                  disabled={hasLockedSelection}
                   onCheckedChange={(checked) =>
                     setFields((current) => ({ ...current, type: !!checked }))
                   }
@@ -353,7 +370,7 @@ export function DataTableBulkActions<TData>({
                   onValueChange={(value) =>
                     setType(value === 'paid' ? 'paid' : 'reward')
                   }
-                  disabled={!fields.type}
+                  disabled={hasLockedSelection || !fields.type}
                 >
                   <SelectTrigger
                     id='bulk-change-type-value'
@@ -378,6 +395,7 @@ export function DataTableBulkActions<TData>({
                 <Checkbox
                   id='bulk-change-paid-quota-enabled'
                   checked={fields.paidQuota}
+                  disabled={hasLockedSelection}
                   onCheckedChange={(checked) =>
                     setFields((current) => ({
                       ...current,
@@ -392,12 +410,12 @@ export function DataTableBulkActions<TData>({
               <div className='pl-7'>
                 <Input
                   aria-label={t('Change paid quota')}
+                  disabled={hasLockedSelection || !fields.paidQuota}
                   type='number'
                   min='0'
                   step={quotaStep}
                   value={paidQuota}
                   onChange={(event) => setPaidQuota(event.target.value)}
-                  disabled={!fields.paidQuota}
                   placeholder={
                     tokensOnly
                       ? t('Enter paid quota in tokens')
@@ -413,6 +431,7 @@ export function DataTableBulkActions<TData>({
                 <Checkbox
                   id='bulk-change-bonus-quota-enabled'
                   checked={fields.bonusQuota}
+                  disabled={hasLockedSelection}
                   onCheckedChange={(checked) =>
                     setFields((current) => ({
                       ...current,
@@ -427,12 +446,12 @@ export function DataTableBulkActions<TData>({
               <div className='pl-7'>
                 <Input
                   aria-label={t('Change bonus quota')}
+                  disabled={hasLockedSelection || !fields.bonusQuota}
                   type='number'
                   min='0'
                   step={quotaStep}
                   value={bonusQuota}
                   onChange={(event) => setBonusQuota(event.target.value)}
-                  disabled={!fields.bonusQuota}
                   placeholder={
                     tokensOnly
                       ? t('Enter bonus quota in tokens')
@@ -448,6 +467,7 @@ export function DataTableBulkActions<TData>({
                 <Checkbox
                   id='bulk-change-status-enabled'
                   checked={fields.status}
+                  disabled={hasLockedSelection}
                   onCheckedChange={(checked) =>
                     setFields((current) => ({ ...current, status: !!checked }))
                   }
@@ -464,7 +484,7 @@ export function DataTableBulkActions<TData>({
                   ]}
                   value={status}
                   onValueChange={(value) => setStatus(value || '1')}
-                  disabled={!fields.status}
+                  disabled={hasLockedSelection || !fields.status}
                 >
                   <SelectTrigger
                     id='bulk-change-status-value'

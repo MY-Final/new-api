@@ -200,6 +200,7 @@ const (
 	MsgTokenGroupInvalid                  = "token.group_invalid"
 	MsgRedemptionNameLength               = "redemption.name_length"
 	MsgRedemptionSequentialNameMax        = "redemption.sequential_name_max"
+	MsgRedemptionLockedRenameOnly         = "redemption.locked_rename_only"
 	MsgRedemptionCountPositive            = "redemption.count_positive"
 	MsgRedemptionCountMax                 = "redemption.count_max"
 	MsgRedemptionCreateFailed             = "redemption.create_failed"

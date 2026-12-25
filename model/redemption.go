@@ -446,6 +446,17 @@ func (redemption *Redemption) SelectUpdate() error {
 }
 
 // Update Make sure your token's fields is completed, because this will update non-zero values
+func (redemption *Redemption) UpdateName() error {
+	result := DB.Model(&Redemption{}).Where("id = ?", redemption.Id).Update("name", redemption.Name)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return errors.New("redemption code not found")
+	}
+	return nil
+}
+
 func (redemption *Redemption) Update() error {
 	if err := redemption.normalizeQuotaSources(); err != nil {
 		return err
@@ -556,7 +567,9 @@ func BatchUpdateRedemptionsWithSources(ids []int, name *string, redemptionType *
 				return err
 			}
 			if redemption.Status == common.RedemptionCodeStatusUsed || redemption.Status == common.RedemptionCodeStatusRefunded {
-				return fmt.Errorf("redemption %d is already used or refunded", id)
+				if name == nil || redemptionType != nil || quota != nil || paidQuota != nil || bonusQuota != nil || status != nil {
+					return fmt.Errorf("redemption %d is already used or refunded", id)
+				}
 			}
 
 			changes := make(map[string]interface{})

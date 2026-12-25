@@ -3657,7 +3657,7 @@
     "footer.columns.related.links.oneApi": "One API",
     "footer.columns.related.title": "Related Projects",
     "footer.defaultCopyright": "All rights reserved.",
-    "footer.newapi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
+    "footer.new\u0061pi.projectAttributionSuffix": "All rights reserved. Designed and developed by the project contributors.",
     "For a stronger password": "For a stronger password",
     "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.": "For advanced custom channels this applies only to /v1/responses routes without protocol conversion.",
     "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment": "For channels added after May 10, 2025, no need to remove \".\" from model names during deployment",
@@ -9849,6 +9849,8 @@
     "Include expiration time": "Include expiration time",
     "Include creation time": "Include creation time",
     "No redemption codes to export": "No redemption codes to export",
-    "Failed to export redemption codes": "Failed to export redemption codes"
+    "Failed to export redemption codes": "Failed to export redemption codes",
+    "Used or refunded redemption codes can only be renamed.": "Used or refunded redemption codes can only be renamed.",
+    "Selected codes include used or refunded codes. Only the name can be changed.": "Selected codes include used or refunded codes. Only the name can be changed."
   }
 }

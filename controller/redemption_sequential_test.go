@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -70,4 +71,69 @@ func TestAddRedemptionSequentialNames(t *testing.T) {
 	}{}
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 	assert.False(t, result.Success)
+}
+
+func TestUsedRedemptionCanOnlyBeRenamed(t *testing.T) {
+	confirmPaymentComplianceForTest(t)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	logDB, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Redemption{}, &model.User{}))
+	require.NoError(t, logDB.AutoMigrate(&model.AuditLog{}))
+	previousDB, previousLogDB := model.DB, model.LOG_DB
+	previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
+	previousRedis := common.RedisEnabled
+	model.DB, model.LOG_DB = db, logDB
+	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
+	common.RedisEnabled = false
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = previousDB, previousLogDB
+		common.SetDatabaseTypes(previousMain, previousLog)
+		common.RedisEnabled = previousRedis
+	})
+	code := model.Redemption{
+		UserId: 1, Name: "wrong-name", Key: "used-code-key", Status: common.RedemptionCodeStatusUsed,
+		Quota: 100, PaidQuota: 100, Type: model.RedemptionTypePaid,
+	}
+	require.NoError(t, db.Create(&code).Error)
+
+	call := func(body string) *httptest.ResponseRecorder {
+		gin.SetMode(gin.TestMode)
+		recorder := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(recorder)
+		context.Request = httptest.NewRequest(http.MethodPut, "/api/redemption/", bytes.NewBufferString(body))
+		context.Request.Header.Set("Content-Type", "application/json")
+		context.Set("id", 1)
+		UpdateRedemption(context)
+		return recorder
+	}
+	parseSuccess := func(recorder *httptest.ResponseRecorder) bool {
+		var result struct {
+			Success bool `json:"success"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &result))
+		return result.Success
+	}
+
+	assert.True(t, parseSuccess(call(fmt.Sprintf(`{"id":%d,"name":"fixed-name"}`, code.Id))))
+	var stored model.Redemption
+	require.NoError(t, db.First(&stored, code.Id).Error)
+	assert.Equal(t, "fixed-name", stored.Name)
+
+	assert.False(t, parseSuccess(call(fmt.Sprintf(`{"id":%d,"name":"changed","quota":200}`, code.Id))))
+	require.NoError(t, db.First(&stored, code.Id).Error)
+	assert.Equal(t, "fixed-name", stored.Name)
+	assert.Equal(t, 100, stored.Quota)
+
+	updated, err := model.BatchUpdateRedemptionsWithSources([]int{code.Id}, ptr("batch-renamed"), nil, nil, nil, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, updated)
+	quota := 200
+	_, err = model.BatchUpdateRedemptionsWithSources([]int{code.Id}, nil, nil, &quota, nil, nil, nil)
+	require.Error(t, err)
+}
+
+func ptr[T any](value T) *T {
+	return &value
 }
