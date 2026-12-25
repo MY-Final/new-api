@@ -53,7 +53,7 @@ export function AnnouncementDetailModal({
           ? `${t('Published:')} ${formatDateTimeObject(new Date(announcement.publishDate))}`
           : undefined
       }
-      contentClassName='sm:max-w-2xl'
+      contentClassName='sm:max-w-5xl'
       contentHeight='auto'
       bodyClassName='space-y-4'
     >

@@ -79,7 +79,7 @@ export function AnnouncementPopup() {
     <Dialog
       open={!!active}
       onOpenChange={handleOpenChange}
-      contentClassName='sm:max-w-lg'
+      contentClassName='sm:max-w-5xl'
       headerClassName='from-info/10 rounded-xl bg-gradient-to-r to-transparent p-3'
       title={
         <span className='flex items-center gap-2.5'>
