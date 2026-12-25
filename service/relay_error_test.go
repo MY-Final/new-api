@@ -351,6 +351,38 @@ func TestRequestPolicyEventsReachLogAdminInfo(t *testing.T) {
 	assert.NotContains(t, other.Snapshot()["admin_info"], "request_policy", "requests without decisions do not carry an empty record")
 }
 
+func TestAppendRelayLogAdminInfoPublishesTimingStages(t *testing.T) {
+	timing := map[string]any{
+		"offsets_from":             "request_entry",
+		"attempt":                  1,
+		"channel_id":               9,
+		"request_body_ms":          12.0,
+		"relay_start_ms":           15.0,
+		"upstream_request_ms":      20.0,
+		"first_response_ms":        100.0,
+		"first_output_received_ms": 95.0,
+		"first_output_written_ms":  97.0,
+		"response_completed_ms":    200.0,
+		"request_body_bytes":       1000,
+		"channel_select_ms":        1.0,
+		"upstream_upload_ms":       2.0,
+		"upstream_wait_ms":         50.0,
+		"token_estimate_ms":        3.0,
+	}
+	publicTiming := model.PublicTimingSnapshot(timing)
+	assert.Equal(t, map[string]any{
+		"offsets_from":             "request_entry",
+		"attempt":                  1,
+		"request_body_ms":          12.0,
+		"relay_start_ms":           15.0,
+		"upstream_request_ms":      20.0,
+		"first_response_ms":        100.0,
+		"first_output_received_ms": 95.0,
+		"first_output_written_ms":  97.0,
+	}, publicTiming)
+	assert.NotContains(t, publicTiming, "channel_id")
+}
+
 // Automatic disabling only reacts to failures that say something about the
 // channel. Errors new-api raised itself before or without an upstream answer
 // never disable it, even when their text matches a disable keyword, while

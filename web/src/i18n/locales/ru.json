@@ -9853,6 +9853,7 @@
     "Used or refunded redemption codes can only be renamed.": "Использованные или возвращённые коды активации можно только переименовать.",
     "Selected codes include used or refunded codes. Only the name can be changed.": "Среди выбранных кодов есть использованные или возвращённые. Можно изменить только название.",
     "Inviter: {{name}} (#{{id}})": "Пригласитель: {{name}} (#{{id}})",
-    "Filter by inviter username or ID...": "Фильтр по имени пользователя или ID пригласившего..."
+    "Filter by inviter username or ID...": "Фильтр по имени пользователя или ID пригласившего...",
+    "Explain timing stages": "Пояснить этапы задержки"
   }
 }

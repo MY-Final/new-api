@@ -658,7 +658,7 @@ function RequestTimingDetails(props: {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const timing = getLogTiming(props.other)
-  const stages = props.isAdmin ? timing.stages : undefined
+  const stages = timing.stages
   const breakdown = formatTimingBreakdown(stages, locale, t)
   const milestones: [string, number | undefined][] = [
     [t('Total time'), timing.total],

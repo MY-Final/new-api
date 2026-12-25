@@ -69,6 +69,37 @@ func TestLogOtherRejectsSensitivePublicFields(t *testing.T) {
 	require.JSONEq(t, `{}`, NewLogOther().JSONString())
 }
 
+func TestLogOtherExposesPublicTimingForUsers(t *testing.T) {
+	other := NewLogOther()
+	require.True(t, other.SetAdmin("timing", map[string]any{
+		"offsets_from":             "request_entry",
+		"attempt":                  1,
+		"channel_id":               9,
+		"request_body_ms":          12.0,
+		"relay_start_ms":           15.0,
+		"upstream_request_ms":      20.0,
+		"first_response_ms":        100.0,
+		"first_output_received_ms": 95.0,
+		"first_output_written_ms":  97.0,
+		"request_body_bytes":       1000,
+		"token_estimate_ms":        3.0,
+	}))
+
+	formatted := formatLogOtherJSON(other.JSONString(), logOtherVisibilityUser)
+	require.JSONEq(t, `{
+		"timing": {
+			"offsets_from": "request_entry",
+			"attempt": 1,
+			"request_body_ms": 12.0,
+			"relay_start_ms": 15.0,
+			"upstream_request_ms": 20.0,
+			"first_response_ms": 100.0,
+			"first_output_received_ms": 95.0,
+			"first_output_written_ms": 97.0
+		}
+	}`, formatted)
+}
+
 func TestLogOtherJSONStringDoesNotMutateReceiver(t *testing.T) {
 	other := NewLogOther()
 	require.True(t, other.SetPublic("request_path", "/v1/chat/completions"))

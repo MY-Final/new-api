@@ -259,7 +259,7 @@ test.each(['bar', 'dot'] as const)(
 )
 
 test.each(['bar', 'dot'] as const)(
-  'restricts latency stages to the admin view with the %s indicator',
+  'shows latency stages for users from public timing with the %s indicator',
   (indicator) => {
     const props = {
       indicator,
@@ -267,31 +267,37 @@ test.each(['bar', 'dot'] as const)(
       isStream: true,
       useTimeSec: 5,
       completionTokens: 79,
-      other: measuredTiming,
     }
-    const view = render(<TimingMetricsCell {...props} isAdmin />)
+    const other = {
+      total_time_ms: measuredTiming.total_time_ms,
+      timing: measuredTiming.admin_info.timing,
+    }
+    render(<TimingMetricsCell {...props} isAdmin={false} other={other} />)
     expect(screen.getByText('Upload').parentElement).toHaveTextContent('7.03s')
     expect(screen.getByText('Gateway').parentElement).toHaveTextContent('129ms')
     expect(screen.getByText('Upstream').parentElement).toHaveTextContent(
       '3.95s'
     )
-    view.rerender(<TimingMetricsCell {...props} isAdmin={false} />)
-    expect(screen.queryByText('Upload')).not.toBeInTheDocument()
-    expect(screen.queryByText('Gateway')).not.toBeInTheDocument()
-    expect(screen.queryByText('Upstream')).not.toBeInTheDocument()
     expect(screen.getByText('First token')).toBeInTheDocument()
     expect(screen.getByText('Pre-relay')).toBeInTheDocument()
     expect(screen.getByText('Total time')).toBeInTheDocument()
   }
 )
 
-test('personal details hide latency stages even when switching views', () => {
-  const client = renderDetails(measuredTiming)
-  expect(screen.queryByText('Upload')).not.toBeInTheDocument()
-  expect(screen.queryByText('Gateway')).not.toBeInTheDocument()
-  expect(screen.queryByText('Upstream')).not.toBeInTheDocument()
-  expect(screen.queryByText('Request body read')).not.toBeInTheDocument()
-  expect(rowValue('Pre-relay')).toBe('7.1s')
+test('personal details show the public timing stages and their meaning', () => {
+  const client = renderDetails({
+    total_time_ms: measuredTiming.total_time_ms,
+    timing: measuredTiming.admin_info.timing,
+  })
+  expect(rowValue('Upload')).toBe('7.03s')
+  expect(rowValue('Gateway')).toBe('129ms')
+  expect(rowValue('Upstream')).toBe('3.95s')
+  expect(
+    screen.getByText(
+      'Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.'
+    )
+  ).toBeInTheDocument()
+  expect(rowValue('Pre-relay')).toBe('7.08s')
   client.clear()
 })
 

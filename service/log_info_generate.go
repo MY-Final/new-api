@@ -75,6 +75,9 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 	if relayInfo != nil {
 		timing := relayInfo.TimingSnapshot()
 		other.SetAdmin("timing", timing)
+		if publicTiming := model.PublicTimingSnapshot(timing); len(publicTiming) > 0 {
+			other.SetPublic("timing", publicTiming)
+		}
 		if timing["offsets_from"] == "request_entry" && timing["relay_start_ms"] != nil {
 			total := timing["response_completed_ms"]
 			if total == nil {

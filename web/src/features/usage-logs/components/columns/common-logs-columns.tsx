@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnDef } from '@tanstack/react-table'
-import { Sparkles, KeyRound } from 'lucide-react'
+import { CircleHelp, Sparkles, KeyRound } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -922,7 +922,31 @@ export function useCommonLogsColumns(
 
       {
         accessorKey: 'use_time',
-        header: t('Timing'),
+        header: () => (
+          <span className='inline-flex items-center gap-1'>
+            {t('Timing')}
+            <TooltipProvider delay={200}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type='button'
+                      aria-label={t('Explain timing stages')}
+                      className='text-muted-foreground hover:text-foreground inline-flex cursor-help items-center'
+                    />
+                  }
+                >
+                  <CircleHelp className='size-3.5' aria-hidden='true' />
+                </TooltipTrigger>
+                <TooltipContent side='top' className='max-w-xs text-xs'>
+                  {t(
+                    'Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.'
+                  )}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </span>
+        ),
         cell: ({ row }) => {
           const log = row.original
           if (!isTimingLogType(log.type)) return null

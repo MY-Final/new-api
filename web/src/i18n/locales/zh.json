@@ -9853,6 +9853,7 @@
     "Used or refunded redemption codes can only be renamed.": "已使用或已退款的兑换码只能修改名称。",
     "Selected codes include used or refunded codes. Only the name can be changed.": "所选兑换码包含已使用或已退款记录，仅可修改名称。",
     "Inviter: {{name}} (#{{id}})": "邀请人：{{name}}（ID: {{id}}）",
-    "Filter by inviter username or ID...": "按邀请人用户名或 ID 筛选..."
+    "Filter by inviter username or ID...": "按邀请人用户名或 ID 筛选...",
+    "Explain timing stages": "查看上传、本站、上游耗时的含义"
   }
 }

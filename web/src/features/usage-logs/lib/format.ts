@@ -51,7 +51,7 @@ export function formatStageTime(ms: number, locale: string | undefined) {
 }
 
 export function getLogTiming(other: LogOtherData | null | undefined) {
-  const timing = other?.admin_info?.timing
+  const timing = other?.admin_info?.timing ?? other?.timing
   const stages = timing?.offsets_from === 'request_entry' ? timing : undefined
   const total =
     measuredTime(stages?.response_completed_ms) ??

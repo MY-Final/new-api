@@ -112,11 +112,7 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
   const indicator = props.indicator ?? 'bar'
   const showFirstToken = props.isStream
   const timing = getLogTiming(props.other)
-  const breakdown = formatTimingBreakdown(
-    props.isAdmin ? timing.stages : undefined,
-    locale,
-    t
-  )
+  const breakdown = formatTimingBreakdown(timing.stages, locale, t)
   const hasBreakdown = breakdown.length > 0
   const legacyFrt = props.other?.frt
   const firstMs =

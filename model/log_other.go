@@ -201,6 +201,28 @@ func (o *LogOther) MarshalJSON() ([]byte, error) {
 	return common.Marshal(o.toMap())
 }
 
+// PublicTimingSnapshot keeps the request stage offsets that log owners may see
+// while dropping internal fields such as channel_id and token estimation.
+func PublicTimingSnapshot(timing map[string]any) map[string]any {
+	keys := []string{
+		"offsets_from",
+		"attempt",
+		"request_body_ms",
+		"relay_start_ms",
+		"upstream_request_ms",
+		"first_response_ms",
+		"first_output_received_ms",
+		"first_output_written_ms",
+	}
+	publicTiming := make(map[string]any, len(keys))
+	for _, key := range keys {
+		if value, ok := timing[key]; ok {
+			publicTiming[key] = value
+		}
+	}
+	return publicTiming
+}
+
 func normalizeLegacyRejectReason(values map[string]json.RawMessage) bool {
 	rejectReason, ok := values["reject_reason"]
 	if !ok {
@@ -244,6 +266,25 @@ func formatLogOtherJSON(value string, visibility logOtherVisibility) string {
 
 	changed := false
 	if visibility == logOtherVisibilityUser {
+		if _, hasPublicTiming := values["timing"]; !hasPublicTiming {
+			if rawAdminInfo, exists := values[logOtherAdminInfoKey]; exists {
+				var adminValues map[string]json.RawMessage
+				if common.Unmarshal(rawAdminInfo, &adminValues) == nil {
+					if rawTiming, ok := adminValues["timing"]; ok {
+						var timing map[string]any
+						if common.Unmarshal(rawTiming, &timing) == nil {
+							publicTiming := PublicTimingSnapshot(timing)
+							if len(publicTiming) > 0 {
+								if encoded, err := common.Marshal(publicTiming); err == nil {
+									values["timing"] = encoded
+									changed = true
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 		for _, key := range []string{logOtherAdminInfoKey, logOtherRootInfoKey, logOtherAuditInfoKey} {
 			if _, exists := values[key]; exists {
 				delete(values, key)

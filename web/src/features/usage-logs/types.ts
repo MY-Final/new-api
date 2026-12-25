@@ -243,6 +243,7 @@ export interface LogOtherData {
   relay_start_ms?: number
   first_response_ms?: number
   first_output_ms?: number
+  timing?: RelayTiming
   refund_kind?: string
   original_request_id?: string
   financial_operation_id?: number
