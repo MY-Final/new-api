@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnDef } from '@tanstack/react-table'
-import { CircleHelp, Sparkles, KeyRound } from 'lucide-react'
+import { Sparkles, KeyRound } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -53,6 +53,7 @@ import {
   formatModelName,
   decodeBillingExprB64,
   getInputTokenBreakdown,
+  getLogTiming,
   formatUsageTokenCount,
   getReasoningEffortVariant,
   getTieredBillingSummary,
@@ -70,7 +71,7 @@ import {
   getLogTypeConfig,
   isPerCallBilling,
 } from '../../lib/utils'
-import type { LogOtherData } from '../../types'
+import type { LogOtherData, RelayTiming } from '../../types'
 import { CacheHitProgress } from '../cache-hit-progress'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
@@ -78,7 +79,11 @@ import { LogUserAvatar } from '../log-user-avatar'
 import { ModelBadge } from '../model-badge'
 import { RequestPluginLogMarker } from '../request-plugin-record'
 import { RequestTrace } from '../request-trace'
-import { TimingMetricsCell, StreamTpsCell } from '../timing-metrics-cell'
+import {
+  TimingBreakdownCell,
+  TimingMetricsCell,
+  StreamTpsCell,
+} from '../timing-metrics-cell'
 import { useUsageLogsContext } from '../usage-logs-provider'
 import { UsageSourceNotice } from '../usage-source-notice'
 
@@ -922,34 +927,8 @@ export function useCommonLogsColumns(
 
       {
         accessorKey: 'use_time',
-        header: () => (
-          <span className='inline-flex items-center gap-1'>
-            {t('Timing')}
-            <TooltipProvider delay={200}>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type='button'
-                      aria-label={t('Explain timing stages')}
-                      className='text-muted-foreground hover:text-foreground inline-flex cursor-help items-center'
-                    />
-                  }
-                >
-                  <CircleHelp className='size-3.5' aria-hidden='true' />
-                </TooltipTrigger>
-                <TooltipContent side='top' className='max-w-xs text-xs'>
-                  {t(
-                    'First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.'
-                  )}{' '}
-                  {t(
-                    'Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.'
-                  )}
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          </span>
-        ),
+        header: t('Timing'),
+        size: isAdmin ? 154 : 132,
         cell: ({ row }) => {
           const log = row.original
           if (!isTimingLogType(log.type)) return null
@@ -967,95 +946,108 @@ export function useCommonLogsColumns(
             />
           )
         },
-      },
-
-      {
-        accessorKey: 'content',
-        header: t('Details'),
-        cell: function DetailsCell({ row }) {
-          const { t, i18n } = useTranslation()
-          const [dialogOpen, setDialogOpen] = useState(false)
-          const log = row.original
-          const other = parseLogOther(log.other)
-
-          const pricingData = usePricingData(
-            log.type === 2 &&
-              other?.is_task === true &&
-              other.billing_mode === 'tiered_expr'
-          )
-          const usageSchema = pluginUsageSchema(
-            pricingData.models.find(
-              (model) => model.model_name === log.model_name
-            ),
-            other?.admin_info?.task_plugin?.key
-          )
-          const segments = buildDetailSegments(
-            log,
-            other,
-            t,
-            isAdmin,
-            i18n.language,
-            usageSchema
-          )
-          const primary = segments[0]
-          const hasMore = segments.length > 1
-          let primaryTextClass = 'text-foreground'
-          if (primary?.muted) {
-            primaryTextClass = 'text-muted-foreground/60'
-          } else if (primary?.danger) {
-            primaryTextClass = 'text-red-600 dark:text-red-400'
-          }
-          let detailPreview = (
-            <span className='text-muted-foreground/40'>—</span>
-          )
-          if (primary) {
-            detailPreview = (
-              <span
-                className={cn(
-                  'line-clamp-2 leading-snug break-words group-hover:underline',
-                  primaryTextClass
-                )}
-              >
-                {primary.text}
-                {hasMore && (
-                  <span className='text-muted-foreground/40 ml-0.5'>
-                    +{segments.length - 1}
-                  </span>
-                )}
-              </span>
-            )
-          } else if (log.content) {
-            detailPreview = (
-              <span className='text-muted-foreground line-clamp-2 leading-snug break-words group-hover:underline'>
-                {renderLogContent(other, t) ?? log.content}
-              </span>
-            )
-          }
-
-          return (
-            <>
-              <button
-                type='button'
-                className='group flex max-w-[340px] items-start gap-1 text-left text-xs'
-                onClick={() => setDialogOpen(true)}
-                title={t('Click to view full details')}
-              >
-                {detailPreview}
-              </button>
-              <DetailsDialog
-                log={log}
-                isAdmin={isAdmin}
-                isRoot={isRoot}
-                open={dialogOpen}
-                onOpenChange={setDialogOpen}
-              />
-            </>
-          )
-        },
-        size: 280,
-        maxSize: 360,
       }
     )
+
+    if (isAdmin) {
+      columns.push({
+        id: 'timing_breakdown',
+        header: t('Timing breakdown'),
+        size: 142,
+        accessorFn: (log) => getLogTiming(parseLogOther(log.other)).stages,
+        cell: ({ row, getValue }) => {
+          if (!isTimingLogType(row.original.type)) return null
+          return (
+            <TimingBreakdownCell stages={getValue<RelayTiming | undefined>()} />
+          )
+        },
+      })
+    }
+
+    columns.push({
+      accessorKey: 'content',
+      header: t('Details'),
+      cell: function DetailsCell({ row }) {
+        const { t, i18n } = useTranslation()
+        const [dialogOpen, setDialogOpen] = useState(false)
+        const log = row.original
+        const other = parseLogOther(log.other)
+
+        const pricingData = usePricingData(
+          log.type === 2 &&
+            other?.is_task === true &&
+            other.billing_mode === 'tiered_expr'
+        )
+        const usageSchema = pluginUsageSchema(
+          pricingData.models.find(
+            (model) => model.model_name === log.model_name
+          ),
+          other?.admin_info?.task_plugin?.key
+        )
+        const segments = buildDetailSegments(
+          log,
+          other,
+          t,
+          isAdmin,
+          i18n.language,
+          usageSchema
+        )
+        const primary = segments[0]
+        const hasMore = segments.length > 1
+        let primaryTextClass = 'text-foreground'
+        if (primary?.muted) {
+          primaryTextClass = 'text-muted-foreground/60'
+        } else if (primary?.danger) {
+          primaryTextClass = 'text-red-600 dark:text-red-400'
+        }
+        let detailPreview = <span className='text-muted-foreground/40'>—</span>
+        if (primary) {
+          detailPreview = (
+            <span
+              className={cn(
+                'line-clamp-2 leading-snug break-words group-hover:underline',
+                primaryTextClass
+              )}
+            >
+              {primary.text}
+              {hasMore && (
+                <span className='text-muted-foreground/40 ml-0.5'>
+                  +{segments.length - 1}
+                </span>
+              )}
+            </span>
+          )
+        } else if (log.content) {
+          detailPreview = (
+            <span className='text-muted-foreground line-clamp-2 leading-snug break-words group-hover:underline'>
+              {renderLogContent(other, t) ?? log.content}
+            </span>
+          )
+        }
+
+        return (
+          <>
+            <button
+              type='button'
+              className='group flex max-w-[340px] items-start gap-1 text-left text-xs'
+              onClick={() => setDialogOpen(true)}
+              title={t('Click to view full details')}
+            >
+              {detailPreview}
+            </button>
+            <DetailsDialog
+              log={log}
+              isAdmin={isAdmin}
+              isRoot={isRoot}
+              open={dialogOpen}
+              onOpenChange={setDialogOpen}
+            />
+          </>
+        )
+      },
+      size: 280,
+      maxSize: 360,
+    })
 
     return columns
     // Log formatters read currency settings from the store.

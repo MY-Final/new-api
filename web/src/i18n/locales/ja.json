@@ -8661,6 +8661,7 @@
     "Timezone": "タイムゾーン",
     "Timing": "所要時間",
     "Timing and switches use the latest {{count}} successful logs.": "時間と切替は直近の成功ログ {{count}} 件で集計します。",
+    "Timing breakdown": "所要時間の内訳",
     "Timing samples": "計測サンプル数",
     "Tip": "ヒント",
     "Tip: after configuring one model, select others in the table and use bulk copy.": "ヒント：1つのモデルを設定した後、表で他のモデルを選択して一括コピーを使用できます。",

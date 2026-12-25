@@ -33,6 +33,7 @@ import type { UsageLog } from '../data/schema'
 import {
   formatModelName,
   getInputTokenBreakdown,
+  getLogTiming,
   formatUsageTokenCount,
   getReasoningEffortVariant,
   logTokenName,
@@ -47,7 +48,11 @@ import {
 import { CacheHitProgress } from './cache-hit-progress'
 import { LogUserAvatar } from './log-user-avatar'
 import { ModelBadge, ResponseModelDetails } from './model-badge'
-import { StreamTpsCell, TimingMetricsCell } from './timing-metrics-cell'
+import {
+  StreamTpsCell,
+  TimingBreakdownCell,
+  TimingMetricsCell,
+} from './timing-metrics-cell'
 import { useLogsViewScope, useUsageLogsContext } from './usage-logs-provider'
 import { UsageSourceNotice } from './usage-source-notice'
 
@@ -266,8 +271,11 @@ export function CommonLogMobileCard<TData>(props: {
             isStream={log.is_stream}
             indicator='dot'
             compact
-            className='col-start-2 min-h-6 min-w-0 justify-end [overflow-wrap:anywhere] data-[detailed]:col-span-full'
+            className='col-start-2 min-h-6 min-w-0 justify-end [overflow-wrap:anywhere]'
           />
+        )}
+        {timing && isAdminView && props.cells.has('timing_breakdown') && (
+          <TimingBreakdownCell compact stages={getLogTiming(other).stages} />
         )}
       </div>
       {visibleMetadata.length > 0 && (

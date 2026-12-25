@@ -8661,6 +8661,7 @@
     "Timezone": "Часовой пояс",
     "Timing": "Длительность",
     "Timing and switches use the latest {{count}} successful logs.": "Время и смены каналов по последним {{count}} успешным записям.",
+    "Timing breakdown": "Время по этапам",
     "Timing samples": "Число замеров",
     "Tip": "Совет",
     "Tip: after configuring one model, select others in the table and use bulk copy.": "Совет: настроив одну модель, выберите другие в таблице и воспользуйтесь массовым копированием.",

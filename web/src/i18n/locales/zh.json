@@ -8661,6 +8661,7 @@
     "Timezone": "时区",
     "Timing": "耗时",
     "Timing and switches use the latest {{count}} successful logs.": "耗时、输出速度和渠道切换按最近 {{count}} 条成功日志统计。",
+    "Timing breakdown": "分段耗时",
     "Timing samples": "计时样本数",
     "Tip": "提示",
     "Tip: after configuring one model, select others in the table and use bulk copy.": "提示：配置一个模型后，可在表格中选择其他模型并使用批量复制。",

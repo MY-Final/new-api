@@ -125,6 +125,7 @@ import {
   RequestPluginRecord,
 } from '../request-plugin-record'
 import { RequestTrace } from '../request-trace'
+import { TimingMetricsCell } from '../timing-metrics-cell'
 import { UsageSourceNotice } from '../usage-source-notice'
 import { DetailRow, DetailSection } from './log-detail-layout'
 
@@ -1048,42 +1049,58 @@ export function DetailsDialog(props: DetailsDialogProps) {
             />
           )}
 
-          {showTiming && !hasEntryTiming && props.log.use_time > 0 && (
-            <DetailRow
-              label={t('Response Time')}
-              value={
-                <span
-                  className={cn(
-                    'font-medium',
-                    timingTextColorClass(
-                      getResponseTimeColor(
-                        props.log.use_time,
-                        props.log.completion_tokens
-                      )
-                    )
-                  )}
-                >
-                  {formatUseTime(props.log.use_time)}
-                  {props.log.is_stream && timing.legacyFrt != null && (
-                    <span
-                      className={cn(
-                        'font-normal',
-                        timingTextColorClass(
-                          getFirstResponseTimeColor(timing.legacyFrt / 1000)
+          {!props.isAdmin &&
+            showTiming &&
+            (hasEntryTiming ||
+              props.log.use_time > 0 ||
+              props.log.is_stream) && (
+              <TimingMetricsCell
+                isAdmin={false}
+                isStream={props.log.is_stream}
+                useTimeSec={props.log.use_time}
+                completionTokens={props.log.completion_tokens}
+                other={other}
+              />
+            )}
+          {props.isAdmin &&
+            showTiming &&
+            !hasEntryTiming &&
+            props.log.use_time > 0 && (
+              <DetailRow
+                label={t('Response Time')}
+                value={
+                  <span
+                    className={cn(
+                      'font-medium',
+                      timingTextColorClass(
+                        getResponseTimeColor(
+                          props.log.use_time,
+                          props.log.completion_tokens
                         )
-                      )}
-                    >
-                      {' '}
-                      (FRT: {formatUseTime(timing.legacyFrt / 1000)})
-                    </span>
-                  )}
-                </span>
-              }
-            />
-          )}
+                      )
+                    )}
+                  >
+                    {formatUseTime(props.log.use_time)}
+                    {props.log.is_stream && timing.legacyFrt != null && (
+                      <span
+                        className={cn(
+                          'font-normal',
+                          timingTextColorClass(
+                            getFirstResponseTimeColor(timing.legacyFrt / 1000)
+                          )
+                        )}
+                      >
+                        {' '}
+                        (FRT: {formatUseTime(timing.legacyFrt / 1000)})
+                      </span>
+                    )}
+                  </span>
+                }
+              />
+            )}
         </div>
 
-        {hasEntryTiming && (
+        {props.isAdmin && hasEntryTiming && (
           <RequestTimingDetails log={props.log} timing={timing} />
         )}
 

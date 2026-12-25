@@ -41,7 +41,7 @@ import {
   getLogTiming,
   getResponseTimeColor,
 } from '../lib/format'
-import type { LogOtherData } from '../types'
+import type { LogOtherData, RelayTiming } from '../types'
 
 /**
  * Softened fills for the full-height timing bar. The bar sits directly beside
@@ -81,7 +81,7 @@ function TimingRow(props: {
   dot?: boolean
 }) {
   return (
-    <div className='flex items-baseline justify-between gap-1.5'>
+    <div className='flex items-baseline justify-between gap-x-3 gap-y-0.5'>
       <dt className='text-muted-foreground flex items-center gap-1.5'>
         {props.dot && (
           <span
@@ -112,8 +112,7 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
   const indicator = props.indicator ?? 'bar'
   const showFirstToken = props.isStream
   const timing = getLogTiming(props.other)
-  const breakdown = formatTimingBreakdown(timing.stages, locale, t)
-  const hasBreakdown = breakdown.length > 0
+  const beforeRelay = props.isAdmin ? timing.beforeRelay : undefined
   const firstMs = timing.ttft ?? timing.legacyFrt
   const firstTokenSeconds = firstMs == null ? null : firstMs / 1000
   const firstLabel =
@@ -131,17 +130,17 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
     props.completionTokens
   )
   const duration = (ms: number) =>
-    hasBreakdown ? formatStageTime(ms, locale) : formatUseTime(ms / 1000)
+    timing.stages?.request_body_ms != null
+      ? formatStageTime(ms, locale)
+      : formatUseTime(ms / 1000)
   const firstTokenLabel = firstMs == null ? t('N/A') : duration(firstMs)
   const totalTimeLabel = duration(timing.total ?? props.useTimeSec * 1000)
 
   return (
     <div
-      data-detailed={hasBreakdown || undefined}
       className={cn(
         'flex items-stretch gap-2 text-xs leading-tight tabular-nums',
-        hasBreakdown && !props.compact && 'w-max',
-        props.compact && hasBreakdown && 'grid grid-cols-2 gap-3',
+        !props.compact && 'w-fit min-w-[8.5em] pe-3',
         props.className
       )}
     >
@@ -164,10 +163,11 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
       <dl
         className={cn(
           'text-muted-foreground flex min-h-8 flex-col justify-center gap-0.5',
-          hasBreakdown && !props.compact && 'min-w-[7.5em]',
+          !props.compact && 'min-w-[7.5em]',
+          props.compact && 'min-h-0 gap-y-1',
           props.compact &&
-            !hasBreakdown &&
-            'min-h-0 flex-row flex-wrap items-center justify-end gap-x-2.5 gap-y-1'
+            beforeRelay == null &&
+            'flex-row flex-wrap items-center justify-end gap-x-3'
         )}
       >
         {showFirstToken && (
@@ -179,32 +179,50 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
           />
         )}
         <TimingRow
-          label={timing.total == null ? t('Duration') : t('Total time')}
+          label={
+            props.isAdmin && timing.total != null
+              ? t('Total time')
+              : t('Duration')
+          }
           value={totalTimeLabel}
           variant={totalTimeVariant}
           dot={indicator === 'dot'}
         />
-        {timing.beforeRelay != null && (
+        {beforeRelay != null && (
           <TimingRow
             label={t('Pre-relay')}
-            value={duration(timing.beforeRelay)}
-            dot={indicator === 'dot' && hasBreakdown}
+            value={duration(beforeRelay)}
+            dot={indicator === 'dot'}
           />
         )}
       </dl>
-      {hasBreakdown && (
-        <dl
-          className={cn(
-            'border-border/70 flex flex-col justify-center gap-0.5 border-s ps-3',
-            !props.compact && 'ms-1 min-w-[7em]'
-          )}
-        >
-          {breakdown.map(({ label, value }) => (
-            <TimingRow key={label} label={label} value={value} />
-          ))}
-        </dl>
-      )}
     </div>
+  )
+}
+
+export function TimingBreakdownCell(props: {
+  stages: RelayTiming | undefined
+  compact?: boolean
+}) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const rows = formatTimingBreakdown(props.stages, locale, t)
+  if (!rows.length) return null
+
+  return (
+    <dl
+      aria-label={t('Timing breakdown')}
+      className={cn(
+        'border-border/70 text-xs leading-tight tabular-nums',
+        props.compact
+          ? 'col-span-full mt-1 flex flex-wrap justify-between gap-x-4 gap-y-2 border-t pt-2'
+          : 'flex w-fit min-w-[8.5em] flex-col gap-0.5 border-s ps-4 pe-2'
+      )}
+    >
+      {rows.map(({ label, value }) => (
+        <TimingRow key={label} label={label} value={value} />
+      ))}
+    </dl>
   )
 }
 

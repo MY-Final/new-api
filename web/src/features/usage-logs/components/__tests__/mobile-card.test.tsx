@@ -20,10 +20,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { VisibilityState } from '@tanstack/react-table'
 import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 
 import { useDataTable } from '@/components/data-table'
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { usageLogSchema, type UsageLog } from '../../data/schema'
 import { useCommonLogsColumns } from '../columns/common-logs-columns'
@@ -31,6 +33,7 @@ import { UsageLogsMobileList } from '../usage-logs-mobile-card'
 import { UsageLogsProvider, useUsageLogsContext } from '../usage-logs-provider'
 
 const longName = 'enterprise-production-failover-2026-without-any-short-alias'
+afterEach(() => useAuthStore.setState(useAuthStore.getInitialState(), true))
 const log = usageLogSchema.parse({
   id: 1,
   user_id: 2,
@@ -295,6 +298,53 @@ it.each([false, true])(
       expect(
         within(row as HTMLElement).queryByText('First token')
       ).not.toBeInTheDocument()
+    }
+  }
+)
+
+it.each([
+  { admin: false, summary: true, stages: false },
+  { admin: true, summary: true, stages: true },
+  { admin: true, summary: true, stages: false },
+  { admin: true, summary: false, stages: true },
+])(
+  'mobile timings respect the view and visible columns ($admin, $summary, $stages)',
+  ({ admin, summary, stages }) => {
+    useAuthStore.getState().auth.setUser({
+      id: 1,
+      username: 'tester',
+      role: admin ? ROLE.ADMIN : ROLE.USER,
+    })
+    renderLogs({
+      admin,
+      visibility: { use_time: summary, timing_breakdown: stages },
+      logs: [
+        {
+          ...log,
+          is_stream: true,
+          other: JSON.stringify({
+            total_time_ms: 5000,
+            ttft_ms: 2000,
+            timing: {
+              offsets_from: 'request_entry',
+              attempt: 1,
+              request_body_ms: 1000,
+              request_body_completed_ms: 1200,
+              relay_start_ms: 1400,
+              upstream_request_ms: 1600,
+              first_output_received_ms: 3200,
+            },
+          }),
+        },
+      ],
+    })
+    expect(Boolean(screen.queryByText('First token'))).toBe(summary)
+    expect(Boolean(screen.queryByText(admin ? 'Total time' : 'Duration'))).toBe(
+      summary
+    )
+    expect(Boolean(screen.queryByText('Pre-relay'))).toBe(admin && summary)
+    for (const label of ['Upload', 'Gateway', 'Upstream']) {
+      expect(Boolean(screen.queryByText(label))).toBe(stages)
     }
   }
 )

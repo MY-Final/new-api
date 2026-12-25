@@ -21,10 +21,12 @@ import { render, screen, within } from '@testing-library/react'
 import i18next from 'i18next'
 import { afterEach, beforeAll, describe, expect, test } from 'vitest'
 
+import { DataTableView, useDataTable } from '@/components/data-table'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
+import { useCommonLogsColumns } from '../columns/common-logs-columns'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { TimingMetricsCell } from '../timing-metrics-cell'
 import { UsageSourceNotice } from '../usage-source-notice'
@@ -165,9 +167,7 @@ test('legacy logs keep relay FRT separate from entry-relative events and writes'
   }
   const view = render(<TimingMetricsCell {...props} other={other} />)
   expect(rowValue('Relay FRT')).toBe('20.3s')
-  expect(screen.getByText('Total time').parentElement).toHaveTextContent(
-    '45.1s'
-  )
+  expect(screen.getByText('Duration').parentElement).toHaveTextContent('45.1s')
   expect(screen.queryByText('Pre-relay')).not.toBeInTheDocument()
   view.rerender(
     <TimingMetricsCell
@@ -175,7 +175,7 @@ test('legacy logs keep relay FRT separate from entry-relative events and writes'
       other={{ ...other, first_output_ms: 39100, relay_start_ms: 18208 }}
     />
   )
-  expect(screen.getByText('Pre-relay').parentElement).toHaveTextContent('18.2s')
+  expect(screen.queryByText('Pre-relay')).not.toBeInTheDocument()
   expect(rowValue('Relay FRT')).toBe('20.3s')
   expect(screen.queryByText('First token')).not.toBeInTheDocument()
   view.rerender(
@@ -189,7 +189,7 @@ test('legacy logs keep relay FRT separate from entry-relative events and writes'
       }}
     />
   )
-  expect(rowValue('Relay FRT')).toBe('20.3s')
+  expect(rowValue('Relay FRT')).toBe('20.26s')
 })
 
 test.each([true, false])(
@@ -258,7 +258,7 @@ test('uses a standalone public TTFT without relabeling it as a first response', 
     />
   )
   expect(rowValue('First token')).toBe('4.0s')
-  expect(rowValue('Total time')).toBe('12.0s')
+  expect(rowValue('Duration')).toBe('12.0s')
 })
 
 test.each([
@@ -348,35 +348,43 @@ test('a zero TTFT survives retries and a delayed downstream write', () => {
   expect(screen.queryByText('Gateway')).not.toBeInTheDocument()
 })
 
-test.each(['bar', 'dot'] as const)(
-  'separates summary and stage timings into individual rows with the %s indicator',
-  (indicator) => {
-    render(
-      <TimingMetricsCell
-        isAdmin
-        indicator={indicator}
-        compact={indicator === 'dot'}
-        isStream
-        useTimeSec={5}
-        completionTokens={79}
-        other={measuredTiming}
-      />
-    )
-    const summary = screen.getByText('First token').closest('dl')
-    const stages = screen.getByText('Upload').closest('dl')
-    expect(summary).toHaveClass('flex-col')
-    expect(stages).toHaveClass('flex-col')
-    expect(
-      Array.from(summary?.children ?? [], (row) => row.textContent)
-    ).toEqual(['First token3s', 'Total time12.25s', 'Pre-relay7.08s'])
-    expect(
-      Array.from(stages?.children ?? [], (row) => row.textContent)
-    ).toEqual(['Upload6s', 'Gateway128ms', 'Upstream2.87s'])
-  }
-)
+function TimingColumns(props: { admin: boolean; other: LogOtherData }) {
+  const columns = useCommonLogsColumns(props.admin, false).filter(
+    (column) =>
+      ('accessorKey' in column && column.accessorKey === 'use_time') ||
+      column.id === 'timing_breakdown'
+  )
+  const { table } = useDataTable({
+    columns,
+    data: [{ ...makeLog(props.other), is_stream: true }],
+    manualPagination: true,
+  })
+  return <DataTableView table={table} />
+}
+
+test('admin timing has two independent columns and self view only has the summary', () => {
+  const view = render(<TimingColumns admin other={measuredTiming} />)
+  expect(
+    screen.getByRole('columnheader', { name: 'Timing breakdown' })
+  ).toBeVisible()
+  const cells = screen.getAllByRole('cell')
+  expect(cells).toHaveLength(2)
+  expect(cells[0]).toHaveTextContent(
+    'First token3sTotal time12.25sPre-relay7.08s'
+  )
+  expect(cells[1]).toHaveTextContent('Upload6sGateway128msUpstream2.87s')
+  view.rerender(<TimingColumns admin={false} other={measuredTiming} />)
+  expect(screen.getAllByRole('columnheader')).toHaveLength(1)
+  expect(screen.getByRole('cell').textContent).toBe(
+    'First token3sDuration12.25s'
+  )
+  expect(
+    screen.queryByRole('button', { name: 'Explain timing stages' })
+  ).not.toBeInTheDocument()
+})
 
 test.each(['bar', 'dot'] as const)(
-  'shows latency stages for users from public timing with the %s indicator',
+  'shows only first token and duration for personal logs with the %s indicator',
   (indicator) => {
     const props = {
       indicator,
@@ -390,16 +398,13 @@ test.each(['bar', 'dot'] as const)(
       timing: measuredTiming.admin_info.timing,
     }
     render(<TimingMetricsCell {...props} isAdmin={false} other={other} />)
-    expect(rowValue('Upload')).toBe('6s')
-    expect(rowValue('Gateway')).toBe('128ms')
-    expect(rowValue('Upstream')).toBe('2.87s')
     expect(rowValue('First token')).toBe('3s')
-    expect(screen.getByText('Pre-relay')).toBeInTheDocument()
-    expect(screen.getByText('Total time')).toBeInTheDocument()
+    expect(rowValue('Duration')).toBe('12.25s')
+    expect(screen.getAllByRole('term')).toHaveLength(2)
   }
 )
 
-test('personal details show the public timing stages and their meaning', () => {
+test('personal details omit raw milestones and timing diagnostics', () => {
   const client = renderDetails(
     {
       total_time_ms: measuredTiming.total_time_ms,
@@ -410,6 +415,25 @@ test('personal details show the public timing stages and their meaning', () => {
     2,
     true
   )
+  expect(rowValue('First token')).toBe('3s')
+  expect(rowValue('Duration')).toBe('12.25s')
+  for (const label of [
+    'First response',
+    'First output written',
+    'Pre-relay',
+    'Upload',
+    'Gateway',
+    'Upstream',
+    'Request body read',
+    'Relay duration',
+  ]) {
+    expect(screen.queryByText(label)).not.toBeInTheDocument()
+  }
+  client.clear()
+})
+
+test('admin stream details retain the summary, stages and raw timestamps', () => {
+  const client = renderDetails(measuredTiming, 0, true, 2, true)
   expect(rowValue('First token')).toBe('3s')
   expect(rowValue('First response')).toBe('8s')
   expect(rowValue('First output written')).toBe('11.1s')
@@ -439,11 +463,8 @@ test('admin details show the first output breakdown', () => {
 
 test('an upstream retry does not attribute earlier attempts to gateway time', () => {
   render(
-    <TimingMetricsCell
-      isAdmin
-      isStream={false}
-      useTimeSec={2}
-      completionTokens={10}
+    <TimingColumns
+      admin
       other={{
         admin_info: {
           timing: {

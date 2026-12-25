@@ -8661,6 +8661,7 @@
     "Timezone": "Fuseau horaire",
     "Timing": "Durée",
     "Timing and switches use the latest {{count}} successful logs.": "Durées et changements sur les {{count}} derniers succès.",
+    "Timing breakdown": "Durée par étape",
     "Timing samples": "Mesures de latence",
     "Tip": "Astuce",
     "Tip: after configuring one model, select others in the table and use bulk copy.": "Astuce : après avoir configuré un modèle, sélectionnez-en d’autres dans le tableau et utilisez la copie groupée.",

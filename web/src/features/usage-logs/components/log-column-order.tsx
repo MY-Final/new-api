@@ -25,6 +25,18 @@ export function LogColumnOrder<T>(props: {
       )
       if (Array.isArray(saved) && saved.every((id) => typeof id === 'string')) {
         order = [...new Set(saved)]
+        // Keep the new admin column beside the existing timing column until
+        // the viewer explicitly chooses a position for it.
+        const timingIndex = order.indexOf('use_time')
+        if (
+          timingIndex >= 0 &&
+          !order.includes('timing_breakdown') &&
+          table
+            .getAllColumns()
+            .some((column) => column.id === 'timing_breakdown')
+        ) {
+          order.splice(timingIndex + 1, 0, 'timing_breakdown')
+        }
       }
     } catch {
       /* Storage may be unavailable. */
