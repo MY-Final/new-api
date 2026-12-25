@@ -41,8 +41,8 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AnnouncementDetailModal } from '@/features/dashboard/components/overview/announcement-detail-dialog'
-import { getAnnouncementKey } from '@/features/dashboard/lib/announcements'
 import { getPreviewText } from '@/features/dashboard/lib'
+import { getAnnouncementKey } from '@/features/dashboard/lib/announcements'
 import type { AnnouncementItem } from '@/features/dashboard/types'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
@@ -347,6 +347,8 @@ export function NotificationPopover({
   const { t } = useTranslation()
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
+  const showNoticeTab = notice.trim().length > 0
+  const effectiveTab = showNoticeTab ? activeTab : 'announcements'
 
   const handleAnnouncementClick = (item: AnnouncementItem) => {
     onAnnouncementRead(item)
@@ -391,23 +393,27 @@ export function NotificationPopover({
           </PopoverHeader>
 
           <Tabs
-            value={activeTab}
+            value={effectiveTab}
             onValueChange={onTabChange as (value: string) => void}
           >
-            <TabsList className='grid w-full grid-cols-2'>
-              <TabsTrigger value='notice' className='gap-1.5'>
-                <Bell className='size-3.5' />
-                {t('Notice')}
-              </TabsTrigger>
-              <TabsTrigger value='announcements' className='gap-1.5'>
-                <Megaphone className='size-3.5' />
-                {t('Timeline')}
-              </TabsTrigger>
-            </TabsList>
+            {showNoticeTab && (
+              <TabsList className='grid w-full grid-cols-2'>
+                <TabsTrigger value='notice' className='gap-1.5'>
+                  <Bell className='size-3.5' />
+                  {t('Notice')}
+                </TabsTrigger>
+                <TabsTrigger value='announcements' className='gap-1.5'>
+                  <Megaphone className='size-3.5' />
+                  {t('Timeline')}
+                </TabsTrigger>
+              </TabsList>
+            )}
 
-            <TabsContent value='notice' className='mt-2'>
-              <NoticeContent notice={notice} loading={loading} t={t} />
-            </TabsContent>
+            {showNoticeTab && (
+              <TabsContent value='notice' className='mt-2'>
+                <NoticeContent notice={notice} loading={loading} t={t} />
+              </TabsContent>
+            )}
 
             <TabsContent value='announcements' className='mt-2'>
               <AnnouncementsContent
@@ -421,7 +427,8 @@ export function NotificationPopover({
           </Tabs>
 
           <div className='flex items-center justify-between gap-2'>
-            {activeTab === 'announcements' && unreadAnnouncementsCount > 0 ? (
+            {effectiveTab === 'announcements' &&
+            unreadAnnouncementsCount > 0 ? (
               <Button
                 size='sm'
                 variant='ghost'

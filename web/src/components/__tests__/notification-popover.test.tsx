@@ -47,7 +47,9 @@ beforeEach(() => {
   })
 })
 
-function renderPopover() {
+function renderPopover(
+  overrides: Partial<Parameters<typeof NotificationPopover>[0]> = {}
+) {
   const onAnnouncementRead = vi.fn()
   const onMarkAllAnnouncementsRead = vi.fn()
   const onOpenChange = vi.fn()
@@ -66,6 +68,7 @@ function renderPopover() {
       onAnnouncementRead={onAnnouncementRead}
       onMarkAllAnnouncementsRead={onMarkAllAnnouncementsRead}
       loading={false}
+      {...overrides}
     />
   )
 
@@ -73,6 +76,25 @@ function renderPopover() {
 }
 
 describe('NotificationPopover announcement read actions', () => {
+  test('shows announcements directly without tabs when no notice is configured', () => {
+    renderPopover({ activeTab: 'notice', notice: '' })
+
+    expect(
+      screen.queryByRole('tab', { name: 'Notice' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'First announcement' })
+    ).toBeInTheDocument()
+  })
+
+  test('shows both tabs when a notice is configured', () => {
+    renderPopover({ activeTab: 'notice', notice: 'Maintenance notice' })
+
+    expect(screen.getByRole('tab', { name: 'Notice' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Timeline' })).toBeInTheDocument()
+    expect(screen.getByText('Maintenance notice')).toBeInTheDocument()
+  })
+
   test('marks only the clicked announcement as read', async () => {
     const user = userEvent.setup()
     const { onAnnouncementRead, onOpenChange } = renderPopover()

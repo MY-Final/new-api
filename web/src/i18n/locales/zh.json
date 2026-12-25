@@ -9827,6 +9827,8 @@
     "Invalid OIDC provider configuration: {{error}}": "OIDC 身份提供方配置无效：{{error}}",
     "Redeem a Code": "兑换码充值",
     "Buy a card from the shop, then enter the code here to top up instantly.": "在卡网购买充值卡后，将兑换码粘贴到下方即可立即到账。",
-    "Create API key": "创建 API 密钥"
+    "Create API key": "创建 API 密钥",
+    "Overview default count": "概览默认显示条数",
+    "Announcements preview count must be between 1 and 20": "概览默认显示条数必须在 1 到 20 之间"
   }
 }

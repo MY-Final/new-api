@@ -29,9 +29,17 @@ import { useAuthStore } from '@/stores/auth-store'
 
 import { AnnouncementsPanel } from '../announcements-panel'
 
+const statusState = vi.hoisted(() => ({
+  previewCount: undefined as number | undefined,
+}))
+
 vi.mock('@/hooks/use-status', () => ({
   useStatus: () => ({
-    status: { announcements_enabled: true, announcements: [] },
+    status: {
+      announcements_enabled: true,
+      announcements: [],
+      announcements_preview_count: statusState.previewCount,
+    },
     loading: false,
   }),
 }))
@@ -94,6 +102,7 @@ function renderPanel() {
 }
 
 beforeEach(() => {
+  statusState.previewCount = undefined
   window.localStorage.clear()
   useAuthStore.getState().auth.setUser({ id: 1, username: 'user', role: 1 })
   vi.spyOn(api, 'get').mockResolvedValue({
@@ -139,6 +148,18 @@ test('renders the primary announcement as Markdown and folds older items', async
   expect(
     screen.queryByText('Older announcement three summary')
   ).not.toBeInTheDocument()
+})
+
+test('uses the configured preview count before expanding all announcements', async () => {
+  statusState.previewCount = 2
+  renderPanel()
+
+  expect(await screen.findByText('4 unread')).toBeVisible()
+  expect(screen.getByText('Older announcement one summary')).toBeVisible()
+  expect(
+    screen.queryByText('Older announcement two summary')
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'View all (4)' })).toBeVisible()
 })
 
 test('opens the wider details dialog and marks the announcement read', async () => {

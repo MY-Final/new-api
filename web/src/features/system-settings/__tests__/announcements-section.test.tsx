@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
+
+import { api } from '@/lib/api'
 
 import { AnnouncementsSection } from '../content/announcements-section'
 
@@ -24,7 +26,7 @@ async function openAnnouncementForm(data = '[]') {
   )
   render(
     <QueryClientProvider client={client}>
-      <AnnouncementsSection enabled data={data} />
+      <AnnouncementsSection enabled previewCount={3} data={data} />
     </QueryClientProvider>
   )
   if (data === '[]') {
@@ -32,6 +34,40 @@ async function openAnnouncementForm(data = '[]') {
   }
   return user
 }
+
+it('saves the overview preview count when the input loses focus', async () => {
+  const user = userEvent.setup()
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } } as never)
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  })
+  onTestFinished(() => {
+    client.clear()
+    put.mockRestore()
+  })
+  client.setQueryData(['status'], { console_images_enabled: false })
+  render(
+    <QueryClientProvider client={client}>
+      <AnnouncementsSection enabled previewCount={3} data='[]' />
+    </QueryClientProvider>
+  )
+
+  const input = screen.getByRole('spinbutton', {
+    name: 'Overview default count',
+  })
+  await user.clear(input)
+  await user.type(input, '5')
+  await user.tab()
+
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/api/option/', {
+      key: 'console_setting.announcements_preview_count',
+      value: 5,
+    })
+  )
+})
 
 it('requires confirmation before scheduling a weekly reminder', async () => {
   const user = await openAnnouncementForm(

@@ -58,6 +58,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -110,6 +111,7 @@ type Announcement = {
 
 type AnnouncementsSectionProps = {
   enabled: boolean
+  previewCount: number
   data: string
 }
 
@@ -186,6 +188,7 @@ function parseAnnouncements(data: string): Announcement[] {
 
 export function AnnouncementsSection({
   enabled,
+  previewCount,
   data,
 }: AnnouncementsSectionProps) {
   const { t, i18n } = useTranslation()
@@ -262,6 +265,30 @@ export function AnnouncementsSection({
       )
     },
   })
+
+  const handleSavePreviewCount = async (input: HTMLInputElement) => {
+    const count = Number(input.value)
+    if (
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > 20 ||
+      String(count) !== input.value.trim()
+    ) {
+      toast.error(t('Announcements preview count must be between 1 and 20'))
+      input.value = String(previewCount)
+      return
+    }
+    if (count === previewCount) return
+    try {
+      await updateOption.mutateAsync({
+        key: 'console_setting.announcements_preview_count',
+        value: count,
+      })
+    } catch (error) {
+      input.value = String(previewCount)
+      handleServerError(error, t('Failed to update setting'))
+    }
+  }
 
   const handleToggleEnabled = async (checked: boolean) => {
     try {
@@ -469,12 +496,40 @@ export function AnnouncementsSection({
               {updateOption.isPending ? t('Saving...') : t('Save Settings')}
             </Button>
           </div>
-          <SettingsSwitchField
-            checked={enabled}
-            onCheckedChange={handleToggleEnabled}
-            label={t('Enabled')}
-            className='py-0'
-          />
+          <div className='flex flex-wrap items-center gap-4'>
+            <div className='flex items-center gap-2'>
+              <Label
+                htmlFor='announcements-preview-count'
+                className='text-sm font-medium whitespace-nowrap'
+              >
+                {t('Overview default count')}
+              </Label>
+              <Input
+                id='announcements-preview-count'
+                type='number'
+                min={1}
+                max={20}
+                defaultValue={previewCount}
+                onBlur={(event) =>
+                  void handleSavePreviewCount(event.currentTarget)
+                }
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    event.currentTarget.blur()
+                  }
+                }}
+                disabled={updateOption.isPending}
+                className='h-8 w-20'
+              />
+            </div>
+            <SettingsSwitchField
+              checked={enabled}
+              onCheckedChange={handleToggleEnabled}
+              label={t('Enabled')}
+              className='py-0'
+            />
+          </div>
         </div>
 
         <StaticDataTable

@@ -214,6 +214,7 @@ export interface SystemStatus {
   usage_summary_enabled?: boolean
   error_log_enabled?: boolean
   spending_overview_enabled?: boolean
+  announcements_preview_count?: number
   free_quota_panel_enabled?: boolean
   service_activity_enabled?: boolean
   quota_remind_enabled?: boolean

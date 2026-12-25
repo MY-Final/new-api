@@ -9827,6 +9827,8 @@
     "Invalid OIDC provider configuration: {{error}}": "Invalid OIDC provider configuration: {{error}}",
     "Redeem a Code": "Redeem a Code",
     "Buy a card from the shop, then enter the code here to top up instantly.": "Buy a card from the shop, then enter the code here to top up instantly.",
-    "Create API key": "Create API key"
+    "Create API key": "Create API key",
+    "Overview default count": "Overview default count",
+    "Announcements preview count must be between 1 and 20": "Announcements preview count must be between 1 and 20"
   }
 }

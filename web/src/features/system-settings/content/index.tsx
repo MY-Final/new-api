@@ -31,6 +31,7 @@ const defaultContentSettings: ContentSettings = {
   'console_setting.uptime_kuma_groups': '[]',
   'console_setting.api_info_enabled': true,
   'console_setting.announcements_enabled': true,
+  'console_setting.announcements_preview_count': 3,
   'console_setting.faq_enabled': true,
   'console_setting.uptime_kuma_enabled': false,
   'console_setting.quick_connect_enabled': true,

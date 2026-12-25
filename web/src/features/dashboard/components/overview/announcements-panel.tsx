@@ -34,6 +34,7 @@ import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
 import { getPreviewText } from '@/features/dashboard/lib'
 import { getAnnouncementKey } from '@/features/dashboard/lib/announcements'
 import type { AnnouncementItem } from '@/features/dashboard/types'
+import { useStatus } from '@/hooks/use-status'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -41,7 +42,8 @@ import { cn } from '@/lib/utils'
 import { PanelWrapper } from '../ui/panel-wrapper'
 import { AnnouncementDetailModal } from './announcement-detail-dialog'
 
-const SECONDARY_PREVIEW_LIMIT = 2
+const DEFAULT_PREVIEW_COUNT = 3
+const MAX_PREVIEW_COUNT = 20
 
 const AnnouncementStatusDot = memo(function AnnouncementStatusDot(props: {
   type?: string
@@ -72,6 +74,17 @@ export function AnnouncementsPanel() {
     readKeys: readAnnouncementKeys,
     markRead,
   } = useAnnouncements()
+  const { status } = useStatus()
+  const configuredPreviewCount = Number(
+    status?.announcements_preview_count ?? DEFAULT_PREVIEW_COUNT
+  )
+  const previewCount =
+    Number.isInteger(configuredPreviewCount) &&
+    configuredPreviewCount >= 1 &&
+    configuredPreviewCount <= MAX_PREVIEW_COUNT
+      ? configuredPreviewCount
+      : DEFAULT_PREVIEW_COUNT
+  const secondaryPreviewLimit = Math.max(previewCount - 1, 0)
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -84,7 +97,7 @@ export function AnnouncementsPanel() {
   const secondary = list.slice(1)
   const visibleSecondary = showAllSecondary
     ? secondary
-    : secondary.slice(0, SECONDARY_PREVIEW_LIMIT)
+    : secondary.slice(0, secondaryPreviewLimit)
   const unreadCount = list.filter(
     (item) => !readAnnouncementKeys.includes(getAnnouncementKey(item))
   ).length
@@ -117,7 +130,7 @@ export function AnnouncementsPanel() {
                 {t('{{count}} unread', { count: unreadCount })}
               </span>
             )}
-            {secondary.length > SECONDARY_PREVIEW_LIMIT && (
+            {secondary.length > secondaryPreviewLimit && (
               <Button
                 type='button'
                 variant='ghost'

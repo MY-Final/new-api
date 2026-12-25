@@ -432,6 +432,12 @@ func UpdateOption(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
+	case "console_setting.announcements_preview_count":
+		count, parseErr := strconv.Atoi(option.Value.(string))
+		if parseErr != nil || count < 1 || count > 20 {
+			common.ApiErrorT(c, "Announcements preview count must be between 1 and 20")
+			return
+		}
 	case "console_setting.faq":
 		err = console_setting.ValidateConsoleSettings(option.Value.(string), "FAQ")
 		if err != nil {

@@ -9827,6 +9827,8 @@
     "Invalid OIDC provider configuration: {{error}}": "OIDC 身分提供者設定無效：{{error}}",
     "Redeem a Code": "兌換碼儲值",
     "Buy a card from the shop, then enter the code here to top up instantly.": "在卡網購買儲值卡後，將兌換碼貼到下方即可立即入帳。",
-    "Create API key": "建立 API 金鑰"
+    "Create API key": "建立 API 金鑰",
+    "Overview default count": "概覽預設顯示則數",
+    "Announcements preview count must be between 1 and 20": "概覽預設顯示則數必須介於 1 到 20 之間"
   }
 }

@@ -67,6 +67,7 @@ const CONTENT_SECTIONS = [
     build: (settings: ContentSettings) => (
       <AnnouncementsSection
         enabled={settings['console_setting.announcements_enabled']}
+        previewCount={settings['console_setting.announcements_preview_count']}
         data={settings['console_setting.announcements']}
       />
     ),

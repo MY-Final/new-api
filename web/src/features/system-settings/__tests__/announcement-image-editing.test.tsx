@@ -40,7 +40,7 @@ describe('announcement image editing', () => {
     client.setQueryData(['status'], { console_images_enabled: true })
     render(
       <QueryClientProvider client={client}>
-        <AnnouncementsSection enabled data='[]' />
+        <AnnouncementsSection enabled previewCount={3} data='[]' />
       </QueryClientProvider>
     )
     fireEvent.click(screen.getByRole('button', { name: 'Add Announcement' }))

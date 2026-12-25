@@ -9827,6 +9827,8 @@
     "Invalid OIDC provider configuration: {{error}}": "OIDC プロバイダーの設定が無効です: {{error}}",
     "Redeem a Code": "コードを引き換える",
     "Buy a card from the shop, then enter the code here to top up instantly.": "ショップでカードを購入し、ここにコードを入力すると残高が即時に加算されます。",
-    "Create API key": "APIキーを作成"
+    "Create API key": "APIキーを作成",
+    "Overview default count": "概要のデフォルト表示件数",
+    "Announcements preview count must be between 1 and 20": "概要のデフォルト表示件数は 1 から 20 の間で指定してください"
   }
 }

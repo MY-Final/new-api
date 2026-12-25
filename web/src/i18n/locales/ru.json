@@ -9827,6 +9827,8 @@
     "Invalid OIDC provider configuration: {{error}}": "Недопустимая конфигурация поставщика OIDC: {{error}}",
     "Redeem a Code": "Активировать код",
     "Buy a card from the shop, then enter the code here to top up instantly.": "Купите карту в магазине и введите код здесь, чтобы мгновенно пополнить баланс.",
-    "Create API key": "Создать API-ключ"
+    "Create API key": "Создать API-ключ",
+    "Overview default count": "Количество объявлений по умолчанию в обзоре",
+    "Announcements preview count must be between 1 and 20": "Количество объявлений по умолчанию должно быть от 1 до 20"
   }
 }

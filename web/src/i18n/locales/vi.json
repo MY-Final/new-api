@@ -9827,6 +9827,8 @@
     "Invalid OIDC provider configuration: {{error}}": "Cấu hình nhà cung cấp OIDC không hợp lệ: {{error}}",
     "Redeem a Code": "Đổi mã",
     "Buy a card from the shop, then enter the code here to top up instantly.": "Mua thẻ tại cửa hàng, sau đó nhập mã vào đây để nạp ngay.",
-    "Create API key": "Tạo khóa API"
+    "Create API key": "Tạo khóa API",
+    "Overview default count": "Số lượng hiển thị mặc định trên tổng quan",
+    "Announcements preview count must be between 1 and 20": "Số lượng hiển thị mặc định phải nằm trong khoảng 1 đến 20"
   }
 }
