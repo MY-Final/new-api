@@ -9824,6 +9824,9 @@
     "At least one redirect URI is required": "Необходимо указать хотя бы один URI перенаправления",
     "Issuer is required": "Необходимо указать издателя",
     "At least one OIDC client is required": "Необходимо указать хотя бы одного клиента OIDC",
-    "Invalid OIDC provider configuration: {{error}}": "Недопустимая конфигурация поставщика OIDC: {{error}}"
+    "Invalid OIDC provider configuration: {{error}}": "Недопустимая конфигурация поставщика OIDC: {{error}}",
+    "Redeem a Code": "Активировать код",
+    "Buy a card from the shop, then enter the code here to top up instantly.": "Купите карту в магазине и введите код здесь, чтобы мгновенно пополнить баланс.",
+    "Create API key": "Создать API-ключ"
   }
 }

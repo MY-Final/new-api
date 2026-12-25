@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Loader2, Receipt, WalletCards } from 'lucide-react'
+import { Gift, Loader2, Receipt, WalletCards } from 'lucide-react'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
@@ -142,6 +142,7 @@ export function RechargeFormCard({
   const minTopup = getLowestTopupAmount(topupInfo)
   const waffoMin = getPaymentMinimum(topupInfo, { type: PAYMENT_TYPES.WAFFO })
   const redemptionEnabled = topupInfo?.enable_redemption !== false
+  const redemptionPrimary = !hasAnyTopup && redemptionEnabled && !hideRedemption
 
   if (loading) {
     return (
@@ -191,6 +192,45 @@ export function RechargeFormCard({
           </div>
         </CardContent>
       </Card>
+    )
+  }
+
+  if (redemptionPrimary) {
+    return (
+      <TitledCard
+        title={t('Redeem a Code')}
+        description={t(
+          'Buy a card from the shop, then enter the code here to top up instantly.'
+        )}
+        icon={<Gift className='h-4 w-4' />}
+        iconTone='warning'
+        disableHoverEffect
+        className='rounded-lg'
+        action={
+          onOpenBilling ? (
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={onOpenBilling}
+              className='w-full gap-2 sm:w-auto'
+            >
+              <Receipt className='h-4 w-4' />
+              {t('Order History')}
+            </Button>
+          ) : null
+        }
+        contentClassName='space-y-4 sm:space-y-6'
+      >
+        <RedemptionForm
+          redemptionCode={redemptionCode}
+          onRedemptionCodeChange={onRedemptionCodeChange}
+          onRedeem={onRedeem}
+          redeeming={redeeming}
+          topupLink={topupLink}
+          prominent
+          autoFocus
+        />
+      </TitledCard>
     )
   }
 

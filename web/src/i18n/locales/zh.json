@@ -9824,6 +9824,9 @@
     "At least one redirect URI is required": "至少需要一个回调地址",
     "Issuer is required": "Issuer 地址不能为空",
     "At least one OIDC client is required": "至少需要一个 OIDC 客户端",
-    "Invalid OIDC provider configuration: {{error}}": "OIDC 身份提供方配置无效：{{error}}"
+    "Invalid OIDC provider configuration: {{error}}": "OIDC 身份提供方配置无效：{{error}}",
+    "Redeem a Code": "兑换码充值",
+    "Buy a card from the shop, then enter the code here to top up instantly.": "在卡网购买充值卡后，将兑换码粘贴到下方即可立即到账。",
+    "Create API key": "创建 API 密钥"
   }
 }

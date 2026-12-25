@@ -9824,6 +9824,9 @@
     "At least one redirect URI is required": "Au moins une URI de redirection est requise",
     "Issuer is required": "L’émetteur est requis",
     "At least one OIDC client is required": "Au moins un client OIDC est requis",
-    "Invalid OIDC provider configuration: {{error}}": "Configuration du fournisseur OIDC invalide : {{error}}"
+    "Invalid OIDC provider configuration: {{error}}": "Configuration du fournisseur OIDC invalide : {{error}}",
+    "Redeem a Code": "Échanger un code",
+    "Buy a card from the shop, then enter the code here to top up instantly.": "Achetez une carte dans la boutique, puis saisissez le code ici pour créditer immédiatement votre solde.",
+    "Create API key": "Créer une clé API"
   }
 }

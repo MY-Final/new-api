@@ -9824,6 +9824,9 @@
     "At least one redirect URI is required": "至少需要一個回呼位址",
     "Issuer is required": "Issuer 位址不能為空",
     "At least one OIDC client is required": "至少需要一個 OIDC 用戶端",
-    "Invalid OIDC provider configuration: {{error}}": "OIDC 身分提供者設定無效：{{error}}"
+    "Invalid OIDC provider configuration: {{error}}": "OIDC 身分提供者設定無效：{{error}}",
+    "Redeem a Code": "兌換碼儲值",
+    "Buy a card from the shop, then enter the code here to top up instantly.": "在卡網購買儲值卡後，將兌換碼貼到下方即可立即入帳。",
+    "Create API key": "建立 API 金鑰"
   }
 }

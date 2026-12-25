@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
 
 interface RedemptionFormProps {
   redemptionCode: string
@@ -30,23 +31,26 @@ interface RedemptionFormProps {
   onRedeem: () => void
   redeeming: boolean
   topupLink?: string
+  prominent?: boolean
+  autoFocus?: boolean
 }
 
 /** Code entry shared by the recharge card and the dedicated redemption card. */
 export function RedemptionForm(props: RedemptionFormProps) {
   const { t } = useTranslation()
+  const controlHeight = props.prominent ? 'h-11' : 'h-9'
 
   return (
-    <div className='space-y-2.5 sm:space-y-3'>
+    <div className={props.prominent ? 'space-y-3' : 'space-y-2.5 sm:space-y-3'}>
       <div className='flex items-center gap-2'>
-        <IconBadge tone='warning' size='xs'>
+        <IconBadge tone='warning' size={props.prominent ? 'sm' : 'xs'}>
           <Gift />
         </IconBadge>
         <Label
           htmlFor='redemption-code'
-          className='text-muted-foreground text-xs font-medium tracking-wider uppercase'
+          className='text-xs font-medium tracking-wider uppercase'
         >
-          {t('Have a Code?')}
+          {t('Redemption Code')}
         </Label>
       </div>
       <div className='grid grid-cols-[minmax(0,1fr)_auto] gap-2'>
@@ -55,13 +59,22 @@ export function RedemptionForm(props: RedemptionFormProps) {
           value={props.redemptionCode}
           onChange={(event) => props.onRedemptionCodeChange(event.target.value)}
           placeholder={t('Enter your redemption code')}
-          className='h-9 min-w-0'
+          autoFocus={props.autoFocus}
+          className={cn(
+            'min-w-0',
+            controlHeight,
+            props.prominent && 'text-base'
+          )}
         />
         <Button
           onClick={props.onRedeem}
           disabled={props.redeeming}
           variant='default'
-          className='h-9 px-4'
+          className={cn(
+            'px-4',
+            controlHeight,
+            props.prominent && 'px-6 text-base font-semibold'
+          )}
         >
           {props.redeeming && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
           {t('Redeem')}

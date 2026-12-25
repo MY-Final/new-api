@@ -9824,6 +9824,9 @@
     "At least one redirect URI is required": "リダイレクト URI が少なくとも 1 つ必要です",
     "Issuer is required": "発行者は必須です",
     "At least one OIDC client is required": "OIDC クライアントが少なくとも 1 つ必要です",
-    "Invalid OIDC provider configuration: {{error}}": "OIDC プロバイダーの設定が無効です: {{error}}"
+    "Invalid OIDC provider configuration: {{error}}": "OIDC プロバイダーの設定が無効です: {{error}}",
+    "Redeem a Code": "コードを引き換える",
+    "Buy a card from the shop, then enter the code here to top up instantly.": "ショップでカードを購入し、ここにコードを入力すると残高が即時に加算されます。",
+    "Create API key": "APIキーを作成"
   }
 }

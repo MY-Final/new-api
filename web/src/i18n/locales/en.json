@@ -9824,6 +9824,9 @@
     "At least one redirect URI is required": "At least one redirect URI is required",
     "Issuer is required": "Issuer is required",
     "At least one OIDC client is required": "At least one OIDC client is required",
-    "Invalid OIDC provider configuration: {{error}}": "Invalid OIDC provider configuration: {{error}}"
+    "Invalid OIDC provider configuration: {{error}}": "Invalid OIDC provider configuration: {{error}}",
+    "Redeem a Code": "Redeem a Code",
+    "Buy a card from the shop, then enter the code here to top up instantly.": "Buy a card from the shop, then enter the code here to top up instantly.",
+    "Create API key": "Create API key"
   }
 }

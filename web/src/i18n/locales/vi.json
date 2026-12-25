@@ -9824,6 +9824,9 @@
     "At least one redirect URI is required": "Cần ít nhất một URI chuyển hướng",
     "Issuer is required": "Issuer là bắt buộc",
     "At least one OIDC client is required": "Cần ít nhất một ứng dụng khách OIDC",
-    "Invalid OIDC provider configuration: {{error}}": "Cấu hình nhà cung cấp OIDC không hợp lệ: {{error}}"
+    "Invalid OIDC provider configuration: {{error}}": "Cấu hình nhà cung cấp OIDC không hợp lệ: {{error}}",
+    "Redeem a Code": "Đổi mã",
+    "Buy a card from the shop, then enter the code here to top up instantly.": "Mua thẻ tại cửa hàng, sau đó nhập mã vào đây để nạp ngay.",
+    "Create API key": "Tạo khóa API"
   }
 }
