@@ -18,7 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
-import { useMemo } from 'react'
+import { Download } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -27,6 +28,7 @@ import {
   DataTablePage,
   useDataTable,
 } from '@/components/data-table'
+import { Button } from '@/components/ui/button'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
 import { createServerError } from '@/lib/server-error-message'
@@ -43,9 +45,10 @@ import { isRedemptionExpired } from '../lib'
 import type { Redemption } from '../types'
 import { DataTableBulkActions } from './data-table-bulk-actions'
 import { useRedemptionsColumns } from './redemptions-columns'
+import { RedemptionsExportDialog } from './redemptions-export-dialog'
 import { RedemptionsMobileList } from './redemptions-mobile-list'
-import { RedemptionsSummaryCards } from './redemptions-summary-cards'
 import { useRedemptions } from './redemptions-provider'
+import { RedemptionsSummaryCards } from './redemptions-summary-cards'
 
 const route = getRouteApi('/_authenticated/redemption-codes/')
 
@@ -61,6 +64,7 @@ export function RedemptionsTable() {
   const columns = useRedemptionsColumns()
   const { refreshTrigger } = useRedemptions()
   const isMobile = useMediaQuery('(max-width: 640px)')
+  const [exportOpen, setExportOpen] = useState(false)
 
   const {
     globalFilter,
@@ -142,6 +146,36 @@ export function RedemptionsTable() {
   })
 
   const redemptions = data?.items || []
+
+  const loadFilteredRedemptions = async (): Promise<Redemption[]> => {
+    const hasFilter = Boolean(globalFilter?.trim())
+    const hasStatusFilter = statusFilterValue !== ''
+    const hasTypeFilter = typeFilterValue !== ''
+    const useSearch = hasFilter || hasStatusFilter || hasTypeFilter
+    const all: Redemption[] = []
+    let page = 1
+    while (true) {
+      const params = { p: page, page_size: 100 }
+      const result = useSearch
+        ? await searchRedemptions({
+            ...params,
+            keyword: globalFilter,
+            status: statusFilterValue,
+            type: typeFilterValue as 'paid' | 'reward',
+          })
+        : await getRedemptions(params)
+      if (!result.success) {
+        throw createServerError(result, t(ERROR_MESSAGES.LOAD_FAILED))
+      }
+      const items = result.data?.items ?? []
+      all.push(...items)
+      if (items.length === 0 || all.length >= (result.data?.total ?? 0)) {
+        break
+      }
+      page += 1
+    }
+    return all
+  }
 
   // Summary shares the list filters so the cards never disagree with the rows.
   const summaryQuery = useQuery({
@@ -232,6 +266,16 @@ export function RedemptionsTable() {
         toolbarProps={{
           searchPlaceholder: t('Filter by name or ID...'),
           searchDebounceMs: 500,
+          preActions: (
+            <Button
+              variant='outline'
+              size='sm'
+              onClick={() => setExportOpen(true)}
+            >
+              <Download className='h-4 w-4' />
+              {t('Export')}
+            </Button>
+          ),
           filters: [
             {
               columnId: 'status',
@@ -254,6 +298,17 @@ export function RedemptionsTable() {
         }}
         bulkActions={<DataTableBulkActions table={table} />}
       />
+      {exportOpen && (
+        <RedemptionsExportDialog
+          mode='list'
+          selectedRows={table
+            .getSelectedRowModel()
+            .rows.map((row) => row.original)}
+          filteredTotal={data?.total ?? 0}
+          loadFiltered={loadFilteredRedemptions}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
     </div>
   )
 }

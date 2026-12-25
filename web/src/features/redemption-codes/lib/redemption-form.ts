@@ -42,6 +42,7 @@ export function getRedemptionFormSchema(t: TFunction) {
       paid_quota_dollars: z.number().min(0, t('Quota must not be negative')),
       bonus_quota_dollars: z.number().min(0, t('Quota must not be negative')),
       type: z.enum(['paid', 'reward']),
+      sequential: z.boolean(),
       expired_time: z.date().optional(),
       count: z
         .number()
@@ -53,6 +54,17 @@ export function getRedemptionFormSchema(t: TFunction) {
       message: t('Total quota must be positive'),
       path: ['bonus_quota_dollars'],
     })
+    .superRefine((data, ctx) => {
+      if (data.sequential && [...data.name].length > 16) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['name'],
+          message: t(
+            'Redemption code name must be at most 16 characters when auto-numbering'
+          ),
+        })
+      }
+    })
 }
 
 export type RedemptionFormValues = {
@@ -60,6 +72,7 @@ export type RedemptionFormValues = {
   paid_quota_dollars: number
   bonus_quota_dollars: number
   type: 'paid' | 'reward'
+  sequential: boolean
   expired_time?: Date
   count?: number
 }
@@ -73,6 +86,7 @@ export const REDEMPTION_FORM_DEFAULT_VALUES: RedemptionFormValues = {
   paid_quota_dollars: 0,
   bonus_quota_dollars: 0,
   type: 'paid',
+  sequential: false,
   expired_time: undefined,
   count: 1,
 }
@@ -95,6 +109,7 @@ export function transformFormDataToPayload(
       data.paid_quota_dollars + data.bonus_quota_dollars
     ),
     type: data.type,
+    sequential: data.sequential,
     expired_time: data.expired_time
       ? Math.floor(data.expired_time.getTime() / 1000)
       : 0,
@@ -118,6 +133,7 @@ export function transformRedemptionToFormDefaults(
     paid_quota_dollars: quotaUnitsToEditableAmount(paidQuota),
     bonus_quota_dollars: quotaUnitsToEditableAmount(bonusQuota),
     type: redemption.type ?? 'reward',
+    sequential: false,
     expired_time:
       redemption.expired_time > 0
         ? new Date(redemption.expired_time * 1000)

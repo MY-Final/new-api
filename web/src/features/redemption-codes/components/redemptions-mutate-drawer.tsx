@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
+import { Save, X } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -31,6 +32,7 @@ import {
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Form,
   FormControl,
@@ -71,8 +73,7 @@ import {
 import { handleServerError } from '@/lib/handle-server-error'
 import { addTimeToDate } from '@/lib/time'
 
-import { createRedemption, updateRedemption, getRedemption } from '../api'
-import { SUCCESS_MESSAGES } from '../constants'
+
 import {
   getRedemptionFormSchema,
   type RedemptionFormValues,
@@ -80,6 +81,12 @@ import {
   transformFormDataToPayload,
   transformRedemptionToFormDefaults,
 } from '../lib'
+import {
+  createTemplateId,
+  loadRedemptionCreateTemplates,
+  saveRedemptionCreateTemplates,
+  type RedemptionCreateTemplate,
+} from '../lib/create-templates'
 import type { Redemption } from '../types'
 import {
   RedemptionsExportDialog,
@@ -105,6 +112,9 @@ export function RedemptionsMutateDrawer({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [createdCodes, setCreatedCodes] = useState<RedemptionExportData | null>(
     null
+  )
+  const [templates, setTemplates] = useState<RedemptionCreateTemplate[]>(() =>
+    loadRedemptionCreateTemplates()
   )
   const [redemptionLoadState, setRedemptionLoadState] = useState<
     'idle' | 'loading' | 'ready' | 'error'
@@ -262,6 +272,58 @@ export function RedemptionsMutateDrawer({
     form.setValue('expired_time', newDate ?? undefined)
   }
 
+  const handleApplyTemplate = (template: RedemptionCreateTemplate) => {
+    form.setValue('type', template.type, { shouldValidate: true })
+    form.setValue('paid_quota_dollars', template.paid, {
+      shouldValidate: true,
+    })
+    form.setValue('bonus_quota_dollars', template.bonus, {
+      shouldValidate: true,
+    })
+    form.setValue(
+      'expired_time',
+      template.expiryDays
+        ? new Date(Date.now() + template.expiryDays * 86400000)
+        : undefined
+    )
+  }
+
+  const handleSaveTemplate = () => {
+    const values = form.getValues()
+    const expiryDays = values.expired_time
+      ? Math.max(
+          1,
+          Math.ceil((values.expired_time.getTime() - Date.now()) / 86400000)
+        )
+      : null
+    const template: RedemptionCreateTemplate = {
+      id: createTemplateId(),
+      type: values.type,
+      paid: values.paid_quota_dollars,
+      bonus: values.bonus_quota_dollars,
+      expiryDays,
+    }
+    setTemplates((current) => {
+      const deduped = current.filter(
+        (item) =>
+          !(
+            item.type === template.type &&
+            item.paid === template.paid &&
+            item.bonus === template.bonus &&
+            item.expiryDays === template.expiryDays
+          )
+      )
+      return saveRedemptionCreateTemplates([...deduped, template])
+    })
+    toast.success(t('Template saved'))
+  }
+
+  const handleRemoveTemplate = (id: string) => {
+    setTemplates((current) =>
+      saveRedemptionCreateTemplates(current.filter((item) => item.id !== id))
+    )
+  }
+
   const { meta: currencyMeta } = getCurrencyDisplay()
   const currencyLabel = getCurrencyLabel()
   const tokensOnly = currencyMeta.kind === 'tokens'
@@ -275,6 +337,7 @@ export function RedemptionsMutateDrawer({
   const quotaPlaceholder = tokensOnly
     ? t('Enter quota in tokens')
     : t('Enter quota in {{currency}}', { currency: currencyLabel })
+  // oxlint-disable-next-line react/incompatible-library
   const paidQuota = form.watch('paid_quota_dollars') || 0
   const bonusQuota = form.watch('bonus_quota_dollars') || 0
   const selectedType = form.watch('type')
@@ -318,6 +381,72 @@ export function RedemptionsMutateDrawer({
                 className='contents'
               >
                 <SideDrawerSection>
+                  {!isUpdate && (
+                    <div className='space-y-2'>
+                      <div className='flex items-center justify-between gap-2'>
+                        <FormLabel>{t('Quick templates')}</FormLabel>
+                        <Button
+                          type='button'
+                          variant='outline'
+                          size='sm'
+                          onClick={handleSaveTemplate}
+                        >
+                          <Save className='h-3.5 w-3.5' />
+                          {t('Save current')}
+                        </Button>
+                      </div>
+                      {templates.length > 0 ? (
+                        <div className='flex flex-wrap gap-2'>
+                          {templates.map((template) => {
+                            const quotaLabel = formatQuota(
+                              parseQuotaFromDollars(
+                                template.paid + template.bonus
+                              )
+                            )
+                            let label = `${t(template.type === 'paid' ? 'Paid' : 'Reward')} ${quotaLabel}`
+                            if (template.expiryDays) {
+                              label += ` · ${t('{{count}} days', { count: template.expiryDays })}`
+                            }
+                            return (
+                              <div
+                                key={template.id}
+                                className='bg-background inline-flex items-center rounded-md border'
+                              >
+                                <Button
+                                  type='button'
+                                  variant='ghost'
+                                  size='sm'
+                                  className='h-7 rounded-r-none px-2 text-xs'
+                                  onClick={() => handleApplyTemplate(template)}
+                                >
+                                  {label}
+                                </Button>
+                                <Button
+                                  type='button'
+                                  variant='ghost'
+                                  size='icon-sm'
+                                  className='text-muted-foreground size-7 rounded-l-none'
+                                  aria-label={t('Delete template')}
+                                  onClick={() =>
+                                    handleRemoveTemplate(template.id)
+                                  }
+                                >
+                                  <X className='h-3 w-3' />
+                                </Button>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <p className='text-muted-foreground text-xs'>
+                          {t(
+                            'Save common quota, type and expiry combinations for quick reuse.'
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
                   <FormField
                     control={form.control}
                     name='name'
@@ -334,6 +463,28 @@ export function RedemptionsMutateDrawer({
                       </FormItem>
                     )}
                   />
+
+                  {!isUpdate && (
+                    <FormField
+                      control={form.control}
+                      name='sequential'
+                      render={({ field }) => (
+                        <FormItem className='flex flex-row items-center gap-2 space-y-0'>
+                          <FormControl>
+                            <Checkbox
+                              checked={field.value}
+                              onCheckedChange={(checked) =>
+                                field.onChange(checked === true)
+                              }
+                            />
+                          </FormControl>
+                          <FormLabel className='font-normal'>
+                            {t('Auto-number names (-001, -002...)')}
+                          </FormLabel>
+                        </FormItem>
+                      )}
+                    />
+                  )}
 
                   <div className='grid gap-4 sm:grid-cols-2'>
                     <FormField

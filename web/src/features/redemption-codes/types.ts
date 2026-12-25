@@ -107,6 +107,7 @@ export interface RedemptionSummary {
 export interface RedemptionFormData {
   id?: number
   name: string
+  sequential?: boolean
   quota: number
   paid_quota: number
   bonus_quota: number

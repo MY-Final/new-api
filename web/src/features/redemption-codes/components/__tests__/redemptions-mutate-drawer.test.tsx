@@ -53,6 +53,7 @@ type ApiMethod = (url: string, data?: unknown) => Promise<{ data: unknown }>
 type MockableApi = {
   get: ApiMethod
   put: ApiMethod
+  post: ApiMethod
 }
 type RenderedDrawer = {
   result: RenderResult
@@ -65,6 +66,7 @@ type CurrencyFixture = {
 const apiClient = api as unknown as MockableApi
 const originalGet = apiClient.get
 const originalPut = apiClient.put
+const originalPost = apiClient.post
 const originalConsoleLog = Reflect.get(console, 'log')
 let renderedDrawer: RenderedDrawer | null = null
 
@@ -184,6 +186,7 @@ async function waitForLoadedForm(): Promise<void> {
 afterEach(() => {
   apiClient.get = originalGet
   apiClient.put = originalPut
+  apiClient.post = originalPost
   Reflect.set(console, 'log', originalConsoleLog)
   toast.dismiss()
   localStorage.clear()
@@ -197,6 +200,44 @@ describe('redemption drawer', () => {
     expect(getControlByLabel('Bonus quota (USD)').value).toBe('0')
     expect(screen.getByText('Paid code')).toBeInTheDocument()
     expect(getControlByLabel('Paid quota (USD)')).toBeEnabled()
+  })
+
+  test('sends sequential naming for batch creation', async () => {
+    const posts: Array<Record<string, unknown>> = []
+    apiClient.post = async (_url, data) => {
+      posts.push(data as Record<string, unknown>)
+      return { data: { success: true, data: [] } }
+    }
+
+    await renderDrawer(undefined)
+    changeInput(getControlByLabel('Name'), 'batch-20261225')
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'Auto-number names (-001, -002...)',
+      })
+    )
+    changeInput(getControlByLabel('Paid quota (USD)'), '1')
+    submitForm()
+
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      name: 'batch-20261225',
+      sequential: true,
+    })
+  })
+
+  test('saves and applies create templates from the local browser', async () => {
+    await renderDrawer(undefined)
+    changeInput(getControlByLabel('Paid quota (USD)'), '2')
+    fireEvent.click(screen.getByRole('button', { name: 'Save current' }))
+
+    const template = await screen.findByRole('button', { name: /Paid/ })
+    expect(localStorage.getItem('redemption-create-templates')).toContain(
+      '"paid":2'
+    )
+    changeInput(getControlByLabel('Paid quota (USD)'), '0')
+    fireEvent.click(template)
+    expect(getControlByLabel('Paid quota (USD)').value).toBe('2')
   })
 
   test('shows the reported CNY quota without floating-point noise', async () => {

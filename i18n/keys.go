@@ -199,6 +199,7 @@ const (
 	MsgTokenAutoGroupsInvalid             = "token.auto_groups_invalid"
 	MsgTokenGroupInvalid                  = "token.group_invalid"
 	MsgRedemptionNameLength               = "redemption.name_length"
+	MsgRedemptionSequentialNameMax        = "redemption.sequential_name_max"
 	MsgRedemptionCountPositive            = "redemption.count_positive"
 	MsgRedemptionCountMax                 = "redemption.count_max"
 	MsgRedemptionCreateFailed             = "redemption.create_failed"

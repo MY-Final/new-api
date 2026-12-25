@@ -33,6 +33,7 @@ import {
   useSystemConfigStore,
 } from '@/stores/system-config-store'
 
+import type { Redemption } from '../../types'
 import { RedemptionsExportDialog } from '../redemptions-export-dialog'
 import { RedemptionsMutateDrawer } from '../redemptions-mutate-drawer'
 import { RedemptionsProvider } from '../redemptions-provider'
@@ -52,11 +53,11 @@ function captureDownloads() {
       revokeObjectURL: vi.fn(),
     })
   )
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(
-    function (this: HTMLAnchorElement) {
-      downloads.push({ filename: this.download, blob: currentBlob })
-    }
-  )
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement
+  ) {
+    downloads.push({ filename: this.download, blob: currentBlob })
+  })
   return downloads
 }
 
@@ -310,4 +311,75 @@ test('unchecking save as a file hides export settings and completes without down
   await user.click(screen.getByRole('button', { name: 'Done' }))
   expect(downloads).toEqual([])
   expect(onClose).toHaveBeenCalledOnce()
+})
+
+function listRow(id: number, overrides: Partial<Redemption> = {}): Redemption {
+  return {
+    id,
+    user_id: 1,
+    name: `batch-${id}`,
+    key: `code-${id}`,
+    status: 1,
+    quota: 500000,
+    created_time: 1700000000,
+    redeemed_time: 0,
+    expired_time: 0,
+    used_user_id: 0,
+    type: 'paid',
+    paid_quota: 500000,
+    bonus_quota: 0,
+    ...overrides,
+  }
+}
+
+test('exports selected rows to CSV with only available codes', async () => {
+  const downloads = captureDownloads()
+  const user = userEvent.setup()
+  const selectedRows = [listRow(1), listRow(2, { status: 3 })]
+  render(
+    <RedemptionsExportDialog
+      mode='list'
+      selectedRows={selectedRows}
+      filteredTotal={4}
+      loadFiltered={vi.fn()}
+      onClose={() => undefined}
+    />
+  )
+  await user.click(
+    screen.getByRole('checkbox', { name: 'Only unused and unexpired' })
+  )
+  await user.click(screen.getByRole('radio', { name: 'Save as CSV' }))
+  await user.click(screen.getByRole('button', { name: 'Export' }))
+
+  expect(downloads).toHaveLength(1)
+  expect(downloads[0].filename).toMatch(/^redemption-codes-\d+\.csv$/)
+  const content = await readDownload(downloads[0])
+  expect(content.startsWith('Name,Code,Quota\n')).toBe(true)
+  expect(content).toContain('\nbatch-1,code-1,')
+  expect(content).not.toContain('batch-2')
+})
+
+test('exports all filtered results with the selected scope', async () => {
+  const downloads = captureDownloads()
+  const user = userEvent.setup()
+  const loadFiltered = vi.fn().mockResolvedValue([listRow(10), listRow(11)])
+  render(
+    <RedemptionsExportDialog
+      mode='list'
+      selectedRows={[listRow(9)]}
+      filteredTotal={2}
+      loadFiltered={loadFiltered}
+      onClose={() => undefined}
+    />
+  )
+  await user.click(
+    screen.getByRole('radio', { name: 'All filtered results (2)' })
+  )
+  await user.click(screen.getByRole('button', { name: 'Export' }))
+
+  expect(loadFiltered).toHaveBeenCalledOnce()
+  expect(downloads).toHaveLength(1)
+  const content = await readDownload(downloads[0])
+  expect(content).toContain('batch-10\tcode-10')
+  expect(content).not.toContain('batch-9')
 })

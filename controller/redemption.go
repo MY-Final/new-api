@@ -2,6 +2,7 @@ package controller
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"unicode/utf8"
@@ -74,6 +75,7 @@ func GetRedemption(c *gin.Context) {
 type redemptionMutationRequest struct {
 	Id          int     `json:"id"`
 	Name        string  `json:"name"`
+	Sequential  bool    `json:"sequential"`
 	Count       int     `json:"count"`
 	Quota       *int    `json:"quota"`
 	PaidQuota   *int    `json:"paid_quota"`
@@ -95,8 +97,16 @@ func AddRedemption(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	if utf8.RuneCountInString(request.Name) == 0 || utf8.RuneCountInString(request.Name) > 20 {
-		common.ApiErrorT(c, "Redemption code name length must be between 1-20")
+	maxNameLength := 20
+	if request.Sequential {
+		maxNameLength = 16
+	}
+	if utf8.RuneCountInString(request.Name) == 0 || utf8.RuneCountInString(request.Name) > maxNameLength {
+		if request.Sequential {
+			common.ApiErrorT(c, "Redemption code name must be at most 16 characters when auto-numbering")
+		} else {
+			common.ApiErrorT(c, "Redemption code name length must be between 1-20")
+		}
 		return
 	}
 	if request.Count <= 0 {
@@ -125,9 +135,13 @@ func AddRedemption(c *gin.Context) {
 	totalQuota := 0
 	for i := 0; i < request.Count; i++ {
 		key := common.GetUUID()
+		name := request.Name
+		if request.Sequential {
+			name = fmt.Sprintf("%s-%03d", request.Name, i+1)
+		}
 		cleanRedemption := model.Redemption{
 			UserId:      c.GetInt("id"),
-			Name:        request.Name,
+			Name:        name,
 			Key:         key,
 			CreatedTime: common.GetTimestamp(),
 			ExpiredTime: request.ExpiredTime,
@@ -154,9 +168,10 @@ func AddRedemption(c *gin.Context) {
 		keys = append(keys, key)
 	}
 	recordManageAudit(c, "redemption.create", map[string]any{
-		"name":  request.Name,
-		"count": request.Count,
-		"quota": logger.FormatQuota(totalQuota),
+		"name":       request.Name,
+		"sequential": request.Sequential,
+		"count":      request.Count,
+		"quota":      logger.FormatQuota(totalQuota),
 	})
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
