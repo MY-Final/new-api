@@ -136,6 +136,58 @@ func TestHasOpenAIStreamOutput(t *testing.T) {
 	}
 }
 
+func TestOaiResponsesStreamHandler_MarksFirstOutputForDeltaEvents(t *testing.T) {
+	oldMode := gin.Mode()
+	gin.SetMode(gin.TestMode)
+	t.Cleanup(func() { gin.SetMode(oldMode) })
+
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	for _, tc := range []struct {
+		name  string
+		event string
+		want  bool
+	}{
+		{name: "output text", event: `{"type":"response.output_text.delta","delta":"hello"}`, want: true},
+		{name: "function call arguments", event: `{"type":"response.function_call_arguments.delta","delta":"{\"q\":1}"}`, want: true},
+		{name: "refusal", event: `{"type":"response.refusal.delta","delta":"cannot"}`, want: true},
+		{name: "custom tool input", event: `{"type":"response.custom_tool_call_input.delta","delta":"ls -la"}`, want: true},
+		{name: "reasoning summary", event: `{"type":"response.reasoning_summary_text.delta","delta":"thinking"}`, want: true},
+		{name: "reasoning text", event: `{"type":"response.reasoning_text.delta","delta":"thought"}`, want: true},
+		{name: "empty delta", event: `{"type":"response.output_text.delta","delta":""}`, want: false},
+		{name: "non-delta event", event: `{"type":"response.output_item.added","item":{"type":"message"}}`, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := strings.Join([]string{
+				"data: " + tc.event,
+				`data: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":2,"output_tokens":3,"total_tokens":5}}}`,
+				`data: [DONE]`,
+				"",
+			}, "\n\n")
+			c, recorder, resp, info := newResponsesChatTestContext(t, body, true)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			info.StartTime = time.Now()
+			info.RelayFormat = types.RelayFormatOpenAIResponses
+
+			usage, apiErr := OaiResponsesStreamHandler(c, info, resp)
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			assert.NotEmpty(t, recorder.Body.String())
+
+			timing := info.TimingSnapshot()
+			if tc.want {
+				assert.Contains(t, timing, "first_output_received_ms")
+				assert.Contains(t, timing, "first_output_written_ms")
+			} else {
+				assert.NotContains(t, timing, "first_output_received_ms")
+				assert.NotContains(t, timing, "first_output_written_ms")
+			}
+		})
+	}
+}
+
 func TestOaiStreamHandler_FirstResponseTimeSkipsEmptyChunks(t *testing.T) {
 	oldTimeout := constant.StreamingTimeout
 	constant.StreamingTimeout = 30

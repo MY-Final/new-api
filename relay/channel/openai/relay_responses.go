@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -73,7 +74,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		if streamResponse.Response != nil {
 			data = string(rewriteSGLangResponsesCreatedAt(info, []byte(data), "response.created_at", streamResponse.Response.CreatedAt))
 		}
-		firstOutput := !outputWritten && streamResponse.Delta != "" && (streamResponse.Type == "response.output_text.delta" || streamResponse.Type == "response.function_call_arguments.delta" || streamResponse.Type == "response.refusal.delta")
+		firstOutput := !outputWritten && streamResponse.Delta != "" && strings.HasSuffix(streamResponse.Type, ".delta")
 		if firstOutput {
 			info.MarkFirstOutputReceivedAt(sr.DataReceivedAt)
 		}
