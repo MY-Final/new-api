@@ -416,7 +416,9 @@ data: {"type":"response.completed","response":{"status":"completed","usage":{"in
 		require.Len(t, personal, 1)
 		assert.NotContains(t, personal[0].Other, "admin_info")
 		assert.NotContains(t, personal[0].Other, "timing_breakdown")
-		assert.NotContains(t, personal[0].Other, "request_body_ms")
+		assert.Equal(t, timing.Get("request_body_ms").Raw, gjson.Get(personal[0].Other, "timing.request_body_ms").Raw)
+		wantTTFT := timing.Get("first_output_written_ms").Float() - timing.Get("request_body_ms").Float()
+		assert.Equal(t, wantTTFT, gjson.Get(personal[0].Other, "ttft_ms").Float())
 		assert.Equal(t, timing.Get("relay_start_ms").Float(), gjson.Get(personal[0].Other, "relay_start_ms").Float())
 	}
 }

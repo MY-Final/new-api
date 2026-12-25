@@ -231,6 +231,20 @@ const measuredTiming = {
   },
 }
 
+test('uses public TTFT without admin timing and preserves total time', () => {
+  render(
+    <TimingMetricsCell
+      isAdmin={false}
+      isStream
+      useTimeSec={12}
+      completionTokens={79}
+      other={{ first_output_ms: 11000, ttft_ms: 4000, total_time_ms: 12000 }}
+    />
+  )
+  expect(screen.getByText('First token').parentElement).toHaveTextContent('4.0s')
+  expect(screen.getByText('Total time').parentElement).toHaveTextContent('12.0s')
+})
+
 test.each(['bar', 'dot'] as const)(
   'separates summary and stage timings into individual rows with the %s indicator',
   (indicator) => {
@@ -251,7 +265,7 @@ test.each(['bar', 'dot'] as const)(
     expect(stages).toHaveClass('flex-col')
     expect(
       Array.from(summary?.children ?? [], (row) => row.textContent)
-    ).toEqual(['First token11.1s', 'Total time12.25s', 'Pre-relay7.08s'])
+    ).toEqual(['First token4.07s', 'Total time12.25s', 'Pre-relay7.08s'])
     expect(
       Array.from(stages?.children ?? [], (row) => row.textContent)
     ).toEqual(['Upload7.03s', 'Gateway129ms', 'Upstream3.95s'])

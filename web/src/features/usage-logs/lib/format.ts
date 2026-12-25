@@ -53,6 +53,20 @@ export function formatStageTime(ms: number, locale: string | undefined) {
 export function getLogTiming(other: LogOtherData | null | undefined) {
   const timing = other?.admin_info?.timing ?? other?.timing
   const stages = timing?.offsets_from === 'request_entry' ? timing : undefined
+  const firstOutput =
+    measuredTime(other?.first_output_ms) ??
+    measuredTime(stages?.first_output_written_ms)
+  const upload = measuredTime(stages?.request_body_ms)
+  // Older logs may have raw milestones but no derived TTFT.
+  let ttft = measuredTime(other?.ttft_ms)
+  if (
+    ttft == null &&
+    firstOutput != null &&
+    upload != null &&
+    upload <= firstOutput
+  ) {
+    ttft = firstOutput - upload
+  }
   const total =
     measuredTime(stages?.response_completed_ms) ??
     measuredTime(other?.total_time_ms) ??
@@ -66,9 +80,8 @@ export function getLogTiming(other: LogOtherData | null | undefined) {
     firstResponse:
       measuredTime(other?.first_response_ms) ??
       measuredTime(stages?.first_response_ms),
-    firstOutput:
-      measuredTime(other?.first_output_ms) ??
-      measuredTime(stages?.first_output_written_ms),
+    firstOutput,
+    ttft,
   }
 }
 

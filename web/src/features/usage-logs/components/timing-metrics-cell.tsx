@@ -116,6 +116,7 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
   const hasBreakdown = breakdown.length > 0
   const legacyFrt = props.other?.frt
   const firstMs =
+    timing.ttft ??
     timing.firstOutput ??
     timing.firstResponse ??
     (legacyFrt != null && legacyFrt > 0 ? legacyFrt : undefined)
