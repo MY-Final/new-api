@@ -6,6 +6,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -25,6 +26,174 @@ import (
 type Option struct {
 	Key   string `json:"key" gorm:"primaryKey"`
 	Value string `json:"value"`
+}
+
+const (
+	groupRatioOptionKey           = "GroupRatio"
+	groupRatioAliasOptionKey      = "group_ratio_setting.group_ratio"
+	groupGroupRatioOptionKey      = "GroupGroupRatio"
+	groupGroupRatioAliasOptionKey = "group_ratio_setting.group_group_ratio"
+)
+
+type pairedOptionSpec struct {
+	primaryKey string
+	aliasKey   string
+	validate   func(string) error
+	apply      func(string) error
+}
+
+var pairedOptionMutex sync.Mutex
+
+func findPairedOptionSpec(key string) (pairedOptionSpec, bool) {
+	switch key {
+	case groupRatioOptionKey, groupRatioAliasOptionKey:
+		return pairedOptionSpec{
+			primaryKey: groupRatioOptionKey,
+			aliasKey:   groupRatioAliasOptionKey,
+			validate:   ratio_setting.CheckGroupRatio,
+			apply:      ratio_setting.UpdateGroupRatioByJSONString,
+		}, true
+	case groupGroupRatioOptionKey, groupGroupRatioAliasOptionKey:
+		return pairedOptionSpec{
+			primaryKey: groupGroupRatioOptionKey,
+			aliasKey:   groupGroupRatioAliasOptionKey,
+			validate:   ratio_setting.CheckGroupGroupRatio,
+			apply:      ratio_setting.UpdateGroupGroupRatioByJSONString,
+		}, true
+	default:
+		return pairedOptionSpec{}, false
+	}
+}
+
+func applyPairedOption(spec pairedOptionSpec, value string) error {
+	if err := spec.validate(value); err != nil {
+		return err
+	}
+	if err := spec.apply(value); err != nil {
+		return err
+	}
+	common.OptionMapRWMutex.Lock()
+	defer common.OptionMapRWMutex.Unlock()
+	for _, key := range []string{spec.primaryKey, spec.aliasKey} {
+		previous, existed := common.OptionMap[key]
+		common.OptionMap[key] = value
+		if !existed || previous != value {
+			consoleevents.PublishOptionChange(key)
+		}
+	}
+	return nil
+}
+
+func saveOptionValue(tx *gorm.DB, key string, value string) error {
+	option := Option{Key: key}
+	if err := tx.FirstOrCreate(&option, Option{Key: key}).Error; err != nil {
+		return err
+	}
+	option.Value = value
+	return tx.Save(&option).Error
+}
+
+type pairedOptionBulkUpdate struct {
+	spec         pairedOptionSpec
+	value        string
+	hasPrimary   bool
+	hasAlias     bool
+	primaryValue string
+	aliasValue   string
+}
+
+func collectPairedOptionBulkUpdates(values map[string]string) (map[string]pairedOptionBulkUpdate, error) {
+	updates := make(map[string]pairedOptionBulkUpdate)
+	for key, value := range values {
+		spec, ok := findPairedOptionSpec(key)
+		if !ok {
+			continue
+		}
+		update := updates[spec.primaryKey]
+		update.spec = spec
+		if key == spec.primaryKey {
+			update.hasPrimary = true
+			update.primaryValue = value
+		} else {
+			update.hasAlias = true
+			update.aliasValue = value
+		}
+		updates[spec.primaryKey] = update
+	}
+	for key, update := range updates {
+		if update.hasPrimary && update.hasAlias && update.primaryValue != update.aliasValue {
+			return nil, fmt.Errorf("conflicting values for %s and %s", update.spec.primaryKey, update.spec.aliasKey)
+		}
+		if update.hasPrimary {
+			update.value = update.primaryValue
+		} else {
+			update.value = update.aliasValue
+		}
+		if err := update.spec.validate(update.value); err != nil {
+			return nil, err
+		}
+		updates[key] = update
+	}
+	return updates, nil
+}
+
+func savePairedOptionBulkUpdate(tx *gorm.DB, update pairedOptionBulkUpdate) error {
+	if !update.hasPrimary {
+		if err := saveOptionValue(tx, update.spec.primaryKey, update.value); err != nil {
+			return err
+		}
+		return saveOptionValue(tx, update.spec.aliasKey, update.value)
+	}
+	if err := saveOptionValue(tx, update.spec.primaryKey, update.value); err != nil {
+		return err
+	}
+	if update.hasAlias {
+		return saveOptionValue(tx, update.spec.aliasKey, update.value)
+	}
+	var alias Option
+	err := tx.Where(&Option{Key: update.spec.aliasKey}).First(&alias).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	alias.Value = update.value
+	return tx.Save(&alias).Error
+}
+
+func updatePairedOption(spec pairedOptionSpec, key string, value string) error {
+	if err := spec.validate(value); err != nil {
+		return err
+	}
+	pairedOptionMutex.Lock()
+	defer pairedOptionMutex.Unlock()
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if key == spec.aliasKey {
+			if err := saveOptionValue(tx, spec.primaryKey, value); err != nil {
+				return err
+			}
+			return saveOptionValue(tx, spec.aliasKey, value)
+		}
+		if err := saveOptionValue(tx, spec.primaryKey, value); err != nil {
+			return err
+		}
+		var alias Option
+		err := tx.Where(&Option{Key: spec.aliasKey}).First(&alias).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		alias.Value = value
+		return tx.Save(&alias).Error
+	})
+	if err != nil {
+		return err
+	}
+	BumpSyncTopic(SyncTopicOptions)
+	return applyPairedOption(spec, value)
 }
 
 func AllOption() ([]*Option, error) {
@@ -223,6 +392,8 @@ func LoadOptionsFromDatabase() error {
 	defer requestPolicyOptionMutex.Unlock()
 	passkeyOptionMutex.Lock()
 	defer passkeyOptionMutex.Unlock()
+	pairedOptionMutex.Lock()
+	defer pairedOptionMutex.Unlock()
 	options, err := AllOption()
 	if err != nil {
 		return err
@@ -233,7 +404,17 @@ func LoadOptionsFromDatabase() error {
 		}
 	}()
 	passkeyOptions := make(map[string]string)
+	pairedPrimary := make(map[string]*Option)
+	pairedAlias := make(map[string]*Option)
 	for _, option := range options {
+		if spec, ok := findPairedOptionSpec(option.Key); ok {
+			if option.Key == spec.primaryKey {
+				pairedPrimary[spec.primaryKey] = option
+			} else {
+				pairedAlias[spec.primaryKey] = option
+			}
+			continue
+		}
 		if IsPasskeyDomainOption(option.Key) {
 			passkeyOptions[option.Key] = option.Value
 			continue
@@ -243,8 +424,31 @@ func LoadOptionsFromDatabase() error {
 			common.SysLog(common.LogText("failed to update option map: %s", err.Error()))
 		}
 	}
+	for _, spec := range pairedOptionSpecs() {
+		selected := pairedPrimary[spec.primaryKey]
+		if selected == nil {
+			selected = pairedAlias[spec.primaryKey]
+		}
+		if selected == nil {
+			continue
+		}
+		if err := applyPairedOption(spec, selected.Value); err != nil {
+			common.SysLog(common.LogText("failed to update option map: %s", err.Error()))
+		}
+	}
 	applyPasskeyDomainOptions(passkeyOptions)
 	return nil
+}
+
+func pairedOptionSpecs() []pairedOptionSpec {
+	specs := make([]pairedOptionSpec, 0, 2)
+	for _, key := range []string{groupRatioOptionKey, groupGroupRatioOptionKey} {
+		spec, ok := findPairedOptionSpec(key)
+		if ok {
+			specs = append(specs, spec)
+		}
+	}
+	return specs
 }
 
 func SyncOptions(frequency int) {
@@ -266,6 +470,9 @@ func isPrivateChannelOption(key string) bool {
 }
 
 func validateOptionValue(key string, value string) error {
+	if spec, ok := findPairedOptionSpec(key); ok {
+		return spec.validate(value)
+	}
 	if key == billing_setting.GroupContextOption {
 		return billing_setting.ValidateGroupContextPrices(value)
 	}
@@ -408,6 +615,9 @@ func validateOptionValue(key string, value string) error {
 }
 
 func UpdateOption(key string, value string) error {
+	if spec, ok := findPairedOptionSpec(key); ok {
+		return updatePairedOption(spec, key, value)
+	}
 	if key == DailyEggSettingOption {
 		return UpdateOptionsBulk(map[string]string{key: value})
 	}
@@ -451,6 +661,10 @@ func UpdateOption(key string, value string) error {
 // report an option change, so this instance serves the new console content
 // before its next periodic sync.
 func ReloadOptionFromDatabase(key string) {
+	if spec, ok := findPairedOptionSpec(key); ok {
+		reloadPairedOption(spec)
+		return
+	}
 	var option Option
 	if err := DB.Where(&Option{Key: key}).First(&option).Error; err != nil {
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -460,6 +674,25 @@ func ReloadOptionFromDatabase(key string) {
 	}
 	if err := updateOptionMap(key, option.Value); err != nil {
 		common.SysLog(common.LogText("failed to apply reloaded option %s: %s", key, err.Error()))
+	}
+}
+
+func reloadPairedOption(spec pairedOptionSpec) {
+	pairedOptionMutex.Lock()
+	defer pairedOptionMutex.Unlock()
+	var option Option
+	err := DB.Where(&Option{Key: spec.primaryKey}).First(&option).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		err = DB.Where(&Option{Key: spec.aliasKey}).First(&option).Error
+	}
+	if err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			common.SysLog(common.LogText("failed to reload option %s: %s", spec.primaryKey, err.Error()))
+		}
+		return
+	}
+	if err := applyPairedOption(spec, option.Value); err != nil {
+		common.SysLog(common.LogText("failed to apply reloaded option %s: %s", spec.primaryKey, err.Error()))
 	}
 }
 
@@ -477,6 +710,14 @@ func UpdateOptionsBulk(values map[string]string) error {
 			_, err := UpdatePasskeyDomainOptions(values, false, "")
 			return err
 		}
+	}
+	pairedUpdates, err := collectPairedOptionBulkUpdates(values)
+	if err != nil {
+		return err
+	}
+	if len(pairedUpdates) > 0 {
+		pairedOptionMutex.Lock()
+		defer pairedOptionMutex.Unlock()
 	}
 	for key, value := range values {
 		if err := validateOptionValue(key, value); err != nil {
@@ -503,14 +744,17 @@ func UpdateOptionsBulk(values map[string]string) error {
 		}
 	}
 
-	err := DB.Transaction(func(tx *gorm.DB) error {
+	err = DB.Transaction(func(tx *gorm.DB) error {
 		for k, v := range values {
-			option := Option{Key: k}
-			if err := tx.FirstOrCreate(&option, Option{Key: k}).Error; err != nil {
+			if _, ok := findPairedOptionSpec(k); ok {
+				continue
+			}
+			if err := saveOptionValue(tx, k, v); err != nil {
 				return err
 			}
-			option.Value = v
-			if err := tx.Save(&option).Error; err != nil {
+		}
+		for _, update := range pairedUpdates {
+			if err := savePairedOptionBulkUpdate(tx, update); err != nil {
 				return err
 			}
 		}
@@ -521,7 +765,15 @@ func UpdateOptionsBulk(values map[string]string) error {
 	}
 	BumpSyncTopic(SyncTopicOptions)
 	for k, v := range values {
+		if _, ok := findPairedOptionSpec(k); ok {
+			continue
+		}
 		if err := updateOptionMap(k, v); err != nil {
+			return err
+		}
+	}
+	for _, update := range pairedUpdates {
+		if err := applyPairedOption(update.spec, update.value); err != nil {
 			return err
 		}
 	}
@@ -541,6 +793,11 @@ func updateOptionMap(key string, value string) (err error) {
 		delete(common.OptionMap, key)
 		common.OptionMapRWMutex.Unlock()
 		return nil
+	}
+	if spec, ok := findPairedOptionSpec(key); ok {
+		pairedOptionMutex.Lock()
+		defer pairedOptionMutex.Unlock()
+		return applyPairedOption(spec, value)
 	}
 	common.OptionMapRWMutex.Lock()
 	defer common.OptionMapRWMutex.Unlock()
@@ -832,10 +1089,6 @@ func updateOptionMap(key string, value string) (err error) {
 		common.DataExportDefaultTime = value
 	case "ModelRatio":
 		err = ratio_setting.UpdateModelRatioByJSONString(value)
-	case "GroupRatio":
-		err = ratio_setting.UpdateGroupRatioByJSONString(value)
-	case "GroupGroupRatio":
-		err = ratio_setting.UpdateGroupGroupRatioByJSONString(value)
 	case "UserUsableGroups":
 		err = setting.UpdateUserUsableGroupsByJSONString(value)
 	case "CompletionRatio":
