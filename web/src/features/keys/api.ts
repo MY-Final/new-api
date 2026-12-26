@@ -123,9 +123,14 @@ export async function updateApiKeyStatus(
 // Switch only an API key's group, leaving quota, expiry, and limits untouched.
 export async function updateApiKeyGroup(
   id: number,
-  group: string
+  group: string,
+  autoGroups?: string[]
 ): Promise<ApiResponse<ApiKey>> {
-  const res = await api.put('/api/token/?group_only=true', { id, group })
+  const res = await api.put('/api/token/?group_only=true', {
+    id,
+    group,
+    ...(autoGroups !== undefined ? { auto_groups: autoGroups } : {}),
+  })
   return res.data
 }
 

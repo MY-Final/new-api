@@ -229,6 +229,12 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
         (a, b) => groupSuccessRate(b.health) - groupSuccessRate(a.health)
       )
     }
+    const autoIndex = filtered.findIndex((option) => option.value === 'auto')
+    if (autoIndex > 0) {
+      const autoOption = filtered[autoIndex]
+      filtered.splice(autoIndex, 1)
+      filtered.unshift(autoOption)
+    }
     return filtered
   }, [props.options, props.searchValue, activeCategory, ranked])
 
@@ -239,7 +245,7 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
       className={
         batch
           ? 'flex max-h-[min(9rem,22dvh)] shrink-0 flex-wrap gap-1.5 overflow-y-auto p-1'
-          : 'flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain border-b px-2 py-2'
+          : 'flex shrink-0 items-center gap-1.5 overflow-x-auto overscroll-x-contain border-b bg-muted/25 px-2 py-2'
       }
     >
       {[
@@ -269,28 +275,26 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
               : undefined
           }
           className={cn(
-            'group/vendor aria-pressed:border-primary aria-pressed:bg-primary/5 relative gap-1 rounded-lg px-2 text-xs shadow-none focus-visible:ring-inset',
-            batch ? 'h-9 max-w-full gap-1.5' : 'h-14 min-w-24 flex-1 flex-col'
+            'group/vendor aria-pressed:border-primary aria-pressed:bg-primary/10 relative gap-1.5 rounded-full px-2.5 text-xs shadow-none focus-visible:ring-inset',
+            batch ? 'h-9 max-w-full' : 'h-8 flex-none'
           )}
         >
           <span
             aria-hidden='true'
             style={{ color: color || undefined }}
-            className='inline-flex items-center justify-center [&_svg]:size-5!'
+            className={cn(
+              'inline-flex items-center justify-center',
+              batch ? '[&_svg]:size-5!' : '[&_svg]:size-4!'
+            )}
           >
             {name ? (
-              getLobeIcon(icon || name, 20)
+              getLobeIcon(icon || name, batch ? 20 : 16)
             ) : (
-              <LayoutGrid className='size-5' />
+              <LayoutGrid className={batch ? 'size-5' : 'size-4'} />
             )}
           </span>
           <span className='max-w-full truncate'>{name || t('All')}</span>
-          <span
-            className={cn(
-              'bg-muted text-muted-foreground group-aria-pressed/vendor:bg-primary group-aria-pressed/vendor:text-primary-foreground min-w-4 rounded-full px-1 text-[10px] leading-4 tabular-nums',
-              !batch && 'absolute end-1 top-1'
-            )}
-          >
+          <span className='bg-muted text-muted-foreground group-aria-pressed/vendor:bg-primary group-aria-pressed/vendor:text-primary-foreground min-w-4 rounded-full px-1 text-[10px] leading-4 tabular-nums'>
             {formatNumber(count, locale)}
           </span>
         </Button>
@@ -348,7 +352,7 @@ export function ApiKeyGroupOptions(props: ApiKeyGroupOptionsProps) {
                   isAutoOption &&
                     cn(
                       AUTO_GROUP_FRAME_CLASS_NAME,
-                      'border-primary/35 data-[selected=true]:border-primary/55'
+                      'my-1 border-primary/35 data-[selected=true]:border-primary/55'
                     )
                 )}
               >

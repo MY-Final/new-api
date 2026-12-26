@@ -94,7 +94,7 @@ export function GroupHealthBar(props: {
       )}
       <Tooltip open={open} onOpenChange={setOpen}>
         <TooltipTrigger
-          delay={0}
+          delay={500}
           closeOnClick={false}
           render={
             <span
@@ -125,7 +125,7 @@ export function GroupHealthBar(props: {
               <span
                 className={cn(
                   'pointer-events-none w-full',
-                  props.compact ? 'h-2 rounded-[2px]' : 'h-3 rounded-[3px]',
+                  props.compact ? 'h-2 rounded-full' : 'h-2.5 rounded-full',
                   segmentClass(groupHistoryBlock(samples, offset)),
                   open &&
                     active?.offset === offset &&

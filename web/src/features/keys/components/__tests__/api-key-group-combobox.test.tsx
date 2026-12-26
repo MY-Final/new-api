@@ -184,6 +184,29 @@ describe('Group request history', () => {
     expect(screen.getByRole('option')).toHaveTextContent('vip')
   })
 
+  test('pins the auto group to the top even when sorting by success rate', () => {
+    const withAuto: GroupOption[] = [
+      ...measured,
+      {
+        value: 'auto',
+        label: 'auto',
+        desc: 'Automatic routing',
+        ratio: '自动',
+      },
+    ]
+    render(<Harness initialValue='default' options={withAuto} />)
+    fireEvent.click(getTrigger())
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent(
+      'Automatic routing'
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Sort by success rate' })
+    )
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent(
+      'Automatic routing'
+    )
+  })
+
   test('counts actual groups per vendor and keeps automatic routing in All', async () => {
     const auto = { ...options[0], catalog: measured[0].catalog }
     render(<Harness initialValue='auto' options={[auto, ...measured]} />)

@@ -569,6 +569,11 @@ func UpdateToken(c *gin.Context) {
 		if !setTokenGroup(c, cleanToken, token.Group) {
 			return
 		}
+		if token.Group == "auto" && request.AutoGroups.Set {
+			if !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
+				return
+			}
+		}
 	} else {
 		// If you add more fields, please also update token.Update()
 		cleanToken.Name = token.Name

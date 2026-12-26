@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQuery } from '@tanstack/react-query'
 import type { ColumnDef } from '@tanstack/react-table'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -25,9 +26,11 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { useMediaQuery } from '@/hooks'
 import { toIntlLocale } from '@/i18n/languages'
 import { getCurrencyDisplay } from '@/lib/currency'
+import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
+import { getTokenAutoGroups } from '../api'
 import { API_KEY_STATUSES } from '../constants'
 import { useApiKeyGroupOptions } from '../hooks/use-api-key-group-options'
 import type { ApiKey } from '../types'
@@ -50,6 +53,26 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
   const { meta: currency } = getCurrencyDisplay()
   const quotaUnit = currency.kind === 'tokens' ? t('Tokens') : currency.symbol
   const { options: mergedGroupOptions } = useApiKeyGroupOptions()
+  const { data: autoGroupsData } = useQuery({
+    queryKey: ['token-auto-groups'],
+    queryFn: async () => requireServerSuccess(await getTokenAutoGroups()),
+    staleTime: 0,
+  })
+  const maxAutoGroups =
+    Number.isInteger(autoGroupsData?.data?.max_count) &&
+    Number(autoGroupsData?.data?.max_count) > 0
+      ? Number(autoGroupsData?.data?.max_count)
+      : 5
+  const globalAutoGroupOptions = useMemo(() => {
+    const byValue = new Map(
+      mergedGroupOptions.map((option) => [option.value, option])
+    )
+    return (autoGroupsData?.data?.groups ?? []).flatMap((value) => {
+      if (value === 'auto') return []
+      const option = byValue.get(value)
+      return option ? [option] : []
+    })
+  }, [autoGroupsData, mergedGroupOptions])
   const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const justNowLabel = t('Just now')
@@ -167,6 +190,9 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
               originalRatio={option?.originalRatio}
               crossGroupRetry={apiKey.cross_group_retry}
               shouldReduceMotion={shouldReduceMotion}
+              autoGroups={apiKey.auto_groups ?? []}
+              globalAutoGroupOptions={globalAutoGroupOptions}
+              maxAutoGroups={maxAutoGroups}
             />
           )
         },
@@ -259,6 +285,8 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
       quotaUnit,
       now,
       mergedGroupOptions,
+      globalAutoGroupOptions,
+      maxAutoGroups,
       shouldReduceMotion,
       locale,
       justNowLabel,

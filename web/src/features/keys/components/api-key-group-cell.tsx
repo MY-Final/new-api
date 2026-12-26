@@ -22,8 +22,10 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Dialog } from '@/components/dialog'
 import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge } from '@/components/status-badge'
+import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
@@ -39,6 +41,7 @@ import {
   GroupProviderIcons,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
+import { AutoGroupOrderEditor } from './auto-group-order-editor'
 import { GroupRatioBadge, type GroupRatio } from './auto-group-visuals'
 import { GroupHealthBar } from './group-health'
 
@@ -50,6 +53,9 @@ type ApiKeyGroupCellProps = {
   originalRatio?: number | null
   ratio?: GroupRatio
   shouldReduceMotion: boolean
+  autoGroups?: string[]
+  globalAutoGroupOptions?: ApiKeyGroupOption[]
+  maxAutoGroups?: number
 }
 
 export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
@@ -58,6 +64,12 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
   const [open, setOpen] = useState(false)
   const [searchValue, setSearchValue] = useState('')
   const [isSaving, setIsSaving] = useState(false)
+  const [autoDialogOpen, setAutoDialogOpen] = useState(false)
+  const [autoGroups, setAutoGroups] = useState<string[]>([])
+  const [autoGroupsMode, setAutoGroupsMode] = useState<'inherit' | 'custom'>(
+    'inherit'
+  )
+  const maxAutoGroups = props.maxAutoGroups ?? 5
 
   const group = props.group?.trim() || ''
   const isAuto = group === 'auto'
@@ -73,7 +85,19 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
     if (!nextOpen) setSearchValue('')
   }
 
+  const openAutoDialog = () => {
+    const stored = props.autoGroups ?? []
+    setAutoGroups(stored)
+    setAutoGroupsMode(stored.length > 0 ? 'custom' : 'inherit')
+    handleOpenChange(false)
+    setAutoDialogOpen(true)
+  }
+
   const handleSelect = async (nextGroup: string) => {
+    if (nextGroup === 'auto') {
+      openAutoDialog()
+      return
+    }
     handleOpenChange(false)
     if (nextGroup === group) return
 
@@ -83,6 +107,28 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
       if (result.success) {
         toast.success(t(SUCCESS_MESSAGES.API_KEY_GROUP_UPDATED))
         await queryClient.invalidateQueries({ queryKey: ['keys'] })
+      } else {
+        handleServerError(result, t(ERROR_MESSAGES.GROUP_UPDATE_FAILED))
+      }
+    } catch (error) {
+      handleServerError(error, t(ERROR_MESSAGES.UNEXPECTED))
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleSaveAutoGroups = async () => {
+    setIsSaving(true)
+    try {
+      const groups =
+        autoGroupsMode === 'custom'
+          ? autoGroups.slice(0, maxAutoGroups)
+          : []
+      const result = await updateApiKeyGroup(props.apiKeyId, 'auto', groups)
+      if (result.success) {
+        toast.success(t(SUCCESS_MESSAGES.API_KEY_GROUP_UPDATED))
+        await queryClient.invalidateQueries({ queryKey: ['keys'] })
+        setAutoDialogOpen(false)
       } else {
         handleServerError(result, t(ERROR_MESSAGES.GROUP_UPDATE_FAILED))
       }
@@ -106,7 +152,8 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
   }
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <>
+      <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
           <button
@@ -179,7 +226,51 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
           searchValue={searchValue}
           onSearchValueChange={setSearchValue}
         />
-      </PopoverContent>
-    </Popover>
+        </PopoverContent>
+      </Popover>
+      <Dialog
+        open={autoDialogOpen}
+        onOpenChange={(next) => {
+          if (!isSaving) setAutoDialogOpen(next)
+        }}
+        title={t('Auto group order')}
+        description={t('Choose and order the groups this API key will try.')}
+        contentClassName='sm:max-w-xl'
+        footer={
+          <>
+            <Button
+              type='button'
+              variant='outline'
+              disabled={isSaving}
+              onClick={() => setAutoDialogOpen(false)}
+            >
+              {t('Cancel')}
+            </Button>
+            <Button
+              type='button'
+              disabled={
+                isSaving ||
+                (autoGroupsMode === 'custom' && autoGroups.length === 0)
+              }
+              onClick={handleSaveAutoGroups}
+            >
+              {t('Confirm')}
+            </Button>
+          </>
+        }
+      >
+        <AutoGroupOrderEditor
+          value={autoGroups}
+          mode={autoGroupsMode}
+          options={props.options}
+          globalOptions={props.globalAutoGroupOptions ?? []}
+          maxCount={maxAutoGroups}
+          onChange={(value) => {
+            setAutoGroupsMode(value.mode)
+            setAutoGroups(value.groups.slice(0, maxAutoGroups))
+          }}
+        />
+      </Dialog>
+    </>
   )
 }

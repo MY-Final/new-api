@@ -60,6 +60,7 @@ function renderCell(props: {
   ratio?: number | string
   crossGroupRetry?: boolean
   shouldReduceMotion?: boolean
+  autoGroups?: string[]
 }) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -75,6 +76,11 @@ function renderCell(props: {
           ratio={props.ratio}
           crossGroupRetry={props.crossGroupRetry ?? false}
           shouldReduceMotion={props.shouldReduceMotion ?? false}
+          autoGroups={props.autoGroups}
+          maxAutoGroups={5}
+          globalAutoGroupOptions={groupOptions.filter(
+            (option) => option.value !== 'auto'
+          )}
         />
       </I18nextProvider>
     </QueryClientProvider>
@@ -217,6 +223,30 @@ describe('API key group table cell', () => {
       expect(put).toHaveBeenCalledWith('/api/token/?group_only=true', {
         id: 7,
         group: 'default',
+      })
+    )
+    put.mockRestore()
+  })
+
+  test('configures the auto group order when auto is selected from the list', async () => {
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    renderCell({ group: 'vip', ratio: 3, autoGroups: ['default'] })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change group' }))
+    fireEvent.click(getCommandItem('Automatic routing'))
+    expect(screen.getByText('Auto group order')).toBeInTheDocument()
+    expect(
+      screen.getByText('Choose and order the groups this API key will try.')
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith('/api/token/?group_only=true', {
+        id: 7,
+        group: 'auto',
+        auto_groups: ['default'],
       })
     )
     put.mockRestore()
