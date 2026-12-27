@@ -343,7 +343,8 @@ it.each([
       summary
     )
     expect(Boolean(screen.queryByText('Pre-relay'))).toBe(admin && summary)
-    for (const label of ['Upload', 'Gateway', 'Upstream']) {
+    expect(Boolean(screen.queryByText('Upload'))).toBe(false)
+    for (const label of ['Gateway', 'Upstream']) {
       expect(Boolean(screen.queryByText(label))).toBe(stages)
     }
   }

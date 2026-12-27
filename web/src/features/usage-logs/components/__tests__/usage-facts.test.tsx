@@ -247,6 +247,41 @@ const measuredTiming = {
   },
 }
 
+test('excludes client upload from total and pre-relay timing', () => {
+  const timing = {
+    offsets_from: 'request_entry',
+    attempt: 1,
+    request_body_ms: 6000,
+    request_body_completed_ms: 7000,
+    relay_start_ms: 7050,
+    upstream_request_ms: 7200,
+    first_output_received_ms: 10200,
+    response_completed_ms: 19250,
+  }
+  const view = render(
+    <TimingMetricsCell
+      isAdmin
+      isStream
+      useTimeSec={19}
+      completionTokens={121}
+      other={{ timing }}
+    />
+  )
+  // Entry-relative response_completed_ms (19.25s) minus client upload (7s).
+  expect(rowValue('Total time')).toBe('12.25s')
+  expect(rowValue('Pre-relay')).toBe('50ms')
+  view.rerender(
+    <TimingMetricsCell
+      isAdmin={false}
+      isStream
+      useTimeSec={19}
+      completionTokens={121}
+      other={{ total_time_ms: 12250, timing }}
+    />
+  )
+  expect(rowValue('Duration')).toBe('12.25s')
+})
+
 test('shows upstream SSE latency separately from content TTFT', () => {
   render(
     <TimingMetricsCell
@@ -384,9 +419,9 @@ test('admin timing has two independent columns and self view only has the summar
   const cells = screen.getAllByRole('cell')
   expect(cells).toHaveLength(2)
   expect(cells[0]).toHaveTextContent(
-    'First token3sTotal time12.25sPre-relay7.08s'
+    'First token3sTotal time12.25sPre-relay55ms'
   )
-  expect(cells[1]).toHaveTextContent('Upload6sGateway128msUpstream2.87s')
+  expect(cells[1]).toHaveTextContent('Gateway128msUpstream2.87s')
   view.rerender(<TimingColumns admin={false} other={measuredTiming} />)
   expect(screen.getAllByRole('columnheader')).toHaveLength(1)
   expect(screen.getByRole('cell').textContent).toBe(
@@ -451,26 +486,33 @@ test('admin stream details retain the summary, stages and raw timestamps', () =>
   expect(rowValue('First token')).toBe('3s')
   expect(rowValue('First response')).toBe('8s')
   expect(rowValue('First output written')).toBe('11.1s')
-  expect(rowValue('Upload')).toBe('6s')
+  expect(rowValue('Request body read')).toBe('6.0s')
   expect(rowValue('Gateway')).toBe('128ms')
   expect(rowValue('Upstream')).toBe('2.87s')
+  expect(screen.queryByText('Upload')).not.toBeInTheDocument()
   expect(
     screen.getByText(
       'First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.'
     )
   ).toBeInTheDocument()
-  expect(rowValue('Pre-relay')).toBe('7.08s')
+  expect(
+    screen.getByText(
+      'Total time excludes client upload time. Gateway measures handling after the complete request body is read. Upstream ends at the first output or response.'
+    )
+  ).toBeInTheDocument()
+  expect(rowValue('Pre-relay')).toBe('55ms')
   client.clear()
 })
 
 test('admin details show the first output breakdown', () => {
   const client = renderDetails(measuredTiming, 0, true)
   expect(screen.queryByText('First token')).not.toBeInTheDocument()
-  expect(rowValue('Upload')).toBe('6s')
+  expect(rowValue('Request body read')).toBe('6.0s')
   expect(rowValue('Gateway')).toBe('128ms')
   expect(rowValue('Upstream')).toBe('2.87s')
+  expect(screen.queryByText('Upload')).not.toBeInTheDocument()
   expect(rowValue('Total time')).toBe('12.25s')
-  expect(rowValue('Pre-relay')).toBe('7.08s')
+  expect(rowValue('Pre-relay')).toBe('55ms')
   expect(screen.queryByText('Channel selection')).not.toBeInTheDocument()
   client.clear()
 })
@@ -490,7 +532,7 @@ test('an upstream retry does not attribute earlier attempts to gateway time', ()
       }}
     />
   )
-  expect(screen.getByText('Upload').parentElement).toHaveTextContent('0ms')
+  expect(screen.queryByText('Upload')).not.toBeInTheDocument()
   expect(screen.queryByText('Gateway')).not.toBeInTheDocument()
   expect(screen.queryByText('Upstream')).not.toBeInTheDocument()
 })
@@ -513,7 +555,7 @@ test('admin details fall back to the first response when no output was written',
     0,
     true
   )
-  expect(rowValue('Upload')).toBe('12ms')
+  expect(screen.queryByText('Upload')).not.toBeInTheDocument()
   expect(rowValue('Gateway')).toBe('18ms')
   expect(rowValue('Upstream')).toBe('85ms')
   client.clear()

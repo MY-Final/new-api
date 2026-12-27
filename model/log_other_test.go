@@ -81,6 +81,7 @@ func TestLogOtherExposesPublicTimingForUsers(t *testing.T) {
 		"first_response_ms":        100.0,
 		"first_output_received_ms": 95.0,
 		"first_output_written_ms":  97.0,
+		"response_completed_ms":    200.0,
 		"request_body_bytes":       1000,
 		"token_estimate_ms":        3.0,
 	}))
@@ -95,7 +96,8 @@ func TestLogOtherExposesPublicTimingForUsers(t *testing.T) {
 			"upstream_request_ms": 20.0,
 			"first_response_ms": 100.0,
 			"first_output_received_ms": 95.0,
-			"first_output_written_ms": 97.0
+			"first_output_written_ms": 97.0,
+			"response_completed_ms": 200.0
 		}
 	}`, formatted)
 }

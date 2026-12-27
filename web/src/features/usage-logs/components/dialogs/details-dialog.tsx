@@ -669,10 +669,7 @@ function RequestTimingDetails(props: {
   ]
   const durations: [string, number | undefined][] = [
     ...milestones,
-    [
-      t('Request body read'),
-      breakdown.length === 0 ? stages?.request_body_ms : undefined,
-    ],
+    [t('Request body read'), stages?.request_body_ms],
     [t('JSON validation'), stages?.request_body_json_ms],
     [t('Channel selection'), stages?.channel_select_ms],
     [t('Token estimation'), stages?.token_estimate_ms],
@@ -701,7 +698,7 @@ function RequestTimingDetails(props: {
       {breakdown.length > 0 && (
         <p className='text-muted-foreground text-xs'>
           {t(
-            'Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.'
+            'Total time excludes client upload time. Gateway measures handling after the complete request body is read. Upstream ends at the first output or response.'
           )}
         </p>
       )}

@@ -406,7 +406,7 @@ data: {"type":"response.completed","response":{"status":"completed","usage":{"in
 			assert.Equal(t, gjson.Number, timing.Get(field).Type, field)
 		}
 		assert.True(t, gjson.Get(record.Other, "frt").Exists())
-		assert.Equal(t, timing.Get("response_completed_ms").Float(), gjson.Get(record.Other, "total_time_ms").Float())
+		assert.InDelta(t, timing.Get("response_completed_ms").Float()-timing.Get("request_body_completed_ms").Float(), gjson.Get(record.Other, "total_time_ms").Float(), 0.000001)
 		assert.Equal(t, timing.Get("relay_start_ms").Float(), gjson.Get(record.Other, "relay_start_ms").Float())
 		assert.Equal(t, timing.Get("first_output_written_ms").Float(), gjson.Get(record.Other, "first_output_ms").Float())
 		assert.Equal(t, timing.Get("first_response_ms").Float(), gjson.Get(record.Other, "first_response_ms").Float())

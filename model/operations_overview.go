@@ -77,19 +77,27 @@ type operationTiming struct {
 }
 
 type operationResponseTiming struct {
-	Elapsed     float64 `json:"elapsed_at_log_ms"`
-	Completed   float64 `json:"response_completed_ms"`
-	FirstOutput float64 `json:"first_output_received_ms"`
+	Elapsed       float64 `json:"elapsed_at_log_ms"`
+	Completed     float64 `json:"response_completed_ms"`
+	BodyCompleted float64 `json:"request_body_completed_ms"`
+	FirstOutput   float64 `json:"first_output_received_ms"`
 }
 
+// durationMS returns the gateway handling time: from the complete request
+// body being read to the response completing. Client upload time is excluded.
 func (timing operationResponseTiming) durationMS(seconds int) float64 {
+	var total float64
 	if timing.Completed > 0 {
-		return timing.Completed
+		total = timing.Completed
+	} else if timing.Elapsed > 0 {
+		total = timing.Elapsed
+	} else {
+		return float64(seconds) * 1000
 	}
-	if timing.Elapsed > 0 {
-		return timing.Elapsed
+	if timing.BodyCompleted > 0 && timing.BodyCompleted <= total {
+		total -= timing.BodyCompleted
 	}
-	return float64(seconds) * 1000
+	return total
 }
 
 func getOperationsOverview(filter LogAnalysisFilter, trend []LogAnalysisTrendPoint, now int64) (*OperationsOverview, error) {
@@ -149,14 +157,26 @@ func getOperationsOverview(filter LogAnalysisFilter, trend []LogAnalysisTrendPoi
 			if ttft, ok := meta.TimeToFirstTokenMS(); ok {
 				firstTokens = append(firstTokens, ttft)
 			}
-			// Subtract an offset on the duration's clock, never the body-relative TTFT.
+			// Output speed runs from the first output to the response end on the
+			// entry-relative clock, never on the upload-excluding duration.
+			endMS := meta.Admin.Timing.Completed
+			if endMS <= 0 {
+				endMS = meta.Admin.Timing.Elapsed
+			}
+			if endMS <= 0 {
+				endMS = float64(seconds) * 1000
+			}
 			first := meta.Admin.Timing.FirstOutput
 			if first <= 0 {
 				first = meta.FirstResponse
 			}
 			if first > 0 {
-				ms -= first
+				endMS -= first
 			}
+			if tokens > 0 && endMS > 0 {
+				speeds = append(speeds, float64(tokens)*1000/endMS)
+			}
+			continue
 		}
 		if tokens > 0 && ms > 0 {
 			speeds = append(speeds, float64(tokens)*1000/ms)

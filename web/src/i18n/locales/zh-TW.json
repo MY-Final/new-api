@@ -9156,7 +9156,7 @@
     "Upload a single service account JSON file": "上傳單個服務賬號 JSON 檔案",
     "Upload file": "上傳檔案",
     "Upload files": "上傳檔案",
-    "Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.": "上傳指本站讀取請求本文的時間，本站耗時已扣除上傳和上游耗時。上游從發出請求算到收到首個有效輸出或首次回應。",
+    "Total time excludes client upload time. Gateway measures handling after the complete request body is read. Upstream ends at the first output or response.": "總耗時不含用戶端上傳時間。本站耗時從讀完請求本文後開始計算。上游從發出請求算到收到首個有效輸出或首次回應。",
     "Upload multiple JSON files in batch modes": "大量模式下可上傳多個 JSON 檔案",
     "Upload new plugin version": "上傳外掛新版本",
     "Upload new version": "上傳新版本",

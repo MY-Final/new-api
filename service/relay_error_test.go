@@ -427,6 +427,7 @@ func TestAppendRelayLogAdminInfoPublishesTimingStages(t *testing.T) {
 		"first_response_ms":        100.0,
 		"first_output_received_ms": 95.0,
 		"first_output_written_ms":  97.0,
+		"response_completed_ms":    200.0,
 	}, publicTiming)
 	assert.NotContains(t, publicTiming, "channel_id")
 }

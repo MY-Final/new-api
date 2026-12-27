@@ -9156,7 +9156,7 @@
     "Upload a single service account JSON file": "単一のサービスアカウントJSONファイルをアップロードする",
     "Upload file": "ファイルをアップロード",
     "Upload files": "ファイルをアップロード",
-    "Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.": "アップロードはゲートウェイがリクエスト本文を読み取る時間です。ゲートウェイの処理時間にはアップロードと上流の処理時間を含みません。上流の時間はリクエスト送信から最初の出力または応答を受け取るまでです。",
+    "Total time excludes client upload time. Gateway measures handling after the complete request body is read. Upstream ends at the first output or response.": "合計時間にはクライアントのアップロード時間は含まれません。ゲートウェイの処理時間はリクエスト本文の読み取り完了後から計算します。上流の時間はリクエスト送信から最初の出力または応答を受け取るまでです。",
     "Upload multiple JSON files in batch modes": "バッチモードで複数のJSONファイルをアップロードする",
     "Upload new plugin version": "プラグインの新バージョンをアップロード",
     "Upload new version": "新バージョンをアップロード",

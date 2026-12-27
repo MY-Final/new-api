@@ -9156,7 +9156,7 @@
     "Upload a single service account JSON file": "Télécharger un seul fichier JSON de compte de service",
     "Upload file": "Téléverser un fichier",
     "Upload files": "Téléverser des fichiers",
-    "Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.": "Le téléversement mesure le temps de lecture du corps de la requête par la passerelle. Le temps de la passerelle exclut le téléversement et le temps en amont. Le temps en amont va de l’envoi de la requête à la première sortie ou réponse.",
+    "Total time excludes client upload time. Gateway measures handling after the complete request body is read. Upstream ends at the first output or response.": "Le temps total exclut le téléversement côté client. Le temps de la passerelle couvre le traitement après la lecture complète du corps de la requête. Le temps en amont va de l’envoi de la requête à la première sortie ou réponse.",
     "Upload multiple JSON files in batch modes": "Télécharger plusieurs fichiers JSON en mode batch",
     "Upload new plugin version": "Importer une nouvelle version du plugin",
     "Upload new version": "Importer une nouvelle version",

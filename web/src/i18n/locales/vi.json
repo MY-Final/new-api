@@ -9156,7 +9156,7 @@
     "Upload a single service account JSON file": "Tải lên một tệp JSON tài khoản dịch vụ",
     "Upload file": "Tải tệp lên",
     "Upload files": "Tải tệp lên",
-    "Upload measures request body reading at the gateway. Gateway excludes upload and upstream time. Upstream ends at the first output or response.": "Thời gian tải lên là thời gian cổng đọc nội dung yêu cầu. Thời gian xử lý tại cổng không bao gồm thời gian tải lên và thời gian ở thượng nguồn. Thời gian ở thượng nguồn được tính từ lúc gửi yêu cầu đến khi nhận được đầu ra hoặc phản hồi đầu tiên.",
+    "Total time excludes client upload time. Gateway measures handling after the complete request body is read. Upstream ends at the first output or response.": "Tổng thời gian không bao gồm thời gian tải lên từ máy khách. Thời gian xử lý tại cổng được tính từ khi đọc xong nội dung yêu cầu. Thời gian ở thượng nguồn được tính từ lúc gửi yêu cầu đến khi nhận được đầu ra hoặc phản hồi đầu tiên.",
     "Upload multiple JSON files in batch modes": "Tải lên nhiều tệp JSON trong chế độ hàng loạt",
     "Upload new plugin version": "Tải phiên bản plugin mới",
     "Upload new version": "Tải phiên bản mới",

@@ -528,7 +528,7 @@ func TestDashboardOverview(t *testing.T) {
 			require.NoError(t, db.Create(&[]Token{{UserId: 1, Key: "a"}, {UserId: 2, Key: "b", ExpiredTime: now - 10}}).Error)
 			require.NoError(t, db.Create(&Channel{Name: "one", Status: common.ChannelStatusEnabled}).Error)
 			require.NoError(t, LOG_DB.Create(&[]Log{
-				{CreatedAt: now, UserId: 1, Type: LogTypeConsume, ModelName: "one", PromptTokens: 100, CompletionTokens: 8, Quota: 20, Other: `{"usage_semantic":"anthropic","cache_tokens":20,"billing_source":"wallet","admin_info":{"timing":{"response_completed_ms":350.5},"billing_detail":{"upstream_cost_quota":0,"original_quota":40}}}`},
+				{CreatedAt: now, UserId: 1, Type: LogTypeConsume, ModelName: "one", PromptTokens: 100, CompletionTokens: 8, Quota: 20, Other: `{"usage_semantic":"anthropic","cache_tokens":20,"billing_source":"wallet","admin_info":{"timing":{"response_completed_ms":350.5,"request_body_completed_ms":100.5},"billing_detail":{"upstream_cost_quota":0,"original_quota":40}}}`},
 				{CreatedAt: now, UserId: 2, Type: LogTypeConsume, ModelName: "two", UseTime: 1, Quota: 5},
 				{CreatedAt: now, UserId: 1, Type: LogTypeError, UseTime: 3},
 				{CreatedAt: now, UserId: 1, Type: LogTypeError, ModelName: "one", UseTime: 20, Other: `{"billing_source":"wallet","admin_info":{"failed_usage":{"input_tokens":120},"billing_detail":{"upstream_cost_quota":9.25}}}`},
@@ -541,7 +541,8 @@ func TestDashboardOverview(t *testing.T) {
 			assert.EqualValues(t, 1, stats.RPM)
 			assert.EqualValues(t, 108, stats.TPM)
 			require.NotNil(t, stats.AverageMS)
-			assert.Equal(t, 350.5, *stats.AverageMS)
+			// Client upload (request_body_completed_ms) is excluded: 350.5 - 100.5.
+			assert.Equal(t, 250.0, *stats.AverageMS)
 			require.Len(t, personal, 1)
 			assert.EqualValues(t, 120, personal[0].Input)
 			assert.EqualValues(t, 128, personal[0].TokenUsed)
@@ -672,7 +673,7 @@ func TestLogAnalysisOperations(t *testing.T) {
 			assert.Equal(t, map[TaskStatus]int64{TaskStatusQueued: 1, TaskStatusInProgress: 1}, tasks)
 			now := time.Now().Unix()
 			require.NoError(t, db.Create(&[]Log{
-				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, CompletionTokens: 20, Other: `{"ttft_ms":30,"frt":100,"timing":{"request_body_completed_ms":170},"admin_info":{"use_channel":["1","1","2"],"timing":{"first_output_received_ms":200,"response_completed_ms":1200}}}`},
+				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, CompletionTokens: 20, Other: `{"ttft_ms":30,"frt":100,"timing":{"request_body_completed_ms":170},"admin_info":{"use_channel":["1","1","2"],"timing":{"first_output_received_ms":200,"response_completed_ms":1200,"request_body_completed_ms":170}}}`},
 				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", UseTime: 2, CompletionTokens: 10},
 				{CreatedAt: now, Type: LogTypeError, Group: "pool", ChannelId: 2, Other: `{"status_code":529}`},
 				{CreatedAt: now, Type: LogTypeError, Group: "pool", ChannelId: 2, Other: `{"status_code":502}`},
@@ -694,7 +695,9 @@ func TestLogAnalysisOperations(t *testing.T) {
 			require.NotNil(t, ops.TTFT)
 			assert.Equal(t, 30.0, ops.TTFT.P99)
 			assert.Equal(t, 2000.0, ops.Duration.P99)
-			assert.Equal(t, 1600.0, ops.Duration.Avg)
+			// Upload time is excluded: (1200 - 170 + 2000) / 2.
+			assert.Equal(t, 1515.0, ops.Duration.Avg)
+			// Output speed still runs from the first output to the response end.
 			assert.Equal(t, 12.5, ops.OutputTPS.Avg)
 			filter.ChannelID = 3
 			empty, err := GetLogAnalysis(filter)

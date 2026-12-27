@@ -239,6 +239,7 @@ func PublicTimingSnapshot(timing map[string]any) map[string]any {
 		"first_response_ms",
 		"first_output_received_ms",
 		"first_output_written_ms",
+		"response_completed_ms",
 	}
 	publicTiming := make(map[string]any, len(keys))
 	for _, key := range keys {

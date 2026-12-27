@@ -82,16 +82,30 @@ export function getLogTiming(other: LogOtherData | null | undefined) {
   ) {
     ttft = received - bodyDone
   }
-  const total =
+  // Gateway handling time starts once the client upload has finished. Raw
+  // entry-relative milestones are adjusted here so historical logs are fixed
+  // too; new logs already store total_time_ms on the upload-excluding clock.
+  const entryCompleted =
     measuredTime(stages?.response_completed_ms) ??
-    measuredTime(other?.total_time_ms) ??
     measuredTime(stages?.elapsed_at_log_ms)
+  let total = measuredTime(other?.total_time_ms)
+  if (entryCompleted != null) {
+    total =
+      bodyDone != null && entryCompleted >= bodyDone
+        ? entryCompleted - bodyDone
+        : entryCompleted
+  }
+  const beforeRelayRaw =
+    measuredTime(other?.relay_start_ms) ??
+    measuredTime(stages?.relay_start_ms)
+  const beforeRelay =
+    beforeRelayRaw != null && bodyDone != null && beforeRelayRaw >= bodyDone
+      ? beforeRelayRaw - bodyDone
+      : beforeRelayRaw
   return {
     stages,
     total,
-    beforeRelay:
-      measuredTime(other?.relay_start_ms) ??
-      measuredTime(stages?.relay_start_ms),
+    beforeRelay,
     firstResponse:
       measuredTime(other?.first_response_ms) ??
       measuredTime(stages?.first_response_ms),
@@ -113,29 +127,23 @@ export function formatTimingBreakdown(
   const upload = measuredTime(timing.request_body_ms)
   const relay = measuredTime(timing.relay_start_ms)
   const bodyDone = measuredTime(timing.request_body_completed_ms)
+  // Legacy logs lack the body completion instant; their upload duration is
+  // the closest available boundary. Upload itself is not a stage of the total.
+  const boundary = bodyDone ?? upload
   // Some URL-routed requests read the body after entering the relay.
-  if (upload == null || relay == null || upload > (bodyDone ?? relay)) return []
+  if (boundary == null || relay == null || boundary > relay) return []
 
-  const stages = [
-    { label: t('Upload'), value: formatStageTime(upload, locale) },
-  ]
   const start = measuredTime(timing.upstream_request_ms)
-  if (
-    timing.attempt !== 1 ||
-    start == null ||
-    start < relay ||
-    start < (bodyDone ?? upload)
-  ) {
-    return stages
+  if (timing.attempt !== 1 || start == null || start < relay || start < boundary) {
+    return []
   }
 
+  const stages = [
+    { label: t('Gateway'), value: formatStageTime(start - boundary, locale) },
+  ]
   const received =
     measuredTime(timing.first_output_received_ms) ??
     measuredTime(timing.first_response_ms)
-  stages.push({
-    label: t('Gateway'),
-    value: formatStageTime(start - (bodyDone ?? upload), locale),
-  })
   if (received != null && received >= start) {
     stages.push({
       label: t('Upstream'),
