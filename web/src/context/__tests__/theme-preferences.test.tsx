@@ -29,7 +29,7 @@ import { initializeFrontendCache } from '@/lib/frontend-cache'
 
 const savedPreferences = {
   'newapi:theme:v1:mode': 'dark',
-  'newapi:theme:v1:preset': 'rose-garden',
+  'newapi:theme:v2:preset': 'rose-garden',
   'newapi:theme:v1:font': 'serif',
   'newapi:theme:v1:radius': 'lg',
   'newapi:theme:v1:scale': 'sm',
@@ -119,11 +119,13 @@ afterEach(() => {
 })
 
 describe('theme preference persistence', () => {
-  it('restores Monochrome without overriding an explicit radius preference', () => {
-    localStorage.setItem('newapi:theme:v1:preset', 'iris')
+  it('replaces legacy presets with Monochrome while retaining dark mode and radius', () => {
+    localStorage.setItem('newapi:theme:v1:preset', 'rose-garden')
+    localStorage.setItem('newapi:theme:v1:mode', 'dark')
     localStorage.setItem('newapi:theme:v1:radius', 'lg')
     render(<ThemeFixture />)
 
+    expect(document.documentElement).toHaveClass('dark')
     expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
     expect(document.body).toHaveAttribute('data-theme-radius', 'lg')
   })
@@ -139,6 +141,7 @@ describe('theme preference persistence', () => {
   })
 
   it('restores the basketball preset after remounting and returns to Monochrome on reset', async () => {
+    localStorage.setItem('newapi:theme:v1:preset', 'rose-garden')
     const user = userEvent.setup()
     const first = render(<ThemeFixture />)
 
@@ -147,12 +150,12 @@ describe('theme preference persistence', () => {
     render(<ThemeFixture />)
 
     expect(document.body).toHaveAttribute('data-theme-preset', 'basketball')
-    expect(localStorage.getItem('newapi:theme:v1:preset')).toBe('basketball')
+    expect(localStorage.getItem('newapi:theme:v2:preset')).toBe('basketball')
 
     await user.click(screen.getByRole('button', { name: 'Reset' }))
 
     expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
-    expect(localStorage.getItem('newapi:theme:v1:preset')).toBeNull()
+    expect(localStorage.getItem('newapi:theme:v2:preset')).toBeNull()
   })
 
   it('starts with defaults when only shared legacy theme cookies exist', () => {

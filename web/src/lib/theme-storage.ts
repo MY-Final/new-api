@@ -18,7 +18,8 @@ For commercial licensing, please contact support@quantumnous.com
 */
 export const THEME_STORAGE_KEYS = {
   mode: 'newapi:theme:v1:mode',
-  preset: 'newapi:theme:v1:preset',
+  // Start everyone on Monochrome once, without resetting other preferences.
+  preset: 'newapi:theme:v2:preset',
   font: 'newapi:theme:v1:font',
   radius: 'newapi:theme:v1:radius',
   scale: 'newapi:theme:v1:scale',
