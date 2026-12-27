@@ -128,7 +128,7 @@ export function LatencyTrendChart(props: {
           title: { value: (d: { time: string }) => d.time },
           content: [
             {
-              key: t('Upstream response'),
+              key: t('First token'),
               value: (d: { ttft: number }) => `${Math.round(d.ttft)} ms`,
             },
           ],

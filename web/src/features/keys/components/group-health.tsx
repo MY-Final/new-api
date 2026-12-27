@@ -86,7 +86,7 @@ export function GroupHealthBar(props: {
           {score}
           {firstToken != null && firstToken > 0 && (
             <span>
-              {t('Upstream response')} {formatLatency(firstToken)}
+              {t('First token')} {formatLatency(firstToken)}
             </span>
           )}
           <span>{sampleLabel}</span>

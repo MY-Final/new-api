@@ -257,8 +257,8 @@ test('shows upstream SSE latency separately from content TTFT', () => {
       other={{ upstream_sse_ms: 4500, ttft_ms: 18030 }}
     />
   )
-  expect(rowValue('Upstream response')).toBe('4.5s')
-  expect(screen.queryByText('First token')).not.toBeInTheDocument()
+  expect(rowValue('First token')).toBe('4.5s')
+  expect(screen.queryByText('Upstream response')).not.toBeInTheDocument()
 })
 
 test('uses a standalone public TTFT without relabeling it as a first response', () => {
