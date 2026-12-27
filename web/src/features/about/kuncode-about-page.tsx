@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { KunCodeCourt, KunCodeMotif } from '@/components/kuncode-court'
@@ -61,7 +61,7 @@ export function KunCodeAboutPage() {
   const avatarRef = useRef<HTMLSpanElement>(null)
   const dustTimerRef = useRef<number>(undefined)
   const performingRef = useRef(false)
-  const currentYear = new Date().getFullYear()
+  const [currentYear] = useState(() => new Date().getFullYear())
 
   useEffect(() => {
     return () => window.clearTimeout(dustTimerRef.current)
@@ -149,7 +149,7 @@ export function KunCodeAboutPage() {
             <div className='text-muted-foreground mt-8 space-y-6 text-base leading-8 md:text-lg'>
               <p>
                 {t(
-                  'Many people ask me how many people are behind KunCode. I can only say: "It has always been just me."'
+                  'Many people ask me how many people are behind KunRouter. I can only say: "It has always been just me."'
                 )}
               </p>
               <p>
@@ -170,7 +170,7 @@ export function KunCodeAboutPage() {
             type='button'
             variant='ghost'
             onClick={performShoulderBump}
-            aria-label={t('Trigger the KunCode shoulder bump animation')}
+            aria-label={t('Trigger the KunRouter shoulder bump animation')}
             className='border-foreground bg-card hover:bg-card relative mx-auto h-[22rem] w-full max-w-md overflow-hidden rounded-[3rem] border-4 shadow-[20px_20px_0_var(--practice-highlight)] transition-shadow active:translate-x-2 active:translate-y-2 active:shadow-[10px_10px_0_var(--practice-highlight)]'
           >
             <span
@@ -201,7 +201,7 @@ export function KunCodeAboutPage() {
           </Button>
         </section>
 
-        <section aria-label={t('KunCode practice pillars')}>
+        <section aria-label={t('KunRouter practice pillars')}>
           <div className='grid gap-6 md:grid-cols-2 md:gap-8'>
             {PRACTICE_PILLARS.map((pillar) => (
               <article
@@ -237,7 +237,7 @@ export function KunCodeAboutPage() {
           </h2>
           <p className='mx-auto mt-5 max-w-2xl text-base leading-8 text-white/75 md:text-lg'>
             {t(
-              'I am ready. Are you ready to connect to KunCode? Let us bring the stage to life.'
+              'I am ready. Are you ready to connect to KunRouter? Let us bring the stage to life.'
             )}
           </p>
           <Button
@@ -250,7 +250,7 @@ export function KunCodeAboutPage() {
         </section>
 
         <p className='text-muted-foreground mt-20 text-center text-xs font-semibold tracking-wide'>
-          {t('© {{year}} KunCode Practice Studio · Keep practicing', {
+          {t('© {{year}} KunRouter Practice Studio · Keep practicing', {
             year: currentYear,
           })}
         </p>

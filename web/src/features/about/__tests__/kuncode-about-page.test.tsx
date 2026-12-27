@@ -80,12 +80,12 @@ function setReducedMotion(matches: boolean) {
   )
 }
 
-describe('KunCode about page', () => {
+describe('KunRouter about page', () => {
   it('keeps the suspenders stage artwork large instead of using the default button icon size', async () => {
     await renderAboutPage()
 
     const stage = screen.getByRole('button', {
-      name: 'Trigger the KunCode shoulder bump animation',
+      name: 'Trigger the KunRouter shoulder bump animation',
     })
     const artwork = within(stage).getByRole('img', { hidden: true })
 
@@ -94,6 +94,8 @@ describe('KunCode about page', () => {
 
   it('renders the studio story, practice pillars, and keys call to action', async () => {
     await renderAboutPage()
+    expect(screen.getByText(/connect to KunRouter/)).toBeInTheDocument()
+    expect(screen.getByText(/KunRouter Practice Studio/)).toBeInTheDocument()
 
     expect(
       screen.getByRole('heading', { name: 'A studio of one' })
@@ -114,7 +116,7 @@ describe('KunCode about page', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Trigger the KunCode shoulder bump animation',
+        name: 'Trigger the KunRouter shoulder bump animation',
       })
     )
 
@@ -128,7 +130,7 @@ describe('KunCode about page', () => {
 
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Trigger the KunCode shoulder bump animation',
+        name: 'Trigger the KunRouter shoulder bump animation',
       })
     )
 
