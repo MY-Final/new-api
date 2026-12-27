@@ -34,7 +34,38 @@ type relayTiming struct {
 }
 
 type exchangeTiming struct {
-	connected, written, firstByte time.Time
+	connected, written, firstByte, firstSSE time.Time
+}
+
+func (exchange *exchangeTiming) sseLatency() (time.Duration, bool) {
+	if exchange == nil || exchange.written.IsZero() || exchange.firstSSE.Before(exchange.written) {
+		return 0, false
+	}
+	return exchange.firstSSE.Sub(exchange.written), true
+}
+
+// StreamResponseLatency uses content TTFT for transports without SSE timing.
+func (info *RelayInfo) StreamResponseLatency() (time.Duration, bool) {
+	if info == nil || !info.IsStream {
+		return 0, false
+	}
+	timing := info.relayTimingState()
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	if elapsed, ok := timing.exchange.sseLatency(); ok {
+		return elapsed, true
+	}
+	return timing.timeToFirstToken()
+}
+
+// MarkFirstSSEReceivedAt records the first data line, including metadata events.
+func (info *RelayInfo) MarkFirstSSEReceivedAt(at time.Time) {
+	timing := info.relayTimingState()
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	if exchange := timing.exchange; exchange != nil && exchange.firstSSE.IsZero() {
+		exchange.firstSSE = at
+	}
 }
 
 func (info *RelayInfo) RecordTokenCache(textBytes, cachedBytes int) {
@@ -263,6 +294,9 @@ func (info *RelayInfo) TimingSnapshot() map[string]any {
 		snapshot["request_build_ms"] = float64(*timing.requestBuild) / float64(time.Millisecond)
 	}
 	if exchange := timing.exchange; exchange != nil {
+		if elapsed, ok := exchange.sseLatency(); info.IsStream && ok {
+			snapshot["upstream_sse_ms"] = float64(elapsed) / float64(time.Millisecond)
+		}
 		if !exchange.connected.IsZero() && !exchange.connected.Before(timing.upstreamRequested) {
 			snapshot["upstream_connect_ms"] = float64(exchange.connected.Sub(timing.upstreamRequested)) / float64(time.Millisecond)
 			if !exchange.written.Before(exchange.connected) {

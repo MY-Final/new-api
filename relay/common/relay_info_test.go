@@ -39,7 +39,14 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 			responseCompleted:   entry.Add(90 * time.Millisecond),
 		},
 	}
+	info.timing.exchange = &exchangeTiming{written: entry.Add(25 * time.Millisecond)}
+	info.MarkFirstSSEReceivedAt(entry.Add(31 * time.Millisecond))
+	info.MarkFirstSSEReceivedAt(entry.Add(40 * time.Millisecond))
 	snapshot := info.TimingSnapshot()
+	assert.Equal(t, 6.0, snapshot["upstream_sse_ms"])
+	latency, measured := info.StreamResponseLatency()
+	require.True(t, measured)
+	assert.Equal(t, 6*time.Millisecond, latency)
 	for key, value := range map[string]any{
 		"offsets_from": "request_entry", "attempt": 2, "channel_id": 8,
 		"relay_start_ms": 10.0, "upstream_request_ms": 20.0, "upstream_headers_ms": 30.0,
@@ -61,6 +68,7 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 	assert.Equal(t, 9, snapshot["channel_id"])
 	assert.Equal(t, 10.0, snapshot["relay_start_ms"])
 	assert.NotContains(t, snapshot, "ttft_ms")
+	assert.NotContains(t, snapshot, "upstream_sse_ms")
 	for _, key := range []string{"upstream_request_ms", "upstream_headers_ms", "first_output_received_ms", "first_output_written_ms", "response_completed_ms"} {
 		assert.NotContains(t, snapshot, key, "a retry cannot inherit output or completion from its predecessor")
 	}

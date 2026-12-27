@@ -416,7 +416,7 @@ describe('Auto group order editor', () => {
     fireEvent.click(findButton(dialog, 'vip'))
     fireEvent.change(search, { target: { value: '' } })
     expect(findButton(dialog, 'default')).toBeDisabled()
-    for (const label of ['Success rate', 'First token', 'Ratio']) {
+    for (const label of ['Success rate', 'Upstream response', 'Ratio']) {
       fireEvent.click(findButton(dialog, label))
       const cards = within(dialog).getAllByRole('button', {
         name: /^(default|vip|team)$/,

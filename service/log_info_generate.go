@@ -78,6 +78,9 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 		if publicTiming := model.PublicTimingSnapshot(timing); len(publicTiming) > 0 {
 			other.SetPublic("timing", publicTiming)
 		}
+		if first, ok := timing["upstream_sse_ms"].(float64); ok {
+			other.SetPublic("upstream_sse_ms", first)
+		}
 		if first, ok := timing["ttft_ms"].(float64); ok {
 			other.SetPublic("ttft_ms", first)
 		}

@@ -245,6 +245,7 @@ export interface LogOtherData {
   first_response_ms?: number
   first_output_ms?: number
   timing?: RelayTiming
+  upstream_sse_ms?: number
   ttft_ms?: number
   refund_kind?: string
   original_request_id?: string

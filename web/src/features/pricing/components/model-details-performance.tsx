@@ -230,7 +230,7 @@ export function ModelDetailsPerformance(props: { model: PricingModel }) {
             },
             {
               id: 'ttft',
-              header: t('Average TTFT'),
+              header: t('Upstream response'),
               className: tableStyles.compactHeaderCellRight,
               cellClassName: tableStyles.compactNumericCell,
               cell: (perf) => formatLatency(perf.avg_ttft_ms),
@@ -263,7 +263,7 @@ export function ModelDetailsPerformance(props: { model: PricingModel }) {
         <SectionHeader
           icon={Timer}
           title={t('Latency trend (last 24h)')}
-          description={t('Average TTFT')}
+          description={t('Upstream response')}
         />
         <LatencyTrendChart series={latencySeries} />
       </section>

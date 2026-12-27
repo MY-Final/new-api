@@ -393,6 +393,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			wg.Done()
 		}()
 
+		firstSSE := true
 		for scanner.Scan() {
 			receivedAt := time.Now()
 			// 检查是否需要停止
@@ -406,6 +407,14 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 
 			ticker.Reset(streamingTimeout)
 			data := scanner.Text()
+			if firstSSE {
+				if payload, ok := strings.CutPrefix(data, "data:"); ok {
+					if value := strings.TrimSpace(payload); value != "" && value != "[DONE]" {
+						info.MarkFirstSSEReceivedAt(receivedAt)
+						firstSSE = false
+					}
+				}
+			}
 			logger.LogDebug(c, "stream scanner data: %s", data)
 			if cfg.rawLines {
 				message := streamData{data: data, receivedAt: receivedAt}

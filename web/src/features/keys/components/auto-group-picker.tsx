@@ -60,7 +60,7 @@ export function AutoGroupPicker(props: Props) {
   const labels = {
     success: t('Success rate'),
     ratio: t('Ratio'),
-    latency: t('First token'),
+    latency: t('Upstream response'),
   }
   function toggle(value: string) {
     if (pending.includes(value)) {

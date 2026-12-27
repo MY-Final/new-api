@@ -40,6 +40,7 @@ import {
   getFirstResponseTimeColor,
   getLogTiming,
   getResponseTimeColor,
+  measuredTime,
 } from '../lib/format'
 import type { LogOtherData, RelayTiming } from '../types'
 
@@ -113,12 +114,15 @@ export function TimingMetricsCell(props: TimingMetricsCellProps) {
   const showFirstToken = props.isStream
   const timing = getLogTiming(props.other)
   const beforeRelay = props.isAdmin ? timing.beforeRelay : undefined
-  const firstMs = timing.ttft ?? timing.legacyFrt
+  const upstreamSSE = measuredTime(props.other?.upstream_sse_ms)
+  const firstMs = upstreamSSE ?? timing.ttft ?? timing.legacyFrt
   const firstTokenSeconds = firstMs == null ? null : firstMs / 1000
-  const firstLabel =
-    timing.ttft == null && timing.legacyFrt != null
-      ? t('Relay FRT')
-      : t('First token')
+  let firstLabel = t('First token')
+  if (upstreamSSE != null) {
+    firstLabel = t('Upstream response')
+  } else if (timing.ttft == null && timing.legacyFrt != null) {
+    firstLabel = t('Relay FRT')
+  }
   const totalSeconds =
     timing.total == null ? props.useTimeSec : timing.total / 1000
   const firstTokenVariant: StatusVariant =

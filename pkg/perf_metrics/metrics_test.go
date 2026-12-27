@@ -107,6 +107,15 @@ func TestGroupHealthFromLogs(t *testing.T) {
 	}
 }
 
+func TestGroupHealthPrefersUpstreamSSE(t *testing.T) {
+	health := groupLogHealth([]model.Log{
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"upstream_sse_ms":4500,"ttft_ms":18030,"timing":{"request_body_completed_ms":100}}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"upstream_sse_ms":500}`},
+	})
+	require.NotNil(t, health.TtftMs)
+	assert.Equal(t, 2500.0, *health.TtftMs)
+}
+
 func TestRecordRelayTTFTIgnoresInitialEventAndKeepsRequestBoundaryAcrossRetries(t *testing.T) {
 	hotBuckets.Clear()
 	t.Cleanup(func() { hotBuckets.Clear() })

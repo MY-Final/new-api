@@ -44,7 +44,7 @@ func RecordRelayResult(ctx context.Context, info *relaycommon.RelayInfo, apiErr 
 		return
 	}
 	now := time.Now()
-	ttft, hasTtft := info.TimeToFirstToken()
+	ttft, hasTtft := info.StreamResponseLatency()
 	latencyMs := now.Sub(info.StartTime).Milliseconds()
 	generationMs := latencyMs
 	// Generation time uses an absolute timestamp, independent of the TTFT origin.
