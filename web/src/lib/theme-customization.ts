@@ -30,6 +30,11 @@ export const THEME_PRESETS = [
     swatches: ['#f5f5f5', '#27272a'],
   },
   {
+    value: 'iris',
+    name: 'Monochrome',
+    swatches: ['#fafafa', '#171717'],
+  },
+  {
     value: 'basketball',
     name: 'Basketball',
     swatches: ['#fdf8f3', '#c2410c'],
@@ -117,7 +122,7 @@ export type ThemeCustomization = {
 }
 
 export const DEFAULT_THEME_CUSTOMIZATION: ThemeCustomization = {
-  preset: 'default',
+  preset: 'iris',
   font: 'default',
   radius: 'default',
   scale: 'default',

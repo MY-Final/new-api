@@ -31,10 +31,13 @@ export function SignIn() {
   const { status } = useStatus()
 
   return (
-    <AuthLayout>
-      <div data-slot='auth-card' className='w-full min-w-0'>
-        <div className='mb-8 space-y-2 text-center'>
-          <h2 className='text-2xl font-semibold tracking-tight'>
+    <AuthLayout signIn>
+      <div
+        data-slot='auth-card'
+        className='mx-auto w-full max-w-[22rem] min-w-0'
+      >
+        <div className='mb-7 space-y-1.5 text-start'>
+          <h2 className='text-2xl font-semibold tracking-tight sm:text-[1.75rem]'>
             {t('Welcome back')}
           </h2>
           <p className='text-muted-foreground text-sm leading-6'>
@@ -44,7 +47,7 @@ export function SignIn() {
 
         <UserAuthForm
           redirectTo={redirect}
-          className='min-w-0 gap-5 [&_button[type=submit]]:h-11 [&_input]:h-11'
+          className='[&_input]:bg-background min-w-0 gap-5 [&_button[type=submit]]:h-11 [&_button[type=submit]]:rounded-md [&_input]:h-11 [&_input]:rounded-md'
         />
 
         {!status?.self_use_mode_enabled &&
@@ -54,7 +57,7 @@ export function SignIn() {
               <Link
                 to='/sign-up'
                 search={redirect ? { redirect } : {}}
-                className='text-foreground hover:text-primary font-semibold underline underline-offset-4'
+                className='text-foreground ms-1 font-medium underline-offset-4 hover:underline'
               >
                 {t('Sign up')}
               </Link>

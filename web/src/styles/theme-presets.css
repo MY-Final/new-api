@@ -32,6 +32,73 @@ For commercial licensing, please contact support@quantumnous.com
  *   blocks so an explicit user choice overrides the preset's default radius.
  */
 
+/* Monochrome retains the original preset ID for saved preferences. */
+[data-theme-preset='iris'] {
+  --radius: 0.25rem;
+  --background: #fff;
+  --foreground: #171717;
+  --card: #fff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #171717;
+  --primary-foreground: #fff;
+  --muted: #f5f5f5;
+  --muted-foreground: #606060;
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent: #ebebeb;
+  --accent-foreground: #0a0a0a;
+  --border: #e5e5e5;
+  --input: #d4d4d4;
+  --ring: var(--primary);
+  --sidebar: #fafafa;
+  --sidebar-foreground: #484848;
+  --sidebar-border: var(--border);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-ring: var(--ring);
+  --chart-1: var(--primary);
+  --chart-2: #858585;
+  --chart-3: #404040;
+  --chart-4: #adadad;
+  --chart-5: #626262;
+}
+
+.dark [data-theme-preset='iris'] {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --card: #161616;
+  --primary: #fafafa;
+  --primary-foreground: #111;
+  --muted: #212121;
+  --muted-foreground: #aaa;
+  --accent: #292929;
+  --accent-foreground: #fff;
+  --border: #303030;
+  --input: #474747;
+  --sidebar: #111;
+  --sidebar-foreground: #ccc;
+  --chart-3: #d4d4d4;
+}
+
+[data-theme-preset='iris'] [data-slot='table'] {
+  background-color: var(--card);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme-preset='iris'] [data-slot='table-head'] {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+[data-theme-preset='iris']
+  :is([data-slot='card'], [data-slot='sidebar-inset']) {
+  --tw-shadow: 0 0 #0000;
+}
+
 /* ── Underground ──────────────────────────────────────────────────────── */
 [data-theme-preset='underground'] {
   --primary: oklch(0.5315 0.0694 156.19);

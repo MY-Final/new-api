@@ -119,7 +119,26 @@ afterEach(() => {
 })
 
 describe('theme preference persistence', () => {
-  it('restores the basketball preset after remounting and returns to suspenders on reset', async () => {
+  it('restores Monochrome without overriding an explicit radius preference', () => {
+    localStorage.setItem('newapi:theme:v1:preset', 'iris')
+    localStorage.setItem('newapi:theme:v1:radius', 'lg')
+    render(<ThemeFixture />)
+
+    expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
+    expect(document.body).toHaveAttribute('data-theme-radius', 'lg')
+  })
+
+  it('keeps the original palette when explicitly selected and reloaded', async () => {
+    const user = userEvent.setup()
+    const first = render(<ThemeFixture />)
+    expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
+    await user.click(screen.getByRole('button', { name: 'Default preset' }))
+    first.unmount()
+    render(<ThemeFixture />)
+    expect(document.body).not.toHaveAttribute('data-theme-preset')
+  })
+
+  it('restores the basketball preset after remounting and returns to Monochrome on reset', async () => {
     const user = userEvent.setup()
     const first = render(<ThemeFixture />)
 
@@ -132,7 +151,7 @@ describe('theme preference persistence', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reset' }))
 
-    expect(document.body).not.toHaveAttribute('data-theme-preset')
+    expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
     expect(localStorage.getItem('newapi:theme:v1:preset')).toBeNull()
   })
 
@@ -148,7 +167,7 @@ describe('theme preference persistence', () => {
 
     expect(screen.getByLabelText('Theme mode')).toHaveTextContent('system')
     expect(document.documentElement).toHaveClass('light')
-    expect(document.body).not.toHaveAttribute('data-theme-preset')
+    expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
     expect(document.body).toHaveAttribute('data-theme-font', 'system')
     expect(document.body).not.toHaveAttribute('data-theme-radius')
     expect(document.body).not.toHaveAttribute('data-theme-scale')
@@ -194,7 +213,7 @@ describe('theme preference persistence', () => {
 
     expect(screen.getByLabelText('Theme mode')).toHaveTextContent('system')
     expect(document.documentElement).toHaveClass('light')
-    expect(document.body).not.toHaveAttribute('data-theme-preset')
+    expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
     expect(document.body).toHaveAttribute('data-theme-font', 'system')
     expect(document.body).not.toHaveAttribute('data-theme-radius')
     expect(document.body).not.toHaveAttribute('data-theme-scale')
@@ -216,7 +235,7 @@ describe('theme preference persistence', () => {
       render(<ThemeFixture />)
 
       expect(screen.getByLabelText('Theme mode')).toHaveTextContent('system')
-      expect(document.body).not.toHaveAttribute('data-theme-preset')
+      expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
       expect(document.body).toHaveAttribute('data-theme-font', 'system')
       expect(document.body).not.toHaveAttribute('data-theme-radius')
       expect(document.body).not.toHaveAttribute('data-theme-scale')
@@ -232,7 +251,7 @@ describe('theme preference persistence', () => {
     render(<ThemeFixture />)
 
     expect(screen.getByLabelText('Theme mode')).toHaveTextContent('system')
-    expect(document.body).not.toHaveAttribute('data-theme-preset')
+    expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
   })
 
   it('still applies and resets preferences when storage writes fail', async () => {
@@ -253,7 +272,7 @@ describe('theme preference persistence', () => {
     await user.click(screen.getByRole('button', { name: 'Reset' }))
 
     expect(screen.getByLabelText('Theme mode')).toHaveTextContent('system')
-    expect(document.body).not.toHaveAttribute('data-theme-preset')
+    expect(document.body).toHaveAttribute('data-theme-preset', 'iris')
   })
 
   it('preserves saved theme preferences during frontend cache initialization', () => {

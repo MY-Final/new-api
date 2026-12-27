@@ -93,7 +93,7 @@ afterEach(async () => {
   }
 })
 
-it('keeps the brand and borderless form in one centered, responsive column', async () => {
+it('places branding above a centered, width-limited sign-in form with contacts below', async () => {
   await renderSignIn()
   const main = screen.getByRole('main')
   const card = document.querySelector("[data-slot='auth-card']")
@@ -103,25 +103,30 @@ it('keeps the brand and borderless form in one centered, responsive column', asy
     screen.queryByRole('region', { name: 'Your creative backstage' })
   ).not.toBeInTheDocument()
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
-  expect(main).toHaveClass('w-full', 'min-w-0', 'max-w-sm')
+  expect(main).toHaveClass(
+    'w-full',
+    'min-w-0',
+    'grid',
+    'grid-rows-[1fr_auto_1fr]'
+  )
   expect(main.parentElement).toHaveClass(
     'min-h-svh',
     'flex',
     'items-center',
     'justify-center',
     'px-6',
-    'py-12'
+    'py-6'
   )
   expect(main).toContainElement(brand)
   expect(brand).toHaveAttribute('href', '/')
-  expect(brand?.closest('header')).toHaveClass('justify-center')
+  expect(brand?.closest('header')).toHaveClass('self-start')
   expect(brand?.closest('header')).not.toHaveClass('absolute')
-  expect(card).toHaveClass('w-full', 'min-w-0')
+  expect(card).toHaveClass('w-full', 'min-w-0', 'mx-auto', 'max-w-[22rem]')
   expect(card).not.toHaveClass('border', 'bg-card/95')
   expect(card?.className).not.toMatch(/shadow-/)
   expect(
     screen.getByRole('heading', { name: 'Welcome back' }).parentElement
-  ).toHaveClass('text-center')
+  ).toHaveClass('text-start')
   expect(card?.contains(screen.getByRole('link', { name: 'Contact Us' }))).toBe(
     false
   )
@@ -131,7 +136,7 @@ it.each([
   { language: 'zh', resources: zh },
   { language: 'zh-TW', resources: zhTW },
 ])(
-  'keeps $language welcome text centered without trailing full-width punctuation',
+  'aligns $language welcome text with inputs without trailing full-width punctuation',
   async ({ language, resources }) => {
     i18next.addResourceBundle(language, 'translation', resources.translation)
     await i18next.changeLanguage(language)
@@ -146,7 +151,7 @@ it.each([
 
     expect(heading.textContent).not.toMatch(/[！。]$/u)
     expect(description.textContent).not.toMatch(/[！。]$/u)
-    expect(heading.parentElement).toHaveClass('text-center')
+    expect(heading.parentElement).toHaveClass('text-start')
   }
 )
 

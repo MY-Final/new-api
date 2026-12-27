@@ -22,9 +22,11 @@ import { useTranslation } from 'react-i18next'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useContactSettings } from '@/features/contact/use-contact-settings'
 import { useSystemConfig } from '@/hooks/use-system-config'
+import { cn } from '@/lib/utils'
 
 type AuthLayoutProps = {
   children: React.ReactNode
+  signIn?: boolean
 }
 
 export function AuthLayout(props: AuthLayoutProps) {
@@ -33,9 +35,26 @@ export function AuthLayout(props: AuthLayoutProps) {
   const { entries } = useContactSettings()
 
   return (
-    <div className='bg-background text-foreground flex min-h-svh items-center justify-center px-6 py-12 sm:px-8'>
-      <main className='w-full max-w-sm min-w-0'>
-        <header className='mb-8 flex justify-center'>
+    <div
+      className={cn(
+        'bg-background text-foreground flex min-h-svh items-center justify-center px-6 sm:px-8',
+        props.signIn ? 'py-6' : 'py-12'
+      )}
+    >
+      <main
+        className={cn(
+          'w-full min-w-0',
+          props.signIn
+            ? 'grid min-h-[calc(100svh-3rem)] grid-rows-[1fr_auto_1fr] gap-10'
+            : 'max-w-sm'
+        )}
+      >
+        <header
+          className={cn(
+            'flex',
+            props.signIn ? 'self-start' : 'mb-8 justify-center'
+          )}
+        >
           <Link
             to='/'
             className='flex min-w-0 items-center gap-2.5 transition-opacity hover:opacity-80'
@@ -61,7 +80,12 @@ export function AuthLayout(props: AuthLayoutProps) {
           </Link>
         </header>
         {props.children}
-        <div className='text-muted-foreground mt-8 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-xs'>
+        <div
+          className={cn(
+            'text-muted-foreground flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-xs wrap-anywhere',
+            props.signIn ? 'self-end' : 'mt-8'
+          )}
+        >
           <Link
             to='/contact'
             className='hover:text-foreground underline underline-offset-4'
