@@ -60,11 +60,12 @@ For commercial licensing, please contact support@quantumnous.com
   --sidebar-accent: var(--accent);
   --sidebar-accent-foreground: var(--accent-foreground);
   --sidebar-ring: var(--ring);
-  --chart-1: var(--primary);
-  --chart-2: #858585;
-  --chart-3: #404040;
-  --chart-4: #adadad;
-  --chart-5: #626262;
+  /* Shared preset rules also use series 1, 2 and 4 for info, success and warning. */
+  --chart-1: #1d4ed8;
+  --chart-2: #047857;
+  --chart-3: #7c3aed;
+  --chart-4: #a35406;
+  --chart-5: #be185d;
 }
 
 .dark [data-theme-preset='iris'] {
@@ -81,7 +82,11 @@ For commercial licensing, please contact support@quantumnous.com
   --input: #474747;
   --sidebar: #111;
   --sidebar-foreground: #ccc;
-  --chart-3: #d4d4d4;
+  --chart-1: #60a5fa;
+  --chart-2: #34d399;
+  --chart-3: #a78bfa;
+  --chart-4: #fbbf24;
+  --chart-5: #f472b6;
 }
 
 [data-theme-preset='iris'] [data-slot='table'] {
