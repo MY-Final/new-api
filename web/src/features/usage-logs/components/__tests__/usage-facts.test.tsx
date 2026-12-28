@@ -95,7 +95,7 @@ function renderDetails(
   const freshAt = Date.now() + 60_000
   queryClient.setQueryData(['status'], {}, { updatedAt: freshAt })
   queryClient.setQueryData(
-    ['pricing'],
+    ['pricing', undefined],
     { data: [], vendors: [] },
     { updatedAt: freshAt }
   )
