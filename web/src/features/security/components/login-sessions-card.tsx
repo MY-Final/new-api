@@ -24,6 +24,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -161,7 +162,13 @@ export function LoginSessionsCard() {
     )
   } else {
     sessionsContent = (
-      <div className='flex flex-col'>
+      <div
+        className={
+          sessions.length > 4
+            ? 'flex max-h-96 flex-col overflow-y-auto pr-1'
+            : 'flex flex-col'
+        }
+      >
         {sessions.map((session, index) => (
           <div key={session.sid}>
             {index > 0 && <Separator />}
@@ -176,8 +183,15 @@ export function LoginSessionsCard() {
     <>
       <Card data-card-hover='false'>
         <CardHeader>
-          <CardTitle>{t('Login sessions')}</CardTitle>
-          <CardDescription>
+          <CardTitle className='flex items-center gap-2 text-base'>
+            {t('Login sessions')}
+            {sessions.length > 0 && (
+              <Badge variant='secondary' className='font-mono text-xs'>
+                {sessions.length}
+              </Badge>
+            )}
+          </CardTitle>
+          <CardDescription className='text-xs'>
             {t('Review and sign out devices currently using your account.')}
           </CardDescription>
           <CardAction>

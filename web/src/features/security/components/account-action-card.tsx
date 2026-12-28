@@ -60,10 +60,13 @@ export function AccountActionCard(props: AccountActionCardProps) {
     <>
       <Card
         data-card-hover='false'
-        className={`gap-0 py-0 ${props.action === 'delete' ? 'ring-destructive/30' : ''}`}
+        className={`flex h-full flex-col justify-center gap-0 py-0 ${props.action === 'delete' ? 'ring-destructive/30' : ''}`}
       >
-        <div className='flex items-center gap-3 px-3 py-2.5 sm:px-4'>
-          <IconBadge tone='neutral' size='sm'>
+        <div className='flex items-center gap-3 px-4 py-3.5 sm:px-5'>
+          <IconBadge
+            tone={props.action === 'delete' ? 'destructive' : 'info'}
+            size='sm'
+          >
             <action.icon />
           </IconBadge>
           <div className='min-w-0 flex-1 space-y-0.5'>
@@ -75,6 +78,7 @@ export function AccountActionCard(props: AccountActionCardProps) {
           <Button
             type='button'
             size='sm'
+            className='shrink-0'
             variant={props.action === 'delete' ? 'destructive' : 'outline'}
             onClick={() => setOpen(true)}
           >

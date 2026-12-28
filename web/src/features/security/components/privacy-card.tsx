@@ -17,15 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMutation } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { Globe, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { IconBadge } from '@/components/ui/icon-badge'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { TitledCard } from '@/components/ui/titled-card'
 import { updateUserSettings } from '@/features/profile/api'
 import { parseUserSettings } from '@/features/profile/lib/format'
 import type { UserProfile } from '@/features/profile/types'
@@ -64,30 +65,42 @@ export function PrivacyCard(props: PrivacyCardProps) {
   })
 
   return (
-    <TitledCard
-      title={t('Record IP Address')}
-      description={t('Log IP address for usage and error logs')}
-      disableHoverEffect
+    <Card
+      data-card-hover='false'
+      className='flex h-full flex-col justify-center gap-0 py-0'
     >
-      <div className='flex items-center justify-between gap-4'>
-        <Label htmlFor='security-record-ip'>{t('Record IP Address')}</Label>
-        <Switch
-          id='security-record-ip'
-          checked={recordIpLog}
-          onCheckedChange={setRecordIpLog}
-          disabled={save.isPending}
-        />
+      <div className='flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:flex-nowrap sm:px-5'>
+        <div className='flex min-w-0 items-center gap-3'>
+          <IconBadge tone='neutral' size='sm'>
+            <Globe />
+          </IconBadge>
+          <div className='min-w-0 space-y-0.5'>
+            <Label htmlFor='security-record-ip' className='text-sm font-medium'>
+              {t('Record IP Address')}
+            </Label>
+            <p className='text-muted-foreground text-xs'>
+              {t('Log IP address for usage and error logs')}
+            </p>
+          </div>
+        </div>
+        <div className='flex shrink-0 items-center gap-3'>
+          <Switch
+            id='security-record-ip'
+            checked={recordIpLog}
+            onCheckedChange={setRecordIpLog}
+            disabled={save.isPending}
+          />
+          <Button
+            type='button'
+            size='sm'
+            onClick={() => save.mutate()}
+            disabled={save.isPending}
+          >
+            {save.isPending && <Loader2 className='size-4 animate-spin' />}
+            {save.isPending ? t('Saving...') : t('Save Settings')}
+          </Button>
+        </div>
       </div>
-      <div className='mt-4 flex justify-end'>
-        <Button
-          type='button'
-          onClick={() => save.mutate()}
-          disabled={save.isPending}
-        >
-          {save.isPending && <Loader2 className='size-4 animate-spin' />}
-          {save.isPending ? t('Saving...') : t('Save Settings')}
-        </Button>
-      </div>
-    </TitledCard>
+    </Card>
   )
 }

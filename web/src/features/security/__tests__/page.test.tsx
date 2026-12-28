@@ -157,7 +157,7 @@ async function renderPage(path = '/security') {
 }
 
 describe('security page migration', () => {
-  it('places account management on the left and verification and privacy on the right', async () => {
+  it('organizes authentication, verification, sessions, privacy, and account actions cleanly', async () => {
     await renderPage()
     const login = await screen.findByRole('region', {
       name: 'Login & Authentication',
@@ -168,36 +168,30 @@ describe('security page migration', () => {
         .map((region) => within(region).getAllByRole('heading')[0].textContent)
     ).toEqual([
       'Login & Authentication',
+      'Security verification',
       'Sessions & Access',
-      'Account Actions',
       'Privacy',
+      'Account Actions',
     ])
     expect(
       within(login).getByRole('button', { name: 'Change Password' })
     ).toBeVisible()
     expect(within(login).getByText('Account Bindings')).toBeVisible()
-    const verification = screen.getByRole('complementary', {
+    const verification = screen.getByRole('region', {
       name: 'Security verification',
     })
     expect(await within(verification).findByText('Passkey Login')).toBeVisible()
     expect(
       await within(verification).findByText('Two-Factor Authentication')
     ).toBeVisible()
-    expect(
-      within(verification).getByRole('switch', { name: 'Record IP Address' })
-    ).toBeVisible()
-    expect(verification).toHaveClass('xl:sticky', 'xl:top-0')
-    expect(verification.parentElement).toHaveClass(
-      'grid',
-      'xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.46fr)]'
-    )
     const access = screen.getByRole('region', { name: 'Sessions & Access' })
     expect(within(access).getByText('Access tokens')).toBeVisible()
     expect(
       await within(access).findByText('No active login sessions')
     ).toBeVisible()
+    const privacy = screen.getByRole('region', { name: 'Privacy' })
     expect(
-      screen.getByRole('switch', { name: 'Record IP Address' })
+      within(privacy).getByRole('switch', { name: 'Record IP Address' })
     ).toBeVisible()
     expect(
       within(screen.getByRole('region', { name: 'Account Actions' })).getByRole(

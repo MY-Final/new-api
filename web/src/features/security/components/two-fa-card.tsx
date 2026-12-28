@@ -85,94 +85,98 @@ export function TwoFACard({ loading: pageLoading }: TwoFACardProps) {
 
   return (
     <>
-      <Card data-card-hover='false' className='gap-0 overflow-hidden py-0'>
-        <CardHeader className='p-3 sm:p-5'>
-          <CardTitle className='text-lg tracking-tight sm:text-xl'>
+      <Card
+        data-card-hover='false'
+        className='flex h-full flex-col gap-0 overflow-hidden py-0'
+      >
+        <CardHeader className='border-b px-4 py-3.5 !pb-3.5 sm:px-5'>
+          <CardTitle className='text-base font-semibold tracking-tight'>
             {t('Two-Factor Authentication')}
           </CardTitle>
-          <CardDescription className='text-xs sm:text-sm'>
+          <CardDescription className='text-xs'>
             {t('Add an extra layer of security to your account')}
           </CardDescription>
         </CardHeader>
 
-        <CardContent className='p-3 sm:p-5'>
-          <div className='space-y-6'>
-            {/* Status Section */}
-            <div className='flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between xl:flex-col 2xl:flex-row'>
-              <div className='flex items-start gap-4'>
-                <IconBadge tone='success' size='sm'>
-                  <Shield />
-                </IconBadge>
-                <div className='space-y-1'>
-                  <div className='flex items-center gap-2'>
-                    <p className='font-medium'>{t('Two-Step Verification')}</p>
-                    {status.enabled ? (
-                      <StatusBadge
-                        label={t('Enabled')}
-                        variant='success'
-                        showDot
-                        copyable={false}
-                      />
-                    ) : (
-                      <StatusBadge
-                        label={t('Disabled')}
-                        variant='neutral'
-                        showDot
-                        copyable={false}
-                      />
-                    )}
-                    {status.locked && (
-                      <StatusBadge
-                        label={t('Locked')}
-                        variant='danger'
-                        showDot
-                        copyable={false}
-                      />
-                    )}
-                  </div>
-                  <p className='text-muted-foreground text-sm'>
-                    {status.enabled
-                      ? t('Backup codes remaining: {{count}}', {
-                          count: status.backup_codes_remaining,
-                        })
-                      : t('Add an extra layer of security to your account')}
+        <CardContent className='flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5'>
+          {/* Status Section */}
+          <div className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
+            <div className='flex min-w-0 items-center gap-3'>
+              <IconBadge tone='success' size='sm'>
+                <Shield />
+              </IconBadge>
+              <div className='min-w-0 space-y-1'>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <p className='text-sm font-medium'>
+                    {t('Two-Step Verification')}
                   </p>
+                  {status.enabled ? (
+                    <StatusBadge
+                      label={t('Enabled')}
+                      variant='success'
+                      showDot
+                      copyable={false}
+                    />
+                  ) : (
+                    <StatusBadge
+                      label={t('Disabled')}
+                      variant='neutral'
+                      showDot
+                      copyable={false}
+                    />
+                  )}
+                  {status.locked && (
+                    <StatusBadge
+                      label={t('Locked')}
+                      variant='danger'
+                      showDot
+                      copyable={false}
+                    />
+                  )}
                 </div>
+                <p className='text-muted-foreground text-xs'>
+                  {status.enabled
+                    ? t('Backup codes remaining: {{count}}', {
+                        count: status.backup_codes_remaining,
+                      })
+                    : t('Not configured')}
+                </p>
               </div>
-
-              {!status.enabled && (
-                <Button
-                  className='w-full sm:w-auto xl:w-full 2xl:w-auto'
-                  onClick={setup.start}
-                  disabled={setup.active}
-                >
-                  {t('Enable')}
-                </Button>
-              )}
             </div>
 
-            {/* Actions Section - Only show when enabled */}
-            {status.enabled && (
-              <div className='flex flex-col gap-3 border-t pt-6 sm:flex-row xl:flex-col 2xl:flex-row'>
-                <Button
-                  variant='outline'
-                  className='flex-1'
-                  onClick={() => dialogs.open('backup')}
-                >
-                  <RefreshCw className='mr-2 h-4 w-4' />
-                  {t('Regenerate Backup Codes')}
-                </Button>
-                <Button
-                  variant='destructive'
-                  className='flex-1'
-                  onClick={() => dialogs.open('disable')}
-                >
-                  <AlertTriangle className='mr-2 h-4 w-4' />
-                  {t('Disable 2FA')}
-                </Button>
-              </div>
+            {!status.enabled && (
+              <Button
+                size='sm'
+                className='w-full shrink-0 sm:w-auto'
+                onClick={setup.start}
+                disabled={setup.active}
+              >
+                {t('Enable')}
+              </Button>
             )}
           </div>
+
+          {/* Actions Section - Only show when enabled */}
+          {status.enabled && (
+            <div className='flex flex-col gap-2 border-t pt-4 sm:flex-row sm:justify-end'>
+              <Button
+                variant='outline'
+                size='sm'
+                onClick={() => dialogs.open('backup')}
+              >
+                <RefreshCw className='mr-2 h-4 w-4' />
+                {t('Regenerate Backup Codes')}
+              </Button>
+              <Button
+                variant='destructive'
+                size='sm'
+                onClick={() => dialogs.open('disable')}
+              >
+                <AlertTriangle className='mr-2 h-4 w-4' />
+                {t('Disable 2FA')}
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 

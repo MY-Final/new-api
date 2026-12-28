@@ -20,7 +20,7 @@ import { Link2 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { SectionPageLayout } from '@/components/layout/components/section-page-layout'
+import { Main } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import {
   Empty,
@@ -48,9 +48,12 @@ export function Security() {
   if (loading) {
     content = (
       <div role='status' aria-label={t('Loading...')} className='space-y-4'>
-        <Skeleton className='h-28 w-full' />
-        <Skeleton className='h-52 w-full' />
-        <Skeleton className='h-52 w-full' />
+        <Skeleton className='h-24 w-full rounded-xl' />
+        <div className='grid gap-4 lg:grid-cols-2'>
+          <Skeleton className='h-40 w-full rounded-xl' />
+          <Skeleton className='h-40 w-full rounded-xl' />
+        </div>
+        <Skeleton className='h-56 w-full rounded-xl' />
       </div>
     )
   } else if (!profile) {
@@ -73,77 +76,100 @@ export function Security() {
     )
   } else {
     content = (
-      <div className='grid gap-4 sm:gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.46fr)] xl:items-start'>
-        <div className='min-w-0 space-y-4 sm:space-y-6'>
-          <section
-            aria-labelledby='security-authentication'
-            className='space-y-3'
-          >
-            <h3 id='security-authentication' className='text-sm font-semibold'>
-              {t('Login & Authentication')}
-            </h3>
-            <AccountActionCard
-              action='password'
-              username={profile.username}
-              hasPassword={profile.has_password}
-              onUpdate={refreshProfile}
-            />
-            <TitledCard
-              title={t('Account Bindings')}
-              icon={<Link2 className='size-4' />}
-              headerClassName='px-3 py-2.5 !pb-2.5 sm:px-4 sm:py-2.5 sm:!pb-2.5'
-              contentClassName='p-3 sm:p-3'
-              titleClassName='text-sm sm:text-sm'
-              iconClassName='size-7 sm:size-7'
-              disableHoverEffect
-            >
-              <AccountBindings profile={profile} onUpdate={refreshProfile} />
-            </TitledCard>
-          </section>
-          <section aria-labelledby='security-access' className='space-y-4'>
-            <h3 id='security-access' className='text-sm font-semibold'>
-              {t('Sessions & Access')}
-            </h3>
-            <LoginSessionsCard />
-            <AccessTokensCard />
-          </section>
-          <section aria-labelledby='security-account' className='space-y-4'>
-            <h3 id='security-account' className='text-sm font-semibold'>
-              {t('Account Actions')}
-            </h3>
-            <AccountActionCard action='delete' username={profile.username} />
-          </section>
-        </div>
-        <aside
-          aria-labelledby='security-verification'
-          className='min-w-0 space-y-4 sm:space-y-6 xl:sticky xl:top-0'
+      <div className='space-y-6'>
+        <section
+          aria-labelledby='security-authentication'
+          className='space-y-3'
         >
-          <div className='space-y-3'>
-            <h3 id='security-verification' className='text-sm font-semibold'>
-              {t('Security verification')}
-            </h3>
+          <h3 id='security-authentication' className='text-sm font-semibold'>
+            {t('Login & Authentication')}
+          </h3>
+          <AccountActionCard
+            action='password'
+            username={profile.username}
+            hasPassword={profile.has_password}
+            onUpdate={refreshProfile}
+          />
+          <TitledCard
+            title={t('Account Bindings')}
+            icon={<Link2 className='size-4' />}
+            headerClassName='px-4 py-3 !pb-3 sm:px-5 sm:py-3.5 sm:!pb-3.5'
+            contentClassName='p-4 sm:p-5'
+            titleClassName='text-sm sm:text-base'
+            iconClassName='size-7 sm:size-8'
+            disableHoverEffect
+          >
+            <AccountBindings profile={profile} onUpdate={refreshProfile} />
+          </TitledCard>
+        </section>
+
+        <section aria-labelledby='security-verification' className='space-y-3'>
+          <h3 id='security-verification' className='text-sm font-semibold'>
+            {t('Security verification')}
+          </h3>
+          <div className='grid gap-4 lg:grid-cols-2'>
             <PasskeyCard loading={loading} />
             <TwoFACard loading={loading} />
           </div>
-          <section aria-labelledby='security-privacy' className='space-y-4'>
+        </section>
+
+        <section aria-labelledby='security-access' className='space-y-3'>
+          <h3 id='security-access' className='text-sm font-semibold'>
+            {t('Sessions & Access')}
+          </h3>
+          <div className='space-y-4'>
+            <LoginSessionsCard />
+            <AccessTokensCard />
+          </div>
+        </section>
+
+        <div className='grid gap-4 lg:grid-cols-2'>
+          <section
+            aria-labelledby='security-privacy'
+            className='flex flex-col space-y-3'
+          >
             <h3 id='security-privacy' className='text-sm font-semibold'>
               {t('Privacy')}
             </h3>
-            <PrivacyCard profile={profile} onUpdate={refreshProfile} />
+            <div className='flex-1'>
+              <PrivacyCard profile={profile} onUpdate={refreshProfile} />
+            </div>
           </section>
-        </aside>
+
+          <section
+            aria-labelledby='security-account'
+            className='flex flex-col space-y-3'
+          >
+            <h3 id='security-account' className='text-sm font-semibold'>
+              {t('Account Actions')}
+            </h3>
+            <div className='flex-1'>
+              <AccountActionCard action='delete' username={profile.username} />
+            </div>
+          </section>
+        </div>
       </div>
     )
   }
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>
-        {t('Security & Access')}
-      </SectionPageLayout.Title>
-      <SectionPageLayout.Content>
-        <div className='mx-auto w-full max-w-7xl'>{content}</div>
-      </SectionPageLayout.Content>
-    </SectionPageLayout>
+    <Main>
+      <div
+        data-app-scroll-container='true'
+        className='min-h-0 flex-1 overflow-auto px-3 py-4 sm:px-4 sm:py-6'
+      >
+        <div className='mx-auto w-full max-w-7xl space-y-6'>
+          <header className='space-y-1'>
+            <h2 className='text-lg font-bold tracking-tight sm:text-xl'>
+              {t('Security & Access')}
+            </h2>
+            <p className='text-muted-foreground text-xs sm:text-sm'>
+              {t('Manage your security settings and account access')}
+            </p>
+          </header>
+          {content}
+        </div>
+      </div>
+    </Main>
   )
 }

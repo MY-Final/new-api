@@ -43,13 +43,13 @@ export function LoginSessionItem({ session, onRevoke }: LoginSessionItemProps) {
       : 0
 
   return (
-    <div className='flex flex-col gap-3 py-4 sm:flex-row sm:items-center'>
-      <div className='bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg'>
-        <HugeiconsIcon icon={LaptopIcon} className='size-5' strokeWidth={2} />
+    <div className='flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center'>
+      <div className='bg-muted flex size-9 shrink-0 items-center justify-center rounded-lg'>
+        <HugeiconsIcon icon={LaptopIcon} className='size-4' strokeWidth={2} />
       </div>
       <div className='min-w-0 flex-1'>
         <div className='flex flex-wrap items-center gap-2'>
-          <p className='font-medium'>
+          <p className='text-sm font-medium'>
             {sessionDevice(
               session.user_agent,
               t('Unknown device'),
@@ -59,13 +59,13 @@ export function LoginSessionItem({ session, onRevoke }: LoginSessionItemProps) {
           </p>
           {session.current && <Badge variant='secondary'>{t('Current')}</Badge>}
         </div>
-        <p className='text-muted-foreground mt-1 text-xs'>
+        <p className='text-muted-foreground mt-0.5 text-xs tabular-nums'>
           {t('IP: {{ip}} · Method: {{method}}', {
             ip: session.ip || t('Unknown'),
             method: loginMethodLabel(session.login_method, t),
           })}
         </p>
-        <p className='text-muted-foreground mt-1 text-xs'>
+        <p className='text-muted-foreground mt-0.5 text-xs tabular-nums'>
           {t('Last active {{time}} · Expires {{expires}}', {
             time: formatTimestampRelative(
               session.last_active_at,
@@ -80,6 +80,7 @@ export function LoginSessionItem({ session, onRevoke }: LoginSessionItemProps) {
         type='button'
         variant={session.current ? 'outline' : 'ghost'}
         size='sm'
+        className='shrink-0'
         onClick={() => onRevoke(session)}
       >
         {session.current ? t('Sign out') : t('Revoke')}
