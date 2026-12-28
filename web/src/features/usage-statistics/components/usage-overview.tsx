@@ -84,7 +84,7 @@ export function UsageMetric(props: UsageMetricProps) {
         )}
       </div>
       <div
-        className='text-foreground mt-2 truncate font-mono text-lg font-semibold tracking-tight tabular-nums sm:text-xl'
+        className='text-foreground mt-2 truncate text-lg font-semibold tracking-tight tabular-nums sm:text-xl'
         title={props.value}
       >
         {props.value}
@@ -475,7 +475,7 @@ function ActivityKpiStrip(props: { summary: UserUsageAggregate }) {
             {item.label}
           </span>
           <div
-            className='text-foreground mt-2 truncate font-mono text-lg font-semibold tracking-tight tabular-nums sm:text-xl'
+            className='text-foreground mt-2 truncate text-lg font-semibold tracking-tight tabular-nums sm:text-xl'
             title={item.title ?? item.value}
           >
             {item.value}

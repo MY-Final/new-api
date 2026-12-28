@@ -19,6 +19,8 @@ For commercial licensing, please contact support@quantumnous.com
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
 @import '@fontsource-variable/public-sans';
 /* Editorial serif (Lora) backing the `serif` font axis and the Anthropic
  * preset's default typography. See `--font-serif` in theme.css for the
@@ -37,7 +39,8 @@ For commercial licensing, please contact support@quantumnous.com
    * page behind the dialog scrollable — and its scrollbar visible next to the
    * dialog's own. Containers inside the dialog popup keep scrolling.
    */
-  html[data-modal-open] [data-app-scroll-container]:not(
+  html[data-modal-open]
+    [data-app-scroll-container]:not(
       [data-slot='dialog-content'],
       [data-slot='dialog-content'] *
     ) {
@@ -126,8 +129,16 @@ For commercial licensing, please contact support@quantumnous.com
     @apply bg-background text-foreground has-[div[data-variant='inset']]:bg-sidebar min-h-svh w-full;
     /* Font is driven by the theme's font axis via `--font-body`
      * (defined in theme.css, swapped by `[data-theme-font='...']` blocks
-     * in theme-presets.css). Defaults to the browser's sans-serif. */
+     * in theme-presets.css). Defaults to bundled Inter Variable + CJK stack. */
     font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings:
+      'cv02' 1,
+      'cv03' 1,
+      'cv04' 1,
+      'cv11' 1;
   }
 
   /* Keep sticky headers stable while primitives lock body scrolling. */

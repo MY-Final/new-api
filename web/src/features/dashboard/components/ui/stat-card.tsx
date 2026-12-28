@@ -274,7 +274,7 @@ export function StatCard(props: StatCardProps) {
       <div className='flex flex-col gap-1'>
         <div
           className={cn(
-            'text-muted-foreground mt-0.5 font-mono text-base font-bold tracking-tight break-all tabular-nums sm:text-2xl',
+            'text-muted-foreground mt-0.5 text-base font-semibold tracking-tight break-all tabular-nums sm:text-2xl',
             props.compact && 'text-xl sm:text-2xl',
             props.valueClassName
           )}
@@ -303,7 +303,7 @@ export function StatCard(props: StatCardProps) {
       <div className='flex flex-col gap-1'>
         <div
           className={cn(
-            'text-foreground font-mono text-base font-semibold tracking-tight break-all tabular-nums sm:text-2xl',
+            'text-foreground text-base font-semibold tracking-tight break-all tabular-nums sm:text-2xl',
             props.compact && 'text-xl sm:text-2xl',
             props.valueClassName
           )}

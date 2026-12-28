@@ -423,7 +423,7 @@ export function TokenActivityCard() {
                 {item.modelName}
               </span>
               <span
-                className='text-foreground shrink-0 font-mono font-semibold tabular-nums'
+                className='text-foreground shrink-0 font-semibold tabular-nums'
                 title={formatActivityValue(item.value, metric, locale, false)}
               >
                 {formatActivityValue(
@@ -509,7 +509,7 @@ export function TokenActivityCard() {
             <div className='flex flex-wrap items-baseline justify-between gap-2'>
               <div>
                 <div
-                  className='text-foreground font-mono text-2xl font-bold tracking-tight tabular-nums sm:text-3xl'
+                  className='text-foreground text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl'
                   title={formatActivityValue(
                     summaryTotal,
                     metric,
@@ -619,7 +619,7 @@ export function TokenActivityCard() {
                   {t('Daily average')}
                 </dt>
                 <dd
-                  className='mt-0.5 font-mono text-base font-semibold tabular-nums'
+                  className='mt-0.5 text-base font-semibold tracking-tight tabular-nums'
                   title={formatActivityValue(
                     dailyAverage,
                     metric,
@@ -640,7 +640,7 @@ export function TokenActivityCard() {
                   {t('Weekly average')}
                 </dt>
                 <dd
-                  className='mt-0.5 font-mono text-base font-semibold tabular-nums'
+                  className='mt-0.5 text-base font-semibold tracking-tight tabular-nums'
                   title={formatActivityValue(
                     weeklyAverage,
                     metric,
@@ -659,7 +659,7 @@ export function TokenActivityCard() {
               <div>
                 <dt className='text-muted-foreground text-xs'>{t('Total')}</dt>
                 <dd
-                  className='mt-0.5 font-mono text-base font-semibold tabular-nums'
+                  className='mt-0.5 text-base font-semibold tracking-tight tabular-nums'
                   title={formatActivityValue(yearTotal, metric, locale, false)}
                 >
                   {formatActivityValue(

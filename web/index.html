@@ -15,6 +15,22 @@
     <!--seo-meta-->
 
     <meta name="theme-color" content="#f5f5f5" />
+    <!-- Non-blocking sliced CJK webfont so Windows browsers gain real
+         400/500/600/700 Chinese weights without blocking first paint or
+         bloating the embedded Go binary. Latin & digits always render locally
+         from bundled Inter Variable. -->
+    <link
+      rel="stylesheet"
+      href="https://fonts.loli.net/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.loli.net/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      />
+    </noscript>
     <!-- Resolve the theme before first paint so the page never flashes light
          and one-shot detectors (e.g. Dark Reader) see the real theme.
          Keep in sync with ThemeProvider and THEME_STORAGE_KEYS.mode. -->

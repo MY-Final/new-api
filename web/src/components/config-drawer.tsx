@@ -330,7 +330,7 @@ function FontConfig() {
   const { defaults, customization, setFont } = useThemeCustomization()
   const autoFont = resolveThemeFont('default', customization.preset)
   const autoFontFamily =
-    autoFont === 'serif' ? 'var(--font-serif)' : 'sans-serif'
+    autoFont === 'serif' ? 'var(--font-serif)' : 'var(--font-ui-sans)'
   return (
     <div>
       <SectionTitle

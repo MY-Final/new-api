@@ -141,7 +141,7 @@ export function ProfileApiKeysCard() {
                 <dt className='text-muted-foreground text-xs'>
                   {t('Active keys')}
                 </dt>
-                <dd className='mt-0.5 font-mono text-base font-semibold tabular-nums'>
+                <dd className='mt-0.5 text-base font-semibold tracking-tight tabular-nums'>
                   {formatNumber(stats.active, locale)}
                 </dd>
               </div>
@@ -149,7 +149,7 @@ export function ProfileApiKeysCard() {
                 <dt className='text-muted-foreground text-xs'>
                   {t('Disabled / Expired')}
                 </dt>
-                <dd className='mt-0.5 font-mono text-base font-semibold tabular-nums'>
+                <dd className='mt-0.5 text-base font-semibold tracking-tight tabular-nums'>
                   {formatNumber(stats.inactive, locale)}
                 </dd>
               </div>

@@ -317,7 +317,7 @@ export function CheckinCalendarCard({
                 <p className='text-muted-foreground text-xs font-medium'>
                   {t('Reward range')}
                 </p>
-                <p className='mt-1.5 font-mono text-lg font-semibold tracking-tight tabular-nums'>
+                <p className='mt-1.5 text-lg font-semibold tracking-tight tabular-nums'>
                   {current.data?.min_quota === undefined ||
                   current.data?.max_quota === undefined
                     ? '—'
@@ -330,7 +330,7 @@ export function CheckinCalendarCard({
                 </p>
                 <p
                   className={cn(
-                    'mt-1.5 font-mono text-lg font-semibold tabular-nums',
+                    'mt-1.5 text-lg font-semibold tracking-tight tabular-nums',
                     todayAward !== undefined &&
                       'text-emerald-600 dark:text-emerald-400'
                   )}
@@ -365,7 +365,7 @@ export function CheckinCalendarCard({
                 </div>
                 <div
                   data-slot='checkin-stat-value'
-                  className='mt-1 font-mono text-lg font-semibold tracking-tight tabular-nums'
+                  className='mt-1 text-lg font-semibold tracking-tight tabular-nums'
                 >
                   {stat.value}
                 </div>
