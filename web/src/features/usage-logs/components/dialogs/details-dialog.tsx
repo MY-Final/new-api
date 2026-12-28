@@ -722,10 +722,9 @@ function RequestTimingDetails(props: {
           <DetailRow
             key={label}
             label={label}
-            mono
             value={
               ms < 1000
-                ? t('{{value}} ms', { value: formatNumber(ms, locale) })
+                ? `${formatNumber(ms, locale)}ms`
                 : formatUseTime(ms / 1000)
             }
           />

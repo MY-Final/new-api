@@ -474,9 +474,7 @@ export function RequestPluginAdminSteps(props: {
             {step.duration_ms !== undefined && (
               <DetailRow
                 label={t('Duration')}
-                value={t('{{value}} ms', {
-                  value: formatNumber(step.duration_ms, locale),
-                })}
+                value={`${formatNumber(step.duration_ms, locale)}ms`}
               />
             )}
             {error && <DetailRow label={t('Error')} value={error} mono />}
