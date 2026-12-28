@@ -70,7 +70,12 @@ func operationDistribution(values []float64) *OperationDistribution {
 type operationTiming struct {
 	LogFirstToken
 	FirstResponse float64 `json:"frt"`
-	Admin         struct {
+	EmptyFailure  bool    `json:"empty_failure"`
+	StreamStatus  struct {
+		Status         string `json:"status"`
+		ResponseStatus string `json:"response_status"`
+	} `json:"stream_status"`
+	Admin struct {
 		Channels []string                `json:"use_channel"`
 		Timing   operationResponseTiming `json:"timing"`
 	} `json:"admin_info"`
@@ -183,8 +188,11 @@ func getOperationsOverview(filter LogAnalysisFilter, trend []LogAnalysisTrendPoi
 			durations = append(durations, ms)
 		}
 		if stream {
-			if ttft, ok := meta.TimeToFirstTokenMS(); ok {
-				firstTokens = append(firstTokens, ttft)
+			streamOK := !meta.EmptyFailure && meta.StreamStatus.Status != "error" && meta.StreamStatus.ResponseStatus != "failed"
+			if streamOK {
+				if ttft, ok := meta.TimeToFirstTokenMS(); ok {
+					firstTokens = append(firstTokens, ttft)
+				}
 			}
 			// Subtract only timestamps on the same clock. Without a first
 			// output, keep the upload-free duration as the throughput fallback.

@@ -44,7 +44,11 @@ func RecordRelayResult(ctx context.Context, info *relaycommon.RelayInfo, apiErr 
 		return
 	}
 	now := time.Now()
-	ttft, hasTtft := info.StreamResponseLatency()
+	var ttft time.Duration
+	var hasTtft bool
+	if outcome == OutcomeSuccess {
+		ttft, hasTtft = info.StreamResponseLatency()
+	}
 	latencyMs := info.HandlingDuration(now).Milliseconds()
 	generationMs := info.GenerationDuration(now).Milliseconds()
 	Record(Sample{

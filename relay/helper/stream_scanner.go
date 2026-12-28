@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
@@ -38,6 +39,22 @@ const (
 	// events in a stream that carries none.
 	maxNonEventText = 2 << 10
 )
+
+func isSSEErrorFrame(event, value string) bool {
+	switch event {
+	case "error", "response.failed", "response.error":
+		return true
+	}
+	if ojson.Get(value, "error").Type != ojson.Null {
+		return true
+	}
+	switch ojson.Get(value, "type").Str {
+	case "error", "response.failed", "response.error":
+		return true
+	}
+	return ojson.Get(value, "response.error").Type != ojson.Null ||
+		ojson.Get(value, "response.status").Str == "failed"
+}
 
 func getScannerBufferSize() int {
 	if constant.StreamScannerMaxBufferMB > 0 {
@@ -394,6 +411,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 		}()
 
 		firstSSE := true
+		sseEvent := ""
 		for scanner.Scan() {
 			receivedAt := time.Now()
 			// 检查是否需要停止
@@ -408,8 +426,13 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			ticker.Reset(streamingTimeout)
 			data := scanner.Text()
 			if firstSSE {
-				if payload, ok := strings.CutPrefix(data, "data:"); ok {
-					if value := strings.TrimSpace(payload); value != "" && value != "[DONE]" {
+				trimmed := strings.TrimSpace(data)
+				if trimmed == "" {
+					sseEvent = ""
+				} else if ev, ok := strings.CutPrefix(data, "event:"); ok {
+					sseEvent = strings.TrimSpace(ev)
+				} else if payload, ok := strings.CutPrefix(data, "data:"); ok {
+					if value := strings.TrimSpace(payload); value != "" && value != "[DONE]" && !isSSEErrorFrame(sseEvent, value) {
 						info.MarkFirstSSEReceivedAt(receivedAt)
 						firstSSE = false
 					}

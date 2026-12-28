@@ -106,7 +106,7 @@ func groupLogHealth(logs []model.Log) GroupHealth {
 		ok := row.Type == model.LogTypeConsume && !meta.EmptyFailure &&
 			meta.Stream.Status != "error" && meta.Stream.ResponseStatus != "failed"
 		health.Samples = append(health.Samples, GroupHealthSample{At: row.CreatedAt, OK: ok})
-		if row.IsStream {
+		if ok && row.IsStream {
 			if first, measured := meta.TimeToFirstTokenMS(); measured {
 				sum += first
 				count++

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -954,5 +955,38 @@ func TestStreamScannerHandler_WithFirstResponsePredicate(t *testing.T) {
 		assert.False(t, info.HasSendResponse())
 		assert.True(t, info.IsFirstResponsePending())
 		assert.Equal(t, 2, info.ReceivedResponseCount)
+	})
+
+	t.Run("skips SSE error frames for upstream_sse_ms while keeping normal metadata events", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			body    string
+			wantSSE bool
+		}{
+			{"openai error object", "data: {\"error\":{\"message\":\"overloaded\"}}\n\ndata: [DONE]\n\n", false},
+			{"claude error event", "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}\n\n", false},
+			{"responses failed event", "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\"}}\n\n", false},
+			{"responses created metadata", "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"status\":\"in_progress\"}}\n\ndata: [DONE]\n\n", true},
+			{"explicit null error", "data: {\"error\":null,\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\ndata: [DONE]\n\n", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				recorder := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(recorder)
+				c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+				info := newPendingInfo(t, c)
+				info.IsStream = true
+				trace := info.MarkUpstreamRequestStarted()
+				trace.GotConn(httptrace.GotConnInfo{})
+				trace.WroteRequest(httptrace.WroteRequestInfo{})
+				resp := &http.Response{Body: io.NopCloser(strings.NewReader(tc.body))}
+
+				StreamScannerHandler(c, resp, info, func(string, *StreamResult) {})
+
+				_, hasSSE := info.TimingSnapshot()["upstream_sse_ms"]
+				assert.Equal(t, tc.wantSSE, hasSSE)
+			})
+		}
 	})
 }

@@ -2,8 +2,10 @@ package model
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestOperationResponseTimingExcludesClientUpload(t *testing.T) {
@@ -51,4 +53,27 @@ func TestOperationResponseTimingExcludesClientUpload(t *testing.T) {
 			assert.Equal(t, tc.want, tc.timing.durationMS(tc.seconds))
 		})
 	}
+}
+
+func TestOperationsOverviewExcludesFailedStreamsFromTTFT(t *testing.T) {
+	db := setupLogAnalysisTestDB(t, "sqlite")
+	now := time.Now().Unix()
+	require.NoError(t, db.Create(&[]Log{
+		{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, CompletionTokens: 10, Other: `{"upstream_sse_ms":400}`},
+		{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, Other: `{"upstream_sse_ms":10,"stream_status":{"status":"error"}}`},
+		{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, Other: `{"upstream_sse_ms":10,"stream_status":{"response_status":"failed"}}`},
+		{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, Other: `{"upstream_sse_ms":10,"empty_failure":true}`},
+	}).Error)
+
+	ops, err := getOperationsOverview(LogAnalysisFilter{
+		Start:           now - 60,
+		End:             now,
+		Group:           "pool",
+		BucketSize:      60,
+		RealtimeMinutes: 1,
+	}, nil, now)
+	require.NoError(t, err)
+	require.NotNil(t, ops.TTFT)
+	assert.Equal(t, 1, ops.TTFT.Count)
+	assert.Equal(t, 400.0, ops.TTFT.Avg)
 }

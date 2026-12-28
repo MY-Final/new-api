@@ -136,18 +136,27 @@ func TestRecordRelayTTFTIgnoresInitialEventAndKeepsRequestBoundaryAcrossRetries(
 	info.PerformanceOutputTokens = 100
 	RecordRelayResult(t.Context(), info, nil)
 	got := mergedHotBuckets()[bucketKey{model: "test-model", group: "a"}]
+	assert.InDelta(t, 8000, got.generationMs, 500, "generation time starts at first output, not FirstResponseTime")
+	// Failed streams must not contribute TTFT samples.
+	info.PerformanceOutputTokens = 0
+	RecordRelayResult(t.Context(), info, types.InitOpenAIError("upstream_error", 502))
+	got = mergedHotBuckets()[bucketKey{model: "test-model", group: "a"}]
 	assert.EqualValues(t, 1, got.ttftCount)
 	assert.EqualValues(t, 5000, got.ttftSumMs)
-	assert.InDelta(t, 8000, got.generationMs, 500, "generation time starts at first output, not FirstResponseTime")
 }
 
 func TestGroupHealthOnlyAveragesMeasuredFirstOutput(t *testing.T) {
 	health := groupLogHealth([]model.Log{
-		{IsStream: true, Other: `{"ttft_ms":9000,"timing":{"request_body_ms":100,"first_output_written_ms":9100}}`},
-		{IsStream: true, Other: `{"frt":50,"timing":{"request_body_completed_ms":150,"first_response_ms":200}}`},
-		{IsStream: true, Other: `{"timing":{"request_body_completed_ms":150,"first_output_received_ms":120}}`},
-		{IsStream: true, Other: `{"ttft_ms":0,"timing":{"request_body_completed_ms":150,"first_output_received_ms":150}}`},
-		{IsStream: true, Other: `{"timing":{"request_body_completed_ms":150,"first_output_received_ms":270}}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"ttft_ms":9000,"timing":{"request_body_ms":100,"first_output_written_ms":9100}}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"frt":50,"timing":{"request_body_completed_ms":150,"first_response_ms":200}}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"timing":{"request_body_completed_ms":150,"first_output_received_ms":120}}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"ttft_ms":0,"timing":{"request_body_completed_ms":150,"first_output_received_ms":150}}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"timing":{"request_body_completed_ms":150,"first_output_received_ms":270}}`},
+		// Failed or errored streams must not skew group TTFT.
+		{Type: model.LogTypeError, IsStream: true, Other: `{"upstream_sse_ms":10}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"upstream_sse_ms":10,"stream_status":{"status":"error"}}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"upstream_sse_ms":10,"stream_status":{"response_status":"failed"}}`},
+		{Type: model.LogTypeConsume, IsStream: true, Other: `{"upstream_sse_ms":10,"empty_failure":true}`},
 	})
 	require.NotNil(t, health.TtftMs)
 	assert.Equal(t, 60.0, *health.TtftMs)
