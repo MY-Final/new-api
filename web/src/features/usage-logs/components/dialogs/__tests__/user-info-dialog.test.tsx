@@ -28,6 +28,8 @@ const { createInstance } = await import('i18next')
 const { I18nextProvider, initReactI18next } = await import('react-i18next')
 const { api } = await import('@/lib/api')
 const { formatQuota, formatTimestampToDate } = await import('@/lib/format')
+const { ROLE } = await import('@/lib/roles')
+const { useAuthStore } = await import('@/stores/auth-store')
 const { UserInfoDialog } = await import('../user-info-dialog')
 
 const i18n = createInstance()
@@ -716,5 +718,57 @@ describe('usage log user info dialog', () => {
     )
     await user.click(within(drawer).getByRole('button', { name: 'Close' }))
     expect(await screen.findByText('No active subscriptions')).toBeVisible()
+  })
+
+  test('hides the user info dialog while editing and returns to it on close', async () => {
+    useAuthStore.getState().auth.setUser({
+      id: 1,
+      username: 'root',
+      role: ROLE.SUPER_ADMIN,
+    })
+    try {
+      const user = userEvent.setup()
+      const { request } = renderDialog(invitedUser)
+      const originalImpl = request.getMockImplementation()
+      request.mockImplementation(async (url, config) => {
+        if (url === '/api/group/' || url === '/api/user/groups') {
+          return { data: { success: true, data: ['default'] } }
+        }
+        return originalImpl
+          ? originalImpl(url, config)
+          : { data: { success: true, data: {} } }
+      })
+
+      const editButton = await screen.findByRole('button', {
+        name: 'Edit User',
+      })
+      await user.click(editButton)
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'User Information' })
+        ).not.toBeInTheDocument()
+      )
+      const editDrawer = await screen.findByRole('dialog', {
+        name: /Update User/,
+      })
+      expect(editDrawer).toBeVisible()
+
+      const callsBeforeClose = request.mock.calls.filter(
+        ([url]) => url === '/api/user/7'
+      ).length
+      await user.keyboard('{Escape}')
+
+      expect(
+        await screen.findByRole('dialog', { name: 'User Information' })
+      ).toBeVisible()
+      await waitFor(() =>
+        expect(
+          request.mock.calls.filter(([url]) => url === '/api/user/7').length
+        ).toBeGreaterThan(callsBeforeClose)
+      )
+    } finally {
+      useAuthStore.getState().auth.reset()
+    }
   })
 })

@@ -169,360 +169,372 @@ export function UserInfoDialog({
       ].filter((binding) => Boolean(binding.value))
     : []
 
+  const isEditing = Boolean(
+    open && editing === userInfo?.id && canEdit && currentRow
+  )
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t('User Information')}
-      description={t(
-        'View detailed information about this user including balance, usage statistics, and invitation details.'
-      )}
-      contentClassName='sm:max-w-[min(94vw,1152px)]'
-      bodyClassName='space-y-4'
-    >
-      {isLoading && <LoadingState className='min-h-0 py-8' size='md' />}
-      {!isLoading && userInfo && (
-        <UserInfoSubscriptions key={userInfo.id} user={userInfo}>
-          {({ manage, summary, details }) => (
-            <div className='space-y-4'>
-              <div className='bg-muted/40 flex flex-col items-start gap-3 rounded-xl border p-4 lg:flex-row lg:items-center lg:justify-between'>
-                <div className='flex max-w-full min-w-0 items-center gap-3'>
-                  <UserAvatar
-                    name={userInfo.display_name || userInfo.username}
-                    email={userInfo.email}
-                    className='size-12 shrink-0'
-                  />
-                  <div className='min-w-0'>
-                    <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
-                      <div className='truncate text-lg font-semibold'>
-                        {userInfo.display_name || userInfo.username}
+    <>
+      <Dialog
+        open={open && !isEditing}
+        onOpenChange={(next) => {
+          if (!next) setEditing(undefined)
+          onOpenChange(next)
+        }}
+        title={t('User Information')}
+        description={t(
+          'View detailed information about this user including balance, usage statistics, and invitation details.'
+        )}
+        contentClassName='sm:max-w-[min(94vw,1152px)]'
+        bodyClassName='space-y-4'
+      >
+        {isLoading && <LoadingState className='min-h-0 py-8' size='md' />}
+        {!isLoading && userInfo && (
+          <UserInfoSubscriptions key={userInfo.id} user={userInfo}>
+            {({ manage, summary, details }) => (
+              <div className='space-y-4'>
+                <div className='bg-muted/40 flex flex-col items-start gap-3 rounded-xl border p-4 lg:flex-row lg:items-center lg:justify-between'>
+                  <div className='flex max-w-full min-w-0 items-center gap-3'>
+                    <UserAvatar
+                      name={userInfo.display_name || userInfo.username}
+                      email={userInfo.email}
+                      className='size-12 shrink-0'
+                    />
+                    <div className='min-w-0'>
+                      <div className='flex flex-wrap items-center gap-x-3 gap-y-1'>
+                        <div className='truncate text-lg font-semibold'>
+                          {userInfo.display_name || userInfo.username}
+                        </div>
+                        <div className='flex min-w-0 items-center gap-1.5 text-sm'>
+                          <span className='text-muted-foreground shrink-0'>
+                            {t('User Group')}
+                          </span>
+                          <GroupBadge group={userInfo.group || '-'} wrap />
+                        </div>
                       </div>
-                      <div className='flex min-w-0 items-center gap-1.5 text-sm'>
-                        <span className='text-muted-foreground shrink-0'>
-                          {t('User Group')}
-                        </span>
-                        <GroupBadge group={userInfo.group || '-'} wrap />
-                      </div>
-                    </div>
-                    <div className='text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 text-sm'>
-                      <span className='break-all'>@{userInfo.username}</span>
-                      <span className='inline-flex items-center gap-1'>
-                        {t('User ID')} <TableId value={userInfo.id} />
-                        <CopyButton
-                          className='size-5'
-                          value={String(userInfo.id)}
-                        />
-                      </span>
-                      {userInfo.email && (
-                        <span className='inline-flex min-w-0 items-center gap-1'>
-                          <span className='break-all'>{userInfo.email}</span>
+                      <div className='text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 text-sm'>
+                        <span className='break-all'>@{userInfo.username}</span>
+                        <span className='inline-flex items-center gap-1'>
+                          {t('User ID')} <TableId value={userInfo.id} />
                           <CopyButton
                             className='size-5'
-                            value={userInfo.email}
+                            value={String(userInfo.id)}
                           />
                         </span>
+                        {userInfo.email && (
+                          <span className='inline-flex min-w-0 items-center gap-1'>
+                            <span className='break-all'>{userInfo.email}</span>
+                            <CopyButton
+                              className='size-5'
+                              value={userInfo.email}
+                            />
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className='flex max-w-full flex-wrap items-center gap-2'>
+                    <StatusBadge
+                      label={statusLabel}
+                      variant={statusVariant}
+                      copyable={false}
+                    />
+                    <StatusBadge
+                      label={t(getRoleLabelKey(userInfo.role))}
+                      variant='info'
+                      copyable={false}
+                    />
+                    <div className='flex flex-wrap items-center gap-2'>
+                      {canEdit && (
+                        <Button
+                          size='sm'
+                          variant='outline'
+                          onClick={() => setEditing(userInfo.id)}
+                        >
+                          {t('Edit User')}
+                        </Button>
                       )}
+                      {manage}
                     </div>
                   </div>
                 </div>
-                <div className='flex max-w-full flex-wrap items-center gap-2'>
-                  <StatusBadge
-                    label={statusLabel}
-                    variant={statusVariant}
-                    copyable={false}
-                  />
-                  <StatusBadge
-                    label={t(getRoleLabelKey(userInfo.role))}
-                    variant='info'
-                    copyable={false}
-                  />
-                  <div className='flex flex-wrap items-center gap-2'>
-                    {canEdit && (
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        onClick={() => setEditing(userInfo.id)}
-                      >
-                        {t('Edit User')}
-                      </Button>
-                    )}
-                    {manage}
-                  </div>
-                </div>
-              </div>
 
-              <dl className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
-                {[
-                  { label: t('Balance'), value: formatQuota(userInfo.quota) },
-                  {
-                    label: t('Total Cost'),
-                    value: formatQuota(userInfo.used_quota),
-                  },
-                  {
-                    label: t('Total Requests'),
-                    value: formatNumber(userInfo.request_count),
-                  },
-                  { label: t('Current Subscriptions'), value: summary },
-                ].map((metric) => (
-                  <Card
-                    key={metric.label}
-                    size='sm'
-                    className='min-w-0 gap-1 px-3 sm:px-4'
-                  >
-                    <dt className='text-muted-foreground text-xs'>
-                      {metric.label}
-                    </dt>
-                    <dd className='text-base font-semibold [overflow-wrap:anywhere] tabular-nums sm:text-lg'>
-                      {metric.value}
-                    </dd>
-                  </Card>
-                ))}
-              </dl>
-              <Tabs defaultValue='basic' className='gap-4'>
-                <div className='overflow-x-auto border-b pb-1'>
-                  <TabsList
-                    variant='line'
-                    className='max-w-full flex-wrap gap-y-2 group-data-horizontal/tabs:h-auto'
-                  >
-                    {[
-                      ['basic', t('Basic Information')],
-                      ['subscriptions', t('Subscriptions')],
-                      ['usage', t('Usage Statistics')],
-                      ['invites', t('Referral Program')],
-                      ['bindings', t('Account Bindings')],
-                    ].map(([value, label]) => (
-                      <TabsTrigger
-                        key={value}
-                        value={value}
-                        className='h-7 flex-none px-1.5 text-xs sm:px-3 sm:text-sm'
-                      >
-                        {label}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                </div>
-                <TabsContent value='basic' className='space-y-4'>
-                  <div className='grid gap-4 lg:grid-cols-2'>
-                    <InfoCard
-                      title={t('Account')}
-                      icon={<UserRound className='size-4' />}
+                <dl className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
+                  {[
+                    { label: t('Balance'), value: formatQuota(userInfo.quota) },
+                    {
+                      label: t('Total Cost'),
+                      value: formatQuota(userInfo.used_quota),
+                    },
+                    {
+                      label: t('Total Requests'),
+                      value: formatNumber(userInfo.request_count),
+                    },
+                    { label: t('Current Subscriptions'), value: summary },
+                  ].map((metric) => (
+                    <Card
+                      key={metric.label}
+                      size='sm'
+                      className='min-w-0 gap-1 px-3 sm:px-4'
                     >
-                      <dl className='grid grid-cols-2 gap-4'>
-                        {' '}
-                        <InfoItem label={t('Created At')}>
-                          {formatTimestampToDate(userInfo.created_at)}
-                        </InfoItem>
-                        <InfoItem label={t('Last Login')}>
-                          {formatTimestampToDate(userInfo.last_login_at)}
-                        </InfoItem>
-                        <InfoItem label={t('Wallet Usage')}>
-                          {userInfo.wallet_used_quota == null
-                            ? '-'
-                            : formatQuota(userInfo.wallet_used_quota)}
-                        </InfoItem>
-                        <InfoItem label={t('Subscription Usage')}>
-                          {userInfo.subscription_used_quota == null
-                            ? '-'
-                            : formatQuota(userInfo.subscription_used_quota)}
-                        </InfoItem>
-                      </dl>
-                    </InfoCard>
-                    <InfoCard
-                      title={t('Wallet')}
-                      icon={<WalletCards className='size-4' />}
+                      <dt className='text-muted-foreground text-xs'>
+                        {metric.label}
+                      </dt>
+                      <dd className='text-base font-semibold [overflow-wrap:anywhere] tabular-nums sm:text-lg'>
+                        {metric.value}
+                      </dd>
+                    </Card>
+                  ))}
+                </dl>
+                <Tabs defaultValue='basic' className='gap-4'>
+                  <div className='overflow-x-auto border-b pb-1'>
+                    <TabsList
+                      variant='line'
+                      className='max-w-full flex-wrap gap-y-2 group-data-horizontal/tabs:h-auto'
                     >
-                      <dl className='grid grid-cols-2 gap-4'>
-                        {userInfo.bonus_quota !== undefined && (
-                          <InfoItem label={t('Bonus Balance')}>
-                            {formatQuota(userInfo.bonus_quota)}
-                          </InfoItem>
-                        )}
-                        {userInfo.paid_quota !== undefined && (
-                          <InfoItem label={t('Paid Balance')}>
-                            {formatQuota(userInfo.paid_quota)}
-                          </InfoItem>
-                        )}
-                        {userInfo.max_concurrency !== undefined && (
-                          <InfoItem label={t('Concurrency')}>
-                            {userInfo.max_concurrency === 0
-                              ? t('Unlimited')
-                              : formatNumber(userInfo.max_concurrency)}
-                          </InfoItem>
-                        )}
-                        <InfoItem label={t('Billing Preference')}>
-                          {userInfo.billing_preference
-                            ? preferences[userInfo.billing_preference]
-                            : '-'}
-                        </InfoItem>
-                      </dl>
-                    </InfoCard>
+                      {[
+                        ['basic', t('Basic Information')],
+                        ['subscriptions', t('Subscriptions')],
+                        ['usage', t('Usage Statistics')],
+                        ['invites', t('Referral Program')],
+                        ['bindings', t('Account Bindings')],
+                      ].map(([value, label]) => (
+                        <TabsTrigger
+                          key={value}
+                          value={value}
+                          className='h-7 flex-none px-1.5 text-xs sm:px-3 sm:text-sm'
+                        >
+                          {label}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
                   </div>
-                  {groups.length > 0 && (
-                    <Accordion className='bg-card rounded-xl border'>
-                      <AccordionItem>
-                        <AccordionTrigger className='items-center gap-2 px-4 py-3 hover:no-underline'>
-                          <UsersRound className='size-4' />
-                          {t('Group Ratio')}
-                          <span className='text-muted-foreground text-xs'>
-                            {formatNumber(groups.length)}
-                          </span>
-                        </AccordionTrigger>
-                        <AccordionContent className='px-4'>
-                          <div className='grid gap-x-5 border-t sm:grid-cols-2 lg:grid-cols-3'>
-                            {groups.map(([name, group]) => {
-                              const limit = userInfo.group_limits?.[name]
-                              return (
-                                <div
-                                  key={name}
-                                  className='border-border/50 flex min-w-0 flex-wrap items-center gap-2 border-b py-2.5 text-xs'
-                                >
-                                  <GroupBadge
-                                    group={name}
-                                    containerClassName='w-full justify-between'
-                                    wrap
-                                    ratio={
-                                      typeof group.ratio === 'number'
-                                        ? group.ratio
-                                        : undefined
-                                    }
-                                    originalRatio={group.original_ratio}
-                                  />
-                                  {group.original_ratio !== undefined && (
-                                    <span className='text-muted-foreground'>
-                                      {t('User Exclusive Ratio')}
-                                    </span>
-                                  )}
-                                  {limit && limit.rpm > 0 && (
-                                    <span>
-                                      {t('RPM')} {formatNumber(limit.rpm)}
-                                    </span>
-                                  )}
-                                  {limit && limit.daily_quota > 0 && (
-                                    <span>
-                                      {t('Daily limit')}{' '}
-                                      {formatQuota(limit.daily_quota)}
-                                    </span>
-                                  )}
-                                </div>
-                              )
-                            })}
-                          </div>
-                        </AccordionContent>
-                      </AccordionItem>
-                    </Accordion>
-                  )}
-                  {userInfo.remark && (
+                  <TabsContent value='basic' className='space-y-4'>
+                    <div className='grid gap-4 lg:grid-cols-2'>
+                      <InfoCard
+                        title={t('Account')}
+                        icon={<UserRound className='size-4' />}
+                      >
+                        <dl className='grid grid-cols-2 gap-4'>
+                          {' '}
+                          <InfoItem label={t('Created At')}>
+                            {formatTimestampToDate(userInfo.created_at)}
+                          </InfoItem>
+                          <InfoItem label={t('Last Login')}>
+                            {formatTimestampToDate(userInfo.last_login_at)}
+                          </InfoItem>
+                          <InfoItem label={t('Wallet Usage')}>
+                            {userInfo.wallet_used_quota == null
+                              ? '-'
+                              : formatQuota(userInfo.wallet_used_quota)}
+                          </InfoItem>
+                          <InfoItem label={t('Subscription Usage')}>
+                            {userInfo.subscription_used_quota == null
+                              ? '-'
+                              : formatQuota(userInfo.subscription_used_quota)}
+                          </InfoItem>
+                        </dl>
+                      </InfoCard>
+                      <InfoCard
+                        title={t('Wallet')}
+                        icon={<WalletCards className='size-4' />}
+                      >
+                        <dl className='grid grid-cols-2 gap-4'>
+                          {userInfo.bonus_quota !== undefined && (
+                            <InfoItem label={t('Bonus Balance')}>
+                              {formatQuota(userInfo.bonus_quota)}
+                            </InfoItem>
+                          )}
+                          {userInfo.paid_quota !== undefined && (
+                            <InfoItem label={t('Paid Balance')}>
+                              {formatQuota(userInfo.paid_quota)}
+                            </InfoItem>
+                          )}
+                          {userInfo.max_concurrency !== undefined && (
+                            <InfoItem label={t('Concurrency')}>
+                              {userInfo.max_concurrency === 0
+                                ? t('Unlimited')
+                                : formatNumber(userInfo.max_concurrency)}
+                            </InfoItem>
+                          )}
+                          <InfoItem label={t('Billing Preference')}>
+                            {userInfo.billing_preference
+                              ? preferences[userInfo.billing_preference]
+                              : '-'}
+                          </InfoItem>
+                        </dl>
+                      </InfoCard>
+                    </div>
+                    {groups.length > 0 && (
+                      <Accordion className='bg-card rounded-xl border'>
+                        <AccordionItem>
+                          <AccordionTrigger className='items-center gap-2 px-4 py-3 hover:no-underline'>
+                            <UsersRound className='size-4' />
+                            {t('Group Ratio')}
+                            <span className='text-muted-foreground text-xs'>
+                              {formatNumber(groups.length)}
+                            </span>
+                          </AccordionTrigger>
+                          <AccordionContent className='px-4'>
+                            <div className='grid gap-x-5 border-t sm:grid-cols-2 lg:grid-cols-3'>
+                              {groups.map(([name, group]) => {
+                                const limit = userInfo.group_limits?.[name]
+                                return (
+                                  <div
+                                    key={name}
+                                    className='border-border/50 flex min-w-0 flex-wrap items-center gap-2 border-b py-2.5 text-xs'
+                                  >
+                                    <GroupBadge
+                                      group={name}
+                                      containerClassName='w-full justify-between'
+                                      wrap
+                                      ratio={
+                                        typeof group.ratio === 'number'
+                                          ? group.ratio
+                                          : undefined
+                                      }
+                                      originalRatio={group.original_ratio}
+                                    />
+                                    {group.original_ratio !== undefined && (
+                                      <span className='text-muted-foreground'>
+                                        {t('User Exclusive Ratio')}
+                                      </span>
+                                    )}
+                                    {limit && limit.rpm > 0 && (
+                                      <span>
+                                        {t('RPM')} {formatNumber(limit.rpm)}
+                                      </span>
+                                    )}
+                                    {limit && limit.daily_quota > 0 && (
+                                      <span>
+                                        {t('Daily limit')}{' '}
+                                        {formatQuota(limit.daily_quota)}
+                                      </span>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          </AccordionContent>
+                        </AccordionItem>
+                      </Accordion>
+                    )}
+                    {userInfo.remark && (
+                      <InfoCard
+                        title={t('Remark')}
+                        icon={
+                          <UserRound className='text-muted-foreground size-4' />
+                        }
+                      >
+                        <p className='text-sm leading-relaxed font-medium break-words'>
+                          {userInfo.remark}
+                        </p>
+                      </InfoCard>
+                    )}
+                  </TabsContent>
+                  <TabsContent value='subscriptions'>{details}</TabsContent>
+                  <TabsContent value='usage' className='space-y-4'>
+                    <UserPeriodUsage userId={userInfo.id} />
                     <InfoCard
-                      title={t('Remark')}
+                      title={t('Subscription cycle usage')}
                       icon={
-                        <UserRound className='text-muted-foreground size-4' />
+                        <ChartNoAxesCombined className='text-muted-foreground size-4' />
                       }
                     >
-                      <p className='text-sm leading-relaxed font-medium break-words'>
-                        {userInfo.remark}
-                      </p>
+                      <SubscriptionCycleUsage userId={userInfo.id} />
                     </InfoCard>
-                  )}
-                </TabsContent>
-                <TabsContent value='subscriptions'>{details}</TabsContent>
-                <TabsContent value='usage' className='space-y-4'>
-                  <UserPeriodUsage userId={userInfo.id} />
-                  <InfoCard
-                    title={t('Subscription cycle usage')}
-                    icon={
-                      <ChartNoAxesCombined className='text-muted-foreground size-4' />
-                    }
-                  >
-                    <SubscriptionCycleUsage userId={userInfo.id} />
-                  </InfoCard>
-                </TabsContent>
-                <TabsContent value='invites'>
-                  {' '}
-                  <InfoCard
-                    title={t('Referral Program')}
-                    icon={
-                      <UserRoundPlus className='text-muted-foreground size-4' />
-                    }
-                  >
-                    <dl className='grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2'>
-                      <InfoItem label={t('Affiliate Code')}>
-                        {userInfo.aff_code || '-'}
-                      </InfoItem>
-                      <InfoItem label={t('Invited Users')}>
-                        {userInfo.aff_count === undefined
-                          ? '-'
-                          : formatCompactNumber(userInfo.aff_count)}
-                      </InfoItem>
-                      <InfoItem label={t('Inviter ID')}>
-                        {inviterId > 0 ? <TableId value={inviterId} /> : '-'}
-                      </InfoItem>
-                      <InfoItem label={t('Invitation Quota')}>
-                        {formatQuota(userInfo.aff_quota ?? 0)}
-                      </InfoItem>
-                      {userInfo.aff_history_quota !== undefined && (
-                        <InfoItem label={t('Historical Affiliate Quota')}>
-                          {formatQuota(userInfo.aff_history_quota)}
-                        </InfoItem>
-                      )}
-                      {userInfo.aff_reversed_quota !== undefined && (
-                        <InfoItem label={t('Reversed Affiliate Quota')}>
-                          {formatQuota(userInfo.aff_reversed_quota)}
-                        </InfoItem>
-                      )}
-                    </dl>
-                  </InfoCard>
-                </TabsContent>
-                <TabsContent value='bindings'>
-                  {' '}
-                  <InfoCard
-                    title={t('Account Bindings')}
-                    icon={<Link2 className='text-muted-foreground size-4' />}
-                  >
-                    {bindings.length > 0 ? (
+                  </TabsContent>
+                  <TabsContent value='invites'>
+                    {' '}
+                    <InfoCard
+                      title={t('Referral Program')}
+                      icon={
+                        <UserRoundPlus className='text-muted-foreground size-4' />
+                      }
+                    >
                       <dl className='grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2'>
-                        {bindings.map((binding) => (
-                          <InfoItem key={binding.label} label={binding.label}>
-                            {binding.value}
+                        <InfoItem label={t('Affiliate Code')}>
+                          {userInfo.aff_code || '-'}
+                        </InfoItem>
+                        <InfoItem label={t('Invited Users')}>
+                          {userInfo.aff_count === undefined
+                            ? '-'
+                            : formatCompactNumber(userInfo.aff_count)}
+                        </InfoItem>
+                        <InfoItem label={t('Inviter ID')}>
+                          {inviterId > 0 ? <TableId value={inviterId} /> : '-'}
+                        </InfoItem>
+                        <InfoItem label={t('Invitation Quota')}>
+                          {formatQuota(userInfo.aff_quota ?? 0)}
+                        </InfoItem>
+                        {userInfo.aff_history_quota !== undefined && (
+                          <InfoItem label={t('Historical Affiliate Quota')}>
+                            {formatQuota(userInfo.aff_history_quota)}
                           </InfoItem>
-                        ))}
+                        )}
+                        {userInfo.aff_reversed_quota !== undefined && (
+                          <InfoItem label={t('Reversed Affiliate Quota')}>
+                            {formatQuota(userInfo.aff_reversed_quota)}
+                          </InfoItem>
+                        )}
                       </dl>
-                    ) : (
-                      <p className='text-muted-foreground text-sm'>
-                        {t('Not bound')}
-                      </p>
-                    )}
-                  </InfoCard>
-                </TabsContent>
-              </Tabs>
-              {editing === userInfo.id && canEdit && currentRow && (
-                <UsersProvider>
-                  <UsersMutateDrawer
-                    open
-                    currentRow={currentRow}
-                    onOpenChange={(next) => {
-                      setEditing(next ? userInfo.id : undefined)
-                      if (!next) void userInfoQuery.refetch()
-                    }}
-                  />
-                </UsersProvider>
-              )}
-            </div>
-          )}
-        </UserInfoSubscriptions>
+                    </InfoCard>
+                  </TabsContent>
+                  <TabsContent value='bindings'>
+                    {' '}
+                    <InfoCard
+                      title={t('Account Bindings')}
+                      icon={<Link2 className='text-muted-foreground size-4' />}
+                    >
+                      {bindings.length > 0 ? (
+                        <dl className='grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2'>
+                          {bindings.map((binding) => (
+                            <InfoItem key={binding.label} label={binding.label}>
+                              {binding.value}
+                            </InfoItem>
+                          ))}
+                        </dl>
+                      ) : (
+                        <p className='text-muted-foreground text-sm'>
+                          {t('Not bound')}
+                        </p>
+                      )}
+                    </InfoCard>
+                  </TabsContent>
+                </Tabs>
+              </div>
+            )}
+          </UserInfoSubscriptions>
+        )}
+        {!isLoading && userInfoQuery.isError && (
+          <ErrorState
+            title={t('Failed to fetch user information')}
+            description={getServerErrorMessage(userInfoQuery.error)}
+            onRetry={() => void userInfoQuery.refetch()}
+            className='min-h-0 py-8'
+          />
+        )}
+        {!isLoading && !userInfo && !userInfoQuery.isError && (
+          <div className='text-muted-foreground py-8 text-center text-sm'>
+            {t('No user information available')}
+          </div>
+        )}
+      </Dialog>
+
+      {isEditing && currentRow && (
+        <UsersProvider>
+          <UsersMutateDrawer
+            open
+            currentRow={currentRow}
+            onOpenChange={(next) => {
+              if (!next) {
+                setEditing(undefined)
+                void userInfoQuery.refetch()
+              }
+            }}
+          />
+        </UsersProvider>
       )}
-      {!isLoading && userInfoQuery.isError && (
-        <ErrorState
-          title={t('Failed to fetch user information')}
-          description={getServerErrorMessage(userInfoQuery.error)}
-          onRetry={() => void userInfoQuery.refetch()}
-          className='min-h-0 py-8'
-        />
-      )}
-      {!isLoading && !userInfo && !userInfoQuery.isError && (
-        <div className='text-muted-foreground py-8 text-center text-sm'>
-          {t('No user information available')}
-        </div>
-      )}
-    </Dialog>
+    </>
   )
 }
