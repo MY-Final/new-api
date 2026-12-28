@@ -48,6 +48,9 @@ func (exchange *exchangeTiming) sseLatency() (time.Duration, bool) {
 // An unfinished response is measured only up to the caller's sample time.
 func (info *RelayInfo) HandlingDuration(now time.Time) time.Duration {
 	timing := info.relayTimingState()
+	if timing == nil {
+		return 0
+	}
 	timing.mu.Lock()
 	defer timing.mu.Unlock()
 	start := timing.ingress.BodyReadCompletedAt
@@ -61,6 +64,67 @@ func (info *RelayInfo) HandlingDuration(now time.Time) time.Duration {
 		now = timing.responseCompleted
 	}
 	return max(0, now.Sub(start))
+}
+
+// GenerationDuration measures output generation time on the same upload-free
+// clock as HandlingDuration, starting from the first meaningful output when
+// available so real-time TPS matches log-based operations metrics.
+func (info *RelayInfo) GenerationDuration(now time.Time) time.Duration {
+	timing := info.relayTimingState()
+	if timing == nil {
+		return 0
+	}
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	start := timing.ingress.BodyReadCompletedAt
+	if start.IsZero() {
+		start = info.StartTime
+	}
+	if start.IsZero() {
+		return 0
+	}
+	end := now
+	if !timing.responseCompleted.IsZero() {
+		end = timing.responseCompleted
+	}
+	handling := max(0, end.Sub(start))
+	if !info.IsStream {
+		return handling
+	}
+	if first := timing.firstOutputReceived; !first.IsZero() && !first.Before(start) && !end.Before(first) {
+		if gen := end.Sub(first); gen > 0 {
+			return gen
+		}
+	}
+	if info.HasSendResponse() && !info.FirstResponseTime.Before(start) && !end.Before(info.FirstResponseTime) {
+		if gen := min(handling, end.Sub(info.FirstResponseTime)); gen > 0 {
+			return gen
+		}
+	}
+	return handling
+}
+
+// FirstResponseLatencyMS returns the legacy frt value in milliseconds on the
+// upload-free clock once the client body has been read, while preserving the
+// negative sentinel when no response was sent.
+func (info *RelayInfo) FirstResponseLatencyMS() float64 {
+	if info == nil {
+		return 0
+	}
+	if !info.HasSendResponse() {
+		return float64(info.FirstResponseTime.UnixMilli() - info.StartTime.UnixMilli())
+	}
+	timing := info.relayTimingState()
+	timing.mu.Lock()
+	start := timing.ingress.BodyReadCompletedAt
+	timing.mu.Unlock()
+	if start.IsZero() || info.FirstResponseTime.Before(start) {
+		start = info.StartTime
+	}
+	if start.IsZero() {
+		return 0
+	}
+	return float64(info.FirstResponseTime.Sub(start)) / float64(time.Millisecond)
 }
 
 // StreamResponseLatency uses content TTFT for transports without SSE timing.

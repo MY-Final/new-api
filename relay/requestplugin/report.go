@@ -278,6 +278,15 @@ func Report(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInf
 		response.Status, response.ContentType = plan.response.Status(), plan.response.Header().Get("Content-Type")
 		response.Stream = strings.HasPrefix(strings.ToLower(response.ContentType), "text/event-stream")
 	}
+	now := time.Now()
+	durationStart := common.RequestTimingFor(c).BodyReadCompletedAt
+	if durationStart.IsZero() {
+		durationStart = started
+	}
+	durationMs := max(0, now.Sub(durationStart).Milliseconds())
+	if info != nil && !info.StartTime.IsZero() {
+		durationMs = info.HandlingDuration(now).Milliseconds()
+	}
 	job := &reportJob{
 		targets:  targets,
 		tctx:     jsplugin.TransformContext{Format: call.Format, Path: call.Path, Model: call.Model, UpstreamModel: call.UpstreamModel, Group: call.Group, Channel: call.Channel, Attempt: call.Attempt, User: call.User, Token: call.Token},
@@ -288,14 +297,19 @@ func Report(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInf
 			User:           reportUser{ID: c.GetInt("id"), Username: c.GetString("username")},
 			Token:          reportToken{ID: c.GetInt("token_id"), Name: c.GetString("token_name")},
 			StartedAt:      started.UnixMilli(),
-			DurationMs:     time.Since(started).Milliseconds(),
+			DurationMs:     durationMs,
 			RequestPlugins: slices.Clone(pluginRecord),
 			Response:       response,
 		},
 	}
-	if info != nil && info.HasSendResponse() {
-		firstResponse := info.FirstResponseTime.Sub(info.StartTime).Milliseconds()
-		job.record.FirstResponseMs = &firstResponse
+	if info != nil {
+		if ttft, ok := info.StreamResponseLatency(); ok {
+			firstResponse := ttft.Milliseconds()
+			job.record.FirstResponseMs = &firstResponse
+		} else if info.HasSendResponse() {
+			firstResponse := int64(info.FirstResponseLatencyMS())
+			job.record.FirstResponseMs = &firstResponse
+		}
 	}
 	if storage != nil {
 		if body, err := storage.Bytes(); err == nil {

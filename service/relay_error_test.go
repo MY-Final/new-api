@@ -397,6 +397,22 @@ func TestRelayLogTTFTUsesBodyCompletionAndUpstreamArrival(t *testing.T) {
 			assert.Equal(t, tc.write, written)
 		})
 	}
+
+	t.Run("use_time and frt exclude client upload", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		common.SetContextKey(c, constant.ContextKeyRequestEntryTime, entry)
+		common.SetContextKey(c, constant.ContextKeyRequestStartTime, entry)
+		common.RequestTimingFor(c).BodyReadCompletedAt = entry.Add(12 * time.Second)
+		info := relaycommon.GenRelayInfoResponses(c, &kitdto.OpenAIResponsesRequest{Model: "test"})
+		info.ChannelMeta = &relaycommon.ChannelMeta{}
+		info.IsStream = true
+		info.FirstResponseTime = entry.Add(13 * time.Second)
+		summary := calculateTextQuotaSummary(c, info, &kitdto.Usage{})
+		assert.LessOrEqual(t, summary.UseTimeSeconds, int64(10), "use_time must exclude the 12s upload")
+		other := GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 1, -1, -1).Snapshot()
+		assert.Equal(t, 1000.0, other["frt"], "frt must exclude client upload")
+	})
 }
 
 func TestAppendRelayLogAdminInfoPublishesTimingStages(t *testing.T) {

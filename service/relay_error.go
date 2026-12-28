@@ -138,10 +138,17 @@ func RecordRelayErrorLog(c *gin.Context, channelId int, err *types.NewAPIError, 
 	appendRequestPluginRecord(relayInfo, other)
 	AppendResponseModelLogInfo(relayInfo, other)
 	AppendTaskPluginContextAuditInfo(c, other)
-	startTime := common.GetContextKeyTime(c, constant.ContextKeyRequestStartTime)
-	if startTime.IsZero() {
-		startTime = time.Now()
+	var useTimeSeconds int
+	if relayInfo != nil {
+		useTimeSeconds = int(relayInfo.HandlingDuration(time.Now()) / time.Second)
+	} else {
+		startTime := common.RequestTimingFor(c).BodyReadCompletedAt
+		if startTime.IsZero() {
+			startTime = common.GetContextKeyTime(c, constant.ContextKeyRequestStartTime)
+		}
+		if !startTime.IsZero() {
+			useTimeSeconds = max(0, int(time.Since(startTime)/time.Second))
+		}
 	}
-	useTimeSeconds := int(time.Since(startTime).Seconds())
 	model.RecordErrorLog(c, userId, channelId, modelName, tokenName, err.MaskSensitiveErrorWithStatusCode(common.UpstreamAddresses(c)...), tokenId, useTimeSeconds, common.GetContextKeyBool(c, constant.ContextKeyIsStream), userGroup, other)
 }

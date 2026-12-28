@@ -48,6 +48,13 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 	require.True(t, measured)
 	assert.Equal(t, 6*time.Millisecond, latency)
 	assert.Equal(t, 87*time.Millisecond, info.HandlingDuration(entry.Add(time.Second)), "exclude upload and post-response work")
+	assert.Equal(t, 50*time.Millisecond, info.GenerationDuration(entry.Add(time.Second)), "generation spans first output to completion")
+	assert.Equal(t, 27.0, info.FirstResponseLatencyMS(), "legacy frt excludes upload time once body completed")
+	var nilInfo *RelayInfo
+	assert.Zero(t, nilInfo.HandlingDuration(entry))
+	assert.Zero(t, nilInfo.GenerationDuration(entry))
+	unsent := &RelayInfo{StartTime: entry, FirstResponseTime: entry.Add(-time.Second)}
+	assert.Equal(t, -1000.0, unsent.FirstResponseLatencyMS(), "preserve unsent sentinel")
 	for key, value := range map[string]any{
 		"offsets_from": "request_entry", "attempt": 2, "channel_id": 8,
 		"relay_start_ms": 10.0, "upstream_request_ms": 20.0, "upstream_headers_ms": 30.0,

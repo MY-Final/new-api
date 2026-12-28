@@ -133,10 +133,12 @@ func TestRecordRelayTTFTIgnoresInitialEventAndKeepsRequestBoundaryAcrossRetries(
 	info.InitChannelMeta(c)
 	RecordRelayResult(t.Context(), info, nil)
 	info.MarkFirstOutputReceivedAt(entry.Add(12 * time.Second))
+	info.PerformanceOutputTokens = 100
 	RecordRelayResult(t.Context(), info, nil)
 	got := mergedHotBuckets()[bucketKey{model: "test-model", group: "a"}]
 	assert.EqualValues(t, 1, got.ttftCount)
 	assert.EqualValues(t, 5000, got.ttftSumMs)
+	assert.InDelta(t, 8000, got.generationMs, 500, "generation time starts at first output, not FirstResponseTime")
 }
 
 func TestGroupHealthOnlyAveragesMeasuredFirstOutput(t *testing.T) {
