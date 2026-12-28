@@ -26,6 +26,11 @@ import {
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
+
 import { getMyUsage, getUserUsageRequests } from '../api'
 import { UsageStatistics } from '../index'
 import type { UserUsage } from '../types'
@@ -90,6 +95,9 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   client.clear()
+  useSystemConfigStore.getState().setConfig({
+    currency: { ...DEFAULT_CURRENCY_CONFIG },
+  })
   vi.restoreAllMocks()
   localStorage.clear()
 })
@@ -203,5 +211,86 @@ describe('usage statistics empty state', () => {
     expect(await screen.findByText('req-1')).toBeInTheDocument()
     expect(screen.queryByText('Channel')).not.toBeInTheDocument()
     expect(screen.queryByText('hl-GPT-Fast')).not.toBeInTheDocument()
+  })
+
+  it('renders custom currency KPIs, cache hit rate, blended price, and breakdown charts', async () => {
+    useSystemConfigStore.getState().setConfig({
+      currency: {
+        ...DEFAULT_CURRENCY_CONFIG,
+        quotaDisplayType: 'CUSTOM',
+        customCurrencySymbol: '🥚',
+        customCurrencyExchangeRate: 1,
+      },
+    })
+    getMyUsageMock.mockResolvedValue({
+      success: true,
+      data: {
+        ...emptyUsage,
+        summary: {
+          ...emptyUsage.summary,
+          request_count: 10,
+          input_tokens: 400_000,
+          output_tokens: 100_000,
+          cache_read_tokens: 100_000,
+          reasoning_tokens: 20_000,
+          total_tokens: 500_000,
+          consumed_quota: 1_000_000,
+          net_quota: 1_000_000,
+          user_cost: 1_000_000,
+        },
+        daily: [
+          {
+            day: '2026-12-08',
+            request_count: 10,
+            prompt_tokens: 400_000,
+            completion_tokens: 100_000,
+            input_tokens: 400_000,
+            output_tokens: 100_000,
+            cache_read_tokens: 100_000,
+            cache_write_tokens: 0,
+            reasoning_tokens: 20_000,
+            total_tokens: 500_000,
+            consumed_quota: 1_000_000,
+            refunded_quota: 0,
+            net_quota: 1_000_000,
+            user_cost: 1_000_000,
+          },
+        ],
+        models: [
+          {
+            model_name: 'claude-sonnet-4',
+            request_count: 10,
+            prompt_tokens: 400_000,
+            completion_tokens: 100_000,
+            input_tokens: 400_000,
+            output_tokens: 100_000,
+            cache_read_tokens: 100_000,
+            cache_write_tokens: 0,
+            reasoning_tokens: 20_000,
+            total_tokens: 500_000,
+            consumed_quota: 1_000_000,
+            refunded_quota: 0,
+            net_quota: 1_000_000,
+            user_cost: 1_000_000,
+          },
+        ],
+      },
+    })
+
+    await renderUsageStatistics()
+
+    expect(
+      (await screen.findByText('Total Spend')).nextElementSibling
+    ).toHaveTextContent('🥚 2')
+    expect(
+      screen.getByText('Cache Hit Rate').nextElementSibling
+    ).toHaveTextContent('25%')
+    expect(
+      screen.getByText('Blended Price / 1M').nextElementSibling
+    ).toHaveTextContent('🥚 4')
+    expect(screen.getByText('Daily Spend')).toBeInTheDocument()
+    expect(screen.getByText('Daily Requests')).toBeInTheDocument()
+    expect(screen.getByText('Token Breakdown')).toBeInTheDocument()
+    expect(screen.getByText('Prompt Token Caching')).toBeInTheDocument()
   })
 })

@@ -46,6 +46,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toIntlLocale } from '@/i18n/languages'
 import {
+  formatCompactNumber,
   formatLogQuota,
   formatNumber,
   formatPercent,
@@ -55,7 +56,11 @@ import { cn } from '@/lib/utils'
 
 import { isRangeCoveringToday, type UsageDateRange } from '../lib/usage-range'
 import type { UserUsage, UserUsageAggregate } from '../types'
-import { UsageChart } from './usage-chart'
+import {
+  PromptCachingStackedChart,
+  TokenBreakdownStackedChart,
+  UsageDailyBarChart,
+} from './usage-breakdown-charts'
 
 interface UsageMetricProps {
   label: string
@@ -413,6 +418,79 @@ interface UsageOverviewProps {
   range?: UsageDateRange
 }
 
+function ActivityKpiStrip(props: { summary: UserUsageAggregate }) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const { summary } = props
+  const cacheHitRate =
+    summary.input_tokens > 0
+      ? formatPercent((summary.cache_read_tokens / summary.input_tokens) * 100)
+      : '—'
+  const blendedPrice =
+    summary.total_tokens > 0
+      ? formatQuota((summary.user_cost * 1_000_000) / summary.total_tokens)
+      : '—'
+
+  const items: {
+    label: string
+    value: string
+    title?: string
+    subtext?: string
+  }[] = [
+    {
+      label: t('Total Spend'),
+      value: formatQuota(summary.user_cost),
+    },
+    {
+      label: t('Requests'),
+      value: formatNumber(summary.request_count, locale),
+    },
+    {
+      label: t('Token Usage'),
+      value: formatCompactNumber(summary.total_tokens, locale),
+      title: formatNumber(summary.total_tokens, locale),
+    },
+    {
+      label: t('Cache Hit Rate'),
+      value: cacheHitRate,
+      subtext:
+        summary.cache_read_tokens > 0
+          ? `${formatCompactNumber(summary.cache_read_tokens, locale)} ${t('Cached')}`
+          : undefined,
+    },
+    {
+      label: t('Blended Price / 1M'),
+      value: blendedPrice,
+    },
+  ]
+
+  return (
+    <div className='grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5'>
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className='bg-card hover:border-border/80 min-w-0 rounded-xl border p-3.5 shadow-xs transition-colors sm:p-4'
+        >
+          <span className='text-muted-foreground block truncate text-xs font-medium'>
+            {item.label}
+          </span>
+          <div
+            className='text-foreground mt-2 truncate font-mono text-lg font-semibold tracking-tight tabular-nums sm:text-xl'
+            title={item.title ?? item.value}
+          >
+            {item.value}
+          </div>
+          {item.subtext && (
+            <p className='text-muted-foreground mt-1 truncate text-[11px] tabular-nums'>
+              {item.subtext}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function UsageOverview(props: UsageOverviewProps) {
   const { t } = useTranslation()
   const summaryTitle =
@@ -458,7 +536,7 @@ export function UsageOverview(props: UsageOverviewProps) {
 
       <section className='space-y-3'>
         <h3 className='text-sm font-semibold'>{summaryTitle}</h3>
-        <SummaryMetrics summary={props.data.summary} />
+        <ActivityKpiStrip summary={props.data.summary} />
         <dl className='bg-muted/30 grid grid-cols-2 gap-3 rounded-xl border p-4 sm:grid-cols-4'>
           {[
             [
@@ -487,40 +565,41 @@ export function UsageOverview(props: UsageOverviewProps) {
         </dl>
       </section>
 
-      <section className='space-y-3'>
-        <h3 className='text-sm font-semibold'>{t('Usage Trends')}</h3>
-        <div className='grid gap-3 lg:grid-cols-3'>
-          <UsageChart
-            data={props.data.daily}
-            metric='tokens'
-            title={t('Token Trend')}
-            color='#2563eb'
-            range={props.range}
-          />
-          <UsageChart
-            data={props.data.daily}
-            metric='cost'
-            title={t('Cost Trend')}
-            color='#16a34a'
-            range={props.range}
-          />
-          <UsageChart
-            data={props.data.daily}
-            metric='requests'
-            title={t('Request Trend')}
-            color='#c2410c'
-            range={props.range}
-          />
-        </div>
-      </section>
-
       <section>
         <ModelUsageTable
           data={props.data.models}
           header={
-            <h3 className='text-sm font-semibold'>{t('Model Ranking')}</h3>
+            <h3 className='text-sm font-semibold'>{t('Usage by Model')}</h3>
           }
         />
+      </section>
+
+      <section className='space-y-3'>
+        <h3 className='text-sm font-semibold'>{t('Usage Trends')}</h3>
+        <div className='grid gap-4 lg:grid-cols-2'>
+          <UsageDailyBarChart
+            data={props.data.daily}
+            metric='cost'
+            title={t('Daily Spend')}
+            color='#16a34a'
+            range={props.range}
+          />
+          <UsageDailyBarChart
+            data={props.data.daily}
+            metric='requests'
+            title={t('Daily Requests')}
+            color='#2563eb'
+            range={props.range}
+          />
+          <TokenBreakdownStackedChart
+            data={props.data.daily}
+            range={props.range}
+          />
+          <PromptCachingStackedChart
+            data={props.data.daily}
+            range={props.range}
+          />
+        </div>
       </section>
     </div>
   )

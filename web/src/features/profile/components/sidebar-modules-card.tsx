@@ -285,11 +285,11 @@ export function SidebarModulesCard() {
                   onCheckedChange={(v) => toggleSection(section.key, v)}
                 />
               </div>
-              <div className='mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1'>
+              <div className='mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3'>
                 {section.modules.map((mod) => (
                   <div
                     key={mod.key}
-                    className={`flex min-h-16 items-center justify-between rounded-lg border p-3 ${
+                    className={`flex min-h-14 items-center justify-between rounded-lg border px-3 py-2.5 ${
                       sectionEnabled ? '' : 'opacity-50'
                     }`}
                   >

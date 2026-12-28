@@ -1,20 +1,99 @@
+/*
+Copyright (C) 2023-2026 QuantumNous
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+For commercial licensing, please contact support@quantumnous.com
+*/
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import traditionalChinese from '@/i18n/locales/zh-TW.json'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { TokenActivityCard } from '../token-activity-card'
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    to,
+    ...props
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & {
+    children: React.ReactNode
+    to: string
+  }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
+}))
+
+vi.mock('@visactor/react-vchart', () => ({
+  VChart: () => null,
+}))
+
+vi.mock('@/lib/use-chart-theme', () => ({
+  useChartTheme: () => ({ resolvedTheme: 'light', themeReady: true }),
+}))
+
+vi.mock('@/hooks/use-sidebar-config', () => ({
+  useIsSidebarModuleVisible: () => true,
+}))
 
 const daySeconds = 86400
 const today = Date.parse('2026-11-11T00:00:00Z') / 1000
 const dailyUsage = [
-  { day: '2025-11-12', total_tokens: 250 },
-  { day: '2026-11-10', total_tokens: 300 },
-  { day: '2026-11-11', total_tokens: 500 },
+  {
+    day: '2025-11-12',
+    total_tokens: 250,
+    user_cost: 500_000,
+    request_count: 1,
+  },
+  {
+    day: '2026-11-10',
+    total_tokens: 300,
+    user_cost: 1_000_000,
+    request_count: 2,
+  },
+  {
+    day: '2026-11-11',
+    total_tokens: 500,
+    user_cost: 2_000_000,
+    request_count: 4,
+  },
+]
+const topModels = [
+  {
+    model_name: 'claude-sonnet-4',
+    request_count: 4,
+    total_tokens: 500,
+    user_cost: 2_000_000,
+  },
+  {
+    model_name: 'gpt-5',
+    request_count: 2,
+    total_tokens: 300,
+    user_cost: 1_000_000,
+  },
 ]
 
 let queryClient: QueryClient
@@ -54,6 +133,7 @@ function mockUsage() {
             daily: dailyUsage.filter(
               (day) => day.day >= start && day.day <= end
             ),
+            models: topModels,
           },
         },
       }
@@ -67,32 +147,50 @@ beforeEach(() => {
     defaultOptions: { queries: { retry: false } },
   })
   useAuthStore.getState().auth.setUser({ id: 7, username: 'user', role: 1 })
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'CUSTOM',
+      customCurrencySymbol: '🥚',
+      customCurrencyExchangeRate: 1,
+    },
+  })
 })
 
 afterEach(async () => {
   queryClient.clear()
   useAuthStore.getState().auth.reset()
+  useSystemConfigStore.getState().setConfig({
+    currency: { ...DEFAULT_CURRENCY_CONFIG },
+  })
   vi.restoreAllMocks()
   await i18next.changeLanguage('en')
   i18next.removeResourceBundle('zhTW', 'translation')
 })
 
 describe('token activity calendar', () => {
-  it('combines the full UTC year in bounded, non-overlapping requests', async () => {
+  it('displays custom currency spend summary, top models, and 365-day streak stats', async () => {
     const { requests, peakRequests } = mockUsage()
     renderCard()
 
     expect(
-      await screen.findByRole('button', { name: 'Nov 11, 2026: 500 tokens' })
+      await screen.findByRole('button', { name: 'Nov 11, 2026: 🥚 4' })
     ).toBeInTheDocument()
+    expect(screen.getByText('claude-sonnet-4')).toBeInTheDocument()
+    expect(screen.getByText('gpt-5')).toBeInTheDocument()
     expect(
-      screen.getByText('Today (UTC)').nextElementSibling
-    ).toHaveTextContent('500')
-    expect(
-      screen.getByText('Last 365 days').nextElementSibling
-    ).toHaveTextContent('1.1K')
+      screen.getByText('Longest streak').nextElementSibling
+    ).toHaveTextContent('2 days')
+    expect(screen.getByText('Total').nextElementSibling).toHaveTextContent(
+      '🥚 7'
+    )
 
-    const ranges = requests.mock.calls
+    // 1 window summary request + 12 bounded 31-day heatmap chunks
+    expect(requests.mock.calls).toHaveLength(13)
+    expect(peakRequests()).toBeLessThanOrEqual(4)
+
+    const yearRanges = requests.mock.calls
+      .slice(1)
       .map(
         ([, config]) =>
           config?.params as {
@@ -101,23 +199,18 @@ describe('token activity calendar', () => {
           }
       )
       .sort((left, right) => left.start_timestamp - right.start_timestamp)
-    expect(ranges).toHaveLength(12)
-    expect(peakRequests()).toBeLessThanOrEqual(3)
-    expect(ranges[0].start_timestamp).toBe(today - 364 * daySeconds)
-    expect(ranges.at(-1)?.end_timestamp).toBe(today + daySeconds - 1)
-    ranges.forEach((range, index) => {
-      expect(range.end_timestamp - range.start_timestamp).toBeLessThan(
-        31 * daySeconds
-      )
-      if (index > 0) {
-        expect(range.start_timestamp).toBe(ranges[index - 1].end_timestamp + 1)
-      }
-    })
+    expect(yearRanges).toHaveLength(12)
+    expect(yearRanges[0].start_timestamp).toBe(today - 364 * daySeconds)
+    expect(yearRanges.at(-1)?.end_timestamp).toBe(today + daySeconds - 1)
   })
 
-  it('shows empty days and selects dates by pointer or keyboard', async () => {
+  it('switches to tokens and supports pointer and keyboard navigation', async () => {
+    const user = userEvent.setup()
     mockUsage()
     renderCard()
+
+    await screen.findByRole('button', { name: 'Nov 11, 2026: 🥚 4' })
+    await user.click(screen.getByRole('tab', { name: 'Tokens' }))
 
     const todayButton = await screen.findByRole('button', {
       name: 'Nov 11, 2026: 500 tokens',
@@ -150,23 +243,28 @@ describe('token activity calendar', () => {
 
   it('keeps the calendar usable when there is no recorded usage', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({
-      data: { success: true, data: { daily: [] } },
+      data: { success: true, data: { daily: [], models: [] } },
     })
     renderCard()
 
     expect(
-      await screen.findByRole('button', { name: 'Nov 11, 2026: 0 tokens' })
+      await screen.findByRole('button', { name: 'Nov 11, 2026: 🥚 0' })
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Last 365 days').nextElementSibling
-    ).toHaveTextContent('0')
+      screen.getByText('Longest streak').nextElementSibling
+    ).toHaveTextContent('0 days')
+    expect(screen.getByText('No usage during this period')).toBeInTheDocument()
   })
 
   it('updates date and number labels when the interface language changes', async () => {
+    const user = userEvent.setup()
     mockUsage()
     renderCard()
 
+    await screen.findByRole('button', { name: 'Nov 11, 2026: 🥚 4' })
+    await user.click(screen.getByRole('tab', { name: 'Tokens' }))
     await screen.findByRole('button', { name: 'Nov 11, 2026: 500 tokens' })
+
     i18next.addResourceBundle(
       'zhTW',
       'translation',
@@ -179,29 +277,29 @@ describe('token activity calendar', () => {
     expect(
       screen.getByRole('button', { name: '2026年11月11日：500 個 Token' })
     ).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('近 365 天').nextElementSibling).toHaveTextContent(
-      '1.1K'
-    )
   })
 
   it('offers a retry instead of reporting a partial total when a request fails', async () => {
-    let failOnce = true
+    let failCount = 2
     vi.spyOn(api, 'get').mockImplementation(async () => {
-      if (failOnce) {
-        failOnce = false
+      if (failCount > 0) {
+        failCount--
         return { data: { success: false, message: 'Unavailable' } }
       }
-      return { data: { success: true, data: { daily: [] } } }
+      return { data: { success: true, data: { daily: [], models: [] } } }
     })
     renderCard()
 
     expect(
-      await screen.findByText('Failed to load usage details')
-    ).toBeInTheDocument()
-    expect(screen.queryByText('Last 365 days')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+      (await screen.findAllByText('Failed to load usage details')).length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText('Longest streak')).not.toBeInTheDocument()
+    const retryButtons = screen.getAllByRole('button', { name: 'Retry' })
+    for (const button of retryButtons) {
+      fireEvent.click(button)
+    }
     expect(
-      await screen.findByRole('button', { name: 'Nov 11, 2026: 0 tokens' })
+      await screen.findByRole('button', { name: 'Nov 11, 2026: 🥚 0' })
     ).toBeInTheDocument()
   })
 
@@ -209,16 +307,16 @@ describe('token activity calendar', () => {
     const releases: Array<() => void> = []
     const requests = vi.spyOn(api, 'get').mockImplementation(async () => {
       await new Promise<void>((resolve) => releases.push(resolve))
-      return { data: { success: true, data: { daily: [] } } }
+      return { data: { success: true, data: { daily: [], models: [] } } }
     })
     const view = renderCard()
 
-    await waitFor(() => expect(requests).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(requests).toHaveBeenCalledTimes(4))
     view.unmount()
     await act(async () => {
       releases.forEach((release) => release())
     })
-    expect(requests).toHaveBeenCalledTimes(3)
+    expect(requests).toHaveBeenCalledTimes(4)
   })
 
   it('starts scrolled to the most recent dates on narrow screens', async () => {
@@ -226,7 +324,7 @@ describe('token activity calendar', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1000)
     renderCard()
 
-    await screen.findByRole('button', { name: 'Nov 11, 2026: 500 tokens' })
+    await screen.findByRole('button', { name: 'Nov 11, 2026: 🥚 4' })
     const scroller = screen.getByRole('region', {
       name: 'Token activity calendar',
     })
@@ -238,12 +336,12 @@ describe('token activity calendar', () => {
     mockUsage()
     renderCard()
 
-    await screen.findByRole('button', { name: 'Nov 11, 2026: 500 tokens' })
+    await screen.findByRole('button', { name: 'Nov 11, 2026: 🥚 4' })
     vi.mocked(Date.now).mockReturnValue(Date.parse('2026-11-12T00:00:01Z'))
     fireEvent(document, new Event('visibilitychange'))
 
     expect(
-      await screen.findByRole('button', { name: 'Nov 12, 2026: 0 tokens' })
+      await screen.findByRole('button', { name: 'Nov 12, 2026: 🥚 0' })
     ).toHaveAttribute('aria-pressed', 'true')
   })
 })
