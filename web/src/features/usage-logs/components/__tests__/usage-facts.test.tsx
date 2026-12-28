@@ -481,11 +481,75 @@ test('personal details omit raw milestones and timing diagnostics', () => {
   client.clear()
 })
 
-test('admin stream details retain the summary, stages and raw timestamps', () => {
+test('disconnected streams use the same first SSE and upload-free clock in details', () => {
+  const client = renderDetails(
+    {
+      upstream_sse_ms: 3531.503,
+      ttft_ms: 14584.099,
+      total_time_ms: 495851.73,
+      first_response_ms: 481941.156,
+      admin_info: {
+        timing: {
+          offsets_from: 'request_entry',
+          attempt: 1,
+          request_body_ms: 475878.842,
+          request_body_completed_ms: 475885.221,
+          relay_start_ms: 475895.868,
+          upstream_request_ms: 476136.164,
+          first_output_received_ms: 490469.32,
+          elapsed_at_log_ms: 495851.73,
+        },
+      },
+    },
+    0,
+    true,
+    2,
+    true
+  )
+  expect(rowValue('First token')).toBe('3.53s')
+  expect(rowValue('First response')).toBe('6.06s')
+  expect(rowValue('Total time')).toBe('19.97s')
+  expect(rowValue('Pre-relay')).toBe('11ms')
+  expect(rowValue('Gateway')).toBe('251ms')
+  expect(rowValue('Upstream')).toBe('14.33s')
+  expect(screen.queryByText('First output written')).not.toBeInTheDocument()
+  client.clear()
+})
+
+test('a retry keeps zero SSE latency and omits milestones before body completion', () => {
+  const client = renderDetails(
+    {
+      upstream_sse_ms: 0,
+      ttft_ms: 250,
+      timing: {
+        offsets_from: 'request_entry',
+        attempt: 2,
+        request_body_ms: 4500,
+        request_body_completed_ms: 5000,
+        relay_start_ms: 100,
+        first_response_ms: 4999,
+        first_output_written_ms: 5300,
+        response_completed_ms: 5500,
+      },
+    },
+    0,
+    true,
+    2,
+    true
+  )
+  expect(rowValue('First token')).toBe('0ms')
+  expect(rowValue('First output written')).toBe('300ms')
+  expect(rowValue('Total time')).toBe('500ms')
+  expect(screen.queryByText('First response')).not.toBeInTheDocument()
+  expect(screen.queryByText('Pre-relay')).not.toBeInTheDocument()
+  client.clear()
+})
+
+test('admin stream details show milestones relative to body completion', () => {
   const client = renderDetails(measuredTiming, 0, true, 2, true)
   expect(rowValue('First token')).toBe('3s')
-  expect(rowValue('First response')).toBe('8s')
-  expect(rowValue('First output written')).toBe('11.1s')
+  expect(rowValue('First response')).toBe('970ms')
+  expect(rowValue('First output written')).toBe('4.07s')
   expect(rowValue('Request body read')).toBe('6.0s')
   expect(rowValue('Gateway')).toBe('128ms')
   expect(rowValue('Upstream')).toBe('2.87s')
@@ -584,8 +648,8 @@ test('shows measured stages and prefers completion over the log timestamp', () =
     0,
     true
   )
-  expect(rowValue('Total time')).toBe('45.1s')
-  expect(rowValue('Pre-relay')).toBe('18.2s')
+  expect(rowValue('Total time')).toBe('27.1s')
+  expect(rowValue('Pre-relay')).toBe('198ms')
   expect(rowValue('Request body read')).toBe('18.0s')
   expect(rowValue('JSON validation')).toBe('7 ms')
   expect(rowValue('Channel selection')).toBe('0 ms')

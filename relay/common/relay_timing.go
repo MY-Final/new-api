@@ -44,6 +44,25 @@ func (exchange *exchangeTiming) sseLatency() (time.Duration, bool) {
 	return exchange.firstSSE.Sub(exchange.written), true
 }
 
+// HandlingDuration uses the same body and response boundaries as the logs.
+// An unfinished response is measured only up to the caller's sample time.
+func (info *RelayInfo) HandlingDuration(now time.Time) time.Duration {
+	timing := info.relayTimingState()
+	timing.mu.Lock()
+	defer timing.mu.Unlock()
+	start := timing.ingress.BodyReadCompletedAt
+	if start.IsZero() {
+		start = info.StartTime
+	}
+	if start.IsZero() {
+		return 0
+	}
+	if !timing.responseCompleted.IsZero() {
+		now = timing.responseCompleted
+	}
+	return max(0, now.Sub(start))
+}
+
 // StreamResponseLatency uses content TTFT for transports without SSE timing.
 func (info *RelayInfo) StreamResponseLatency() (time.Duration, bool) {
 	if info == nil || !info.IsStream {

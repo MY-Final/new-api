@@ -29,9 +29,15 @@ func TestOperationResponseTimingExcludesClientUpload(t *testing.T) {
 			want:   1200,
 		},
 		{
-			name:   "body milestone after completion is ignored",
-			timing: operationResponseTiming{Completed: 1200, BodyCompleted: 1300},
-			want:   1200,
+			name:    "invalid milestone falls back to relay duration",
+			timing:  operationResponseTiming{Completed: 1200, BodyCompleted: 1300},
+			seconds: 1,
+			want:    1000,
+		},
+		{
+			name:   "older record only has upload duration",
+			timing: operationResponseTiming{Completed: 1200, BodyRead: 1000},
+			want:   200,
 		},
 		{
 			name:    "use_time fallback",

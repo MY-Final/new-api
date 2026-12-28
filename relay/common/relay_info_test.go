@@ -47,6 +47,7 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 	latency, measured := info.StreamResponseLatency()
 	require.True(t, measured)
 	assert.Equal(t, 6*time.Millisecond, latency)
+	assert.Equal(t, 87*time.Millisecond, info.HandlingDuration(entry.Add(time.Second)), "exclude upload and post-response work")
 	for key, value := range map[string]any{
 		"offsets_from": "request_entry", "attempt": 2, "channel_id": 8,
 		"relay_start_ms": 10.0, "upstream_request_ms": 20.0, "upstream_headers_ms": 30.0,
@@ -61,6 +62,7 @@ func TestRelayTimingSnapshotPreservesStagesAndOmitsUnavailableOutput(t *testing.
 	assert.Equal(t, entry.Add(30*time.Millisecond), info.FirstResponseTime)
 
 	info.beginTimingAttempt(3, 9)
+	assert.Equal(t, 97*time.Millisecond, info.HandlingDuration(entry.Add(100*time.Millisecond)), "retries retain the body boundary but reset completion")
 	info.MarkFirstOutputReceivedAt(time.Time{})
 	info.MarkFirstOutputWritten()
 	snapshot = info.TimingSnapshot()

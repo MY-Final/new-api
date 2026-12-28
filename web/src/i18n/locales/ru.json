@@ -3645,6 +3645,7 @@
     "First response": "Первый ответ",
     "First token": "Первый токен",
     "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.": "Время до первого токена отсчитывается от окончания чтения тела запроса до получения первых содержательных данных от провайдера. Загрузка запроса и отправка ответа клиенту не учитываются.",
+    "First token measures the time from sending the complete upstream request to receiving the first SSE data event, including metadata events.": "Время до первого токена отсчитывается с конца отправки запроса провайдеру до получения первого события SSE с данными, даже если оно содержит только метаданные.",
     "First-token latency": "До первого токена",
     "First/Last Frame to Video": "Первый/последний кадр в видео",
     "Fix Abilities": "Восстановить согласованность каналов",

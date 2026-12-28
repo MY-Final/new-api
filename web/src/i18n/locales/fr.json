@@ -3645,6 +3645,7 @@
     "First response": "Première réponse",
     "First token": "1er token",
     "First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.": "Le délai du premier jeton va de la fin de la lecture du corps de la requête à la réception du premier contenu généré en amont. Il exclut le téléversement et l’envoi au client.",
+    "First token measures the time from sending the complete upstream request to receiving the first SSE data event, including metadata events.": "Le délai du premier jeton va de la fin de l’envoi de la requête en amont à la réception du premier événement de données SSE, même s’il ne contient que des métadonnées.",
     "First-token latency": "Délai du premier jeton",
     "First/Last Frame to Video": "Première/Dernière image vers vidéo",
     "Fix Abilities": "Réparer la cohérence des canaux",

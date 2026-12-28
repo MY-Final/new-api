@@ -45,11 +45,11 @@ func RecordRelayResult(ctx context.Context, info *relaycommon.RelayInfo, apiErr 
 	}
 	now := time.Now()
 	ttft, hasTtft := info.StreamResponseLatency()
-	latencyMs := now.Sub(info.StartTime).Milliseconds()
+	latencyMs := info.HandlingDuration(now).Milliseconds()
 	generationMs := latencyMs
 	// Generation time uses an absolute timestamp, independent of the TTFT origin.
 	if info.IsStream && info.HasSendResponse() {
-		generationMs = now.Sub(info.FirstResponseTime).Milliseconds()
+		generationMs = min(latencyMs, now.Sub(info.FirstResponseTime).Milliseconds())
 	}
 	if generationMs <= 0 {
 		generationMs = latencyMs
@@ -109,7 +109,7 @@ func RecordImmediateTaskResult(info *relaycommon.RelayInfo, result *relaycommon.
 	sample := Sample{
 		Model:     info.OriginModelName,
 		Group:     info.UsingGroup,
-		LatencyMs: time.Since(info.StartTime).Milliseconds(),
+		LatencyMs: info.HandlingDuration(time.Now()).Milliseconds(),
 		Success:   true,
 	}
 	if tokens := int64(cmp.Or(result.TotalTokens, result.CompletionTokens)); tokens > 0 {

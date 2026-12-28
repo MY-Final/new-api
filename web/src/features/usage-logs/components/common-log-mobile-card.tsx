@@ -36,6 +36,7 @@ import {
   getLogTiming,
   formatUsageTokenCount,
   getReasoningEffortVariant,
+  logDurationSeconds,
   logTokenName,
   parseLogOther,
 } from '../lib/format'
@@ -84,6 +85,7 @@ export function CommonLogMobileCard<TData>(props: {
   const other = parseLogOther(log.other)
   const displayable = isDisplayableLogType(log.type)
   const timing = isTimingLogType(log.type)
+  const durationSeconds = logDurationSeconds(log.use_time, other)
   const model = formatModelName(log)
   const config = getLogTypeConfig(log.type, other)
   const group = log.group || other?.group || ''
@@ -255,8 +257,8 @@ export function CommonLogMobileCard<TData>(props: {
             isTask={other?.is_task === true}
             isSyncTask={other?.task_sync === true}
             tokensPerSecond={
-              log.use_time > 0 && log.completion_tokens > 0
-                ? log.completion_tokens / log.use_time
+              durationSeconds > 0 && log.completion_tokens > 0
+                ? log.completion_tokens / durationSeconds
                 : null
             }
             streamStatus={other?.stream_status}

@@ -673,7 +673,7 @@ func TestLogAnalysisOperations(t *testing.T) {
 			assert.Equal(t, map[TaskStatus]int64{TaskStatusQueued: 1, TaskStatusInProgress: 1}, tasks)
 			now := time.Now().Unix()
 			require.NoError(t, db.Create(&[]Log{
-				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, CompletionTokens: 20, Other: `{"ttft_ms":30,"frt":100,"timing":{"request_body_completed_ms":170},"admin_info":{"use_channel":["1","1","2"],"timing":{"first_output_received_ms":200,"response_completed_ms":1200,"request_body_completed_ms":170}}}`},
+				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", IsStream: true, CompletionTokens: 20, Other: `{"upstream_sse_ms":12,"ttft_ms":30,"frt":100,"timing":{"request_body_completed_ms":170},"admin_info":{"use_channel":["1","1","2"],"timing":{"first_output_received_ms":200,"response_completed_ms":1200,"request_body_completed_ms":170}}}`},
 				{CreatedAt: now, Type: LogTypeConsume, Group: "pool", UseTime: 2, CompletionTokens: 10},
 				{CreatedAt: now, Type: LogTypeError, Group: "pool", ChannelId: 2, Other: `{"status_code":529}`},
 				{CreatedAt: now, Type: LogTypeError, Group: "pool", ChannelId: 2, Other: `{"status_code":502}`},
@@ -693,7 +693,7 @@ func TestLogAnalysisOperations(t *testing.T) {
 			assert.Equal(t, 1, ops.UpstreamErrors)
 			assert.Equal(t, 1, ops.UpstreamLimited)
 			require.NotNil(t, ops.TTFT)
-			assert.Equal(t, 30.0, ops.TTFT.P99)
+			assert.Equal(t, 12.0, ops.TTFT.P99)
 			assert.Equal(t, 2000.0, ops.Duration.P99)
 			// Upload time is excluded: (1200 - 170 + 2000) / 2.
 			assert.Equal(t, 1515.0, ops.Duration.Avg)

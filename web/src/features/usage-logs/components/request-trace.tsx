@@ -21,7 +21,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { getAllLogs } from '../api'
 import { LOG_TYPE_ENUM } from '../constants'
 import { usageLogSchema, type UsageLog } from '../data/schema'
-import { parseLogOther } from '../lib/format'
+import { logDurationSeconds, parseLogOther } from '../lib/format'
 
 export function RequestTrace(props: {
   log: UsageLog
@@ -159,7 +159,7 @@ function TraceRecords(props: { log: UsageLog; showNames?: boolean }) {
             </div>
             <div className='text-muted-foreground'>
               {formatTimestampToDate(log.created_at)} · +
-              {formatUseTime(log.use_time)}
+              {formatUseTime(logDurationSeconds(log.use_time, other))}
             </div>
             {failed && log.content && <div>{log.content}</div>}
             {log.upstream_request_id && (

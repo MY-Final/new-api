@@ -62,18 +62,23 @@ export function getLogTiming(other: LogOtherData | null | undefined) {
         ? { ...publicStages, ...admin }
         : admin
   }
-  const firstOutput =
-    measuredTime(other?.first_output_ms) ??
-    measuredTime(stages?.first_output_written_ms)
   const bodyDone = measuredTime(stages?.request_body_completed_ms)
+  // Only legacy logs need the read duration as an approximation. All raw
+  // offsets stay on the entry clock for differences between stages.
+  const boundary = bodyDone ?? measuredTime(stages?.request_body_ms) ?? 0
+  const afterUpload = (offset?: number): number | undefined => {
+    const ms = measuredTime(offset)
+    return ms != null && ms >= boundary ? ms - boundary : undefined
+  }
   const received = measuredTime(stages?.first_output_received_ms)
   // Older entry-relative logs measured write minus read duration. They lack
   // the instant the body was ready, so that number cannot recover receipt TTFT.
   const legacy = stages?.request_body_completed_ms == null
-  let ttft =
-    legacy && stages?.request_body_ms != null
-      ? undefined
-      : measuredTime(other?.ttft_ms)
+  const upstreamSSE = measuredTime(other?.upstream_sse_ms)
+  let ttft = upstreamSSE
+  if (ttft == null && !(legacy && stages?.request_body_ms != null)) {
+    ttft = measuredTime(other?.ttft_ms)
+  }
   if (
     ttft == null &&
     bodyDone != null &&
@@ -88,34 +93,35 @@ export function getLogTiming(other: LogOtherData | null | undefined) {
   const entryCompleted =
     measuredTime(stages?.response_completed_ms) ??
     measuredTime(stages?.elapsed_at_log_ms)
-  let total = measuredTime(other?.total_time_ms)
-  if (entryCompleted != null) {
-    total =
-      bodyDone != null && entryCompleted >= bodyDone
-        ? entryCompleted - bodyDone
-        : entryCompleted
-  }
-  const beforeRelayRaw =
-    measuredTime(other?.relay_start_ms) ??
-    measuredTime(stages?.relay_start_ms)
-  const beforeRelay =
-    beforeRelayRaw != null && bodyDone != null && beforeRelayRaw >= bodyDone
-      ? beforeRelayRaw - bodyDone
-      : beforeRelayRaw
+  const total =
+    entryCompleted == null
+      ? measuredTime(other?.total_time_ms)
+      : afterUpload(entryCompleted)
   return {
     stages,
     total,
-    beforeRelay,
-    firstResponse:
-      measuredTime(other?.first_response_ms) ??
-      measuredTime(stages?.first_response_ms),
-    firstOutput,
+    beforeRelay: afterUpload(stages?.relay_start_ms ?? other?.relay_start_ms),
+    firstResponse: afterUpload(
+      stages?.first_response_ms ?? other?.first_response_ms
+    ),
+    firstOutput: afterUpload(
+      stages?.first_output_written_ms ?? other?.first_output_ms
+    ),
+    upstreamSSE,
     ttft,
     legacyFrt:
       legacy && !other?.ws && (stages?.attempt ?? 1) === 1
         ? measuredTime(other?.frt)
         : undefined,
   }
+}
+
+export function logDurationSeconds(
+  seconds: number,
+  other: LogOtherData | null
+): number {
+  const total = getLogTiming(other).total
+  return total == null ? seconds : total / 1000
 }
 
 export function formatTimingBreakdown(
@@ -131,10 +137,15 @@ export function formatTimingBreakdown(
   // the closest available boundary. Upload itself is not a stage of the total.
   const boundary = bodyDone ?? upload
   // Some URL-routed requests read the body after entering the relay.
-  if (boundary == null || relay == null || boundary > relay) return []
+  if (boundary == null || relay == null) return []
 
   const start = measuredTime(timing.upstream_request_ms)
-  if (timing.attempt !== 1 || start == null || start < relay || start < boundary) {
+  if (
+    timing.attempt !== 1 ||
+    start == null ||
+    start < relay ||
+    start < boundary
+  ) {
     return []
   }
 

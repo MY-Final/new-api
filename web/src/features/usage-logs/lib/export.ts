@@ -19,7 +19,12 @@ For commercial licensing, please contact support@quantumnous.com
 import { formatLogQuota, formatTimestampToDate } from '@/lib/format'
 
 import type { UsageLog } from '../data/schema'
-import { logTokenName, parseLogOther, renderLogContent } from './format'
+import {
+  logDurationSeconds,
+  logTokenName,
+  parseLogOther,
+  renderLogContent,
+} from './format'
 import {
   getLogTypeConfig,
   isDisplayableLogType,
@@ -110,7 +115,9 @@ export function getLogCsvRow(
           detail?.cost_source ?? '',
         ]
       : []),
-    isTimingLogType(log.type) ? `${log.use_time ?? 0}s` : '',
+    isTimingLogType(log.type)
+      ? `${Number(logDurationSeconds(log.use_time ?? 0, other).toFixed(2))}s`
+      : '',
     log.ip ?? '',
     log.request_id ?? '',
     renderLogContent(other, t) ?? log.content ?? '',

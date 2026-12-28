@@ -79,8 +79,37 @@ type operationTiming struct {
 type operationResponseTiming struct {
 	Elapsed       float64 `json:"elapsed_at_log_ms"`
 	Completed     float64 `json:"response_completed_ms"`
+	BodyRead      float64 `json:"request_body_ms"`
 	BodyCompleted float64 `json:"request_body_completed_ms"`
 	FirstOutput   float64 `json:"first_output_received_ms"`
+}
+
+// Elapsed and completed are entry offsets. Only very old snapshots need the
+// measured read duration in place of the exact body completion milestone.
+func afterUpload(end, bodyDone, bodyRead float64) (float64, bool) {
+	if bodyDone == 0 {
+		bodyDone = bodyRead
+	}
+	if bodyDone < 0 || end < bodyDone {
+		return 0, false
+	}
+	return end - bodyDone, true
+}
+
+// RelayDurationMS uses only raw milestones, so a stored total is never adjusted twice.
+func RelayDurationMS(timing map[string]any) (float64, bool) {
+	end, ok := timing["response_completed_ms"].(float64)
+	if !ok {
+		end, ok = timing["elapsed_at_log_ms"].(float64)
+		if !ok {
+			return 0, false
+		}
+	}
+	bodyDone, ok := timing["request_body_completed_ms"].(float64)
+	if !ok {
+		bodyDone, _ = timing["request_body_ms"].(float64)
+	}
+	return afterUpload(end, bodyDone, 0)
 }
 
 // durationMS returns the gateway handling time: from the complete request
@@ -94,10 +123,10 @@ func (timing operationResponseTiming) durationMS(seconds int) float64 {
 	} else {
 		return float64(seconds) * 1000
 	}
-	if timing.BodyCompleted > 0 && timing.BodyCompleted <= total {
-		total -= timing.BodyCompleted
+	if ms, ok := afterUpload(total, timing.BodyCompleted, timing.BodyRead); ok {
+		return ms
 	}
-	return total
+	return float64(seconds) * 1000
 }
 
 func getOperationsOverview(filter LogAnalysisFilter, trend []LogAnalysisTrendPoint, now int64) (*OperationsOverview, error) {
@@ -157,26 +186,20 @@ func getOperationsOverview(filter LogAnalysisFilter, trend []LogAnalysisTrendPoi
 			if ttft, ok := meta.TimeToFirstTokenMS(); ok {
 				firstTokens = append(firstTokens, ttft)
 			}
-			// Output speed runs from the first output to the response end on the
-			// entry-relative clock, never on the upload-excluding duration.
-			endMS := meta.Admin.Timing.Completed
-			if endMS <= 0 {
-				endMS = meta.Admin.Timing.Elapsed
+			// Subtract only timestamps on the same clock. Without a first
+			// output, keep the upload-free duration as the throughput fallback.
+			stage := meta.Admin.Timing
+			if stage.FirstOutput > 0 && stage.FirstOutput >= stage.BodyCompleted {
+				end := stage.Completed
+				if end <= 0 {
+					end = stage.Elapsed
+				}
+				if end >= stage.FirstOutput {
+					ms = end - stage.FirstOutput
+				}
+			} else if meta.FirstResponse > 0 && stage.BodyCompleted == 0 && stage.BodyRead == 0 {
+				ms -= meta.FirstResponse
 			}
-			if endMS <= 0 {
-				endMS = float64(seconds) * 1000
-			}
-			first := meta.Admin.Timing.FirstOutput
-			if first <= 0 {
-				first = meta.FirstResponse
-			}
-			if first > 0 {
-				endMS -= first
-			}
-			if tokens > 0 && endMS > 0 {
-				speeds = append(speeds, float64(tokens)*1000/endMS)
-			}
-			continue
 		}
 		if tokens > 0 && ms > 0 {
 			speeds = append(speeds, float64(tokens)*1000/ms)

@@ -85,19 +85,9 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 			other.SetPublic("ttft_ms", first)
 		}
 		if timing["offsets_from"] == "request_entry" && timing["relay_start_ms"] != nil {
-			total := timing["response_completed_ms"]
-			if total == nil {
-				total = timing["elapsed_at_log_ms"]
+			if total, ok := model.RelayDurationMS(timing); ok {
+				other.SetPublic("total_time_ms", total)
 			}
-			// Total time measures gateway handling only: start at the instant the
-			// complete client request body has been read, so slow client uploads
-			// are not attributed to new-api or the upstream.
-			if totalMS, ok := total.(float64); ok {
-				if bodyDone, ok := timing["request_body_completed_ms"].(float64); ok && bodyDone >= 0 && bodyDone <= totalMS {
-					total = totalMS - bodyDone
-				}
-			}
-			other.SetPublic("total_time_ms", total)
 			other.SetPublic("relay_start_ms", timing["relay_start_ms"])
 			if first := timing["first_response_ms"]; first != nil {
 				other.SetPublic("first_response_ms", first)

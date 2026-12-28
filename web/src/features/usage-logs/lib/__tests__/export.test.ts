@@ -88,6 +88,22 @@ describe('usage log CSV export', () => {
     useSystemConfigStore.getState().setConfig({ currency: testCurrency })
   })
 
+  test('exports the same upload-free duration as the timing column', async () => {
+    const t = await chineseTranslator()
+    const log = {
+      ...consumeLog,
+      other: JSON.stringify({
+        timing: {
+          offsets_from: 'request_entry',
+          request_body_completed_ms: 475885.221,
+          response_completed_ms: 495851.73,
+        },
+      }),
+    }
+    const row = getLogCsvRow(log, false, t)
+    expect(row[getLogCsvHeader(false, t).indexOf('Duration')]).toBe('19.97s')
+  })
+
   test('header in the user view has no user or channel column', async () => {
     const t = await chineseTranslator()
 

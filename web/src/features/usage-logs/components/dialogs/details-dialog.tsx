@@ -687,9 +687,13 @@ function RequestTimingDetails(props: {
     <DetailSection label={t('Timing')}>
       {props.log.is_stream && timing.ttft != null && (
         <p className='text-muted-foreground text-xs'>
-          {t(
-            'First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.'
-          )}
+          {timing.upstreamSSE != null
+            ? t(
+                'First token measures the time from sending the complete upstream request to receiving the first SSE data event, including metadata events.'
+              )
+            : t(
+                'First token measures the time from reading the complete request body to receiving the first meaningful upstream output. Upload and downstream delivery are excluded.'
+              )}
         </p>
       )}
       {breakdown.map(({ label, value }) => (
@@ -705,7 +709,7 @@ function RequestTimingDetails(props: {
       {durations.map(([label, value], index) => {
         const ms = measuredTime(value)
         if (ms == null) return null
-        if (breakdown.length > 0 && index < milestones.length) {
+        if (stages?.request_body_ms != null && index < milestones.length) {
           return (
             <DetailRow
               key={label}
@@ -763,7 +767,7 @@ function RequestTimingDetails(props: {
             value={`${formatBytes(cachedBytes, locale)} / ${formatBytes(textBytes, locale)}`}
           />
         )}
-      {props.log.use_time > 0 && (
+      {timing.total == null && props.log.use_time > 0 && (
         <DetailRow
           label={t('Relay duration')}
           value={formatUseTime(props.log.use_time)}

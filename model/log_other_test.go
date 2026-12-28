@@ -102,6 +102,22 @@ func TestLogOtherExposesPublicTimingForUsers(t *testing.T) {
 	}`, formatted)
 }
 
+func TestHistoricalTimingProjectionExcludesUploadOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, want string
+	}{
+		{"old personal log with partial public stages", `{"total_time_ms":103778,"timing":{"offsets_from":"request_entry","attempt":1,"request_body_completed_ms":38305},"admin_info":{"timing":{"offsets_from":"request_entry","attempt":1,"request_body_completed_ms":38305,"response_completed_ms":103778,"elapsed_at_log_ms":103805,"channel_id":319}}}`, `{"total_time_ms":65473,"timing":{"offsets_from":"request_entry","attempt":1,"request_body_completed_ms":38305,"response_completed_ms":103778}}`},
+		{"disconnect has no completion", `{"total_time_ms":495852,"timing":{"offsets_from":"request_entry","request_body_completed_ms":475885},"admin_info":{"timing":{"offsets_from":"request_entry","request_body_completed_ms":475885,"elapsed_at_log_ms":495852}}}`, `{"total_time_ms":19967,"timing":{"offsets_from":"request_entry","request_body_completed_ms":475885}}`},
+		{"already adjusted with fast upload", `{"total_time_ms":19000,"timing":{"offsets_from":"request_entry","request_body_completed_ms":1000},"admin_info":{"timing":{"offsets_from":"request_entry","request_body_completed_ms":1000,"elapsed_at_log_ms":20000}}}`, `{"total_time_ms":19000,"timing":{"offsets_from":"request_entry","request_body_completed_ms":1000}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			personal := formatLogOtherJSON(tc.raw, logOtherVisibilityUser)
+			require.JSONEq(t, tc.want, personal)
+			assert.JSONEq(t, tc.want, formatLogOtherJSON(personal, logOtherVisibilityUser))
+		})
+	}
+}
+
 func TestLogOtherJSONStringDoesNotMutateReceiver(t *testing.T) {
 	other := NewLogOther()
 	require.True(t, other.SetPublic("request_path", "/v1/chat/completions"))

@@ -205,14 +205,19 @@ func (o *LogOther) MarshalJSON() ([]byte, error) {
 // Older ttft_ms values measured output writes minus time spent reading; only
 // records with a body completion milestone have the new receipt-based clock.
 type LogFirstToken struct {
-	TTFT   *float64 `json:"ttft_ms"`
-	Timing struct {
+	UpstreamSSE *float64 `json:"upstream_sse_ms"`
+	TTFT        *float64 `json:"ttft_ms"`
+	Timing      struct {
 		BodyCompleted *float64 `json:"request_body_completed_ms"`
 		Received      *float64 `json:"first_output_received_ms"`
 	} `json:"timing"`
 }
 
 func (m LogFirstToken) TimeToFirstTokenMS() (float64, bool) {
+	// Match RelayInfo.StreamResponseLatency, including a measured zero.
+	if m.UpstreamSSE != nil && *m.UpstreamSSE >= 0 {
+		return *m.UpstreamSSE, true
+	}
 	start := m.Timing.BodyCompleted
 	if start == nil || *start < 0 {
 		return 0, false
@@ -275,6 +280,52 @@ func normalizeLegacyRejectReason(values map[string]json.RawMessage) bool {
 	return true
 }
 
+// Older records may already have a public timing object but still include the
+// upload in total_time_ms. Rebuild the duration from raw offsets before the
+// admin scope is removed. A log sample is never a response completion.
+func normalizeLogTiming(values map[string]json.RawMessage, personal bool) bool {
+	var admin struct {
+		Timing map[string]any `json:"timing"`
+	}
+	raw := values[logOtherAdminInfoKey]
+	if len(raw) == 0 || common.Unmarshal(raw, &admin) != nil || len(admin.Timing) == 0 {
+		return false
+	}
+	timing := admin.Timing
+	changed := false
+	if _, hasTotal := values["total_time_ms"]; hasTotal && timing["offsets_from"] == "request_entry" {
+		if ms, ok := RelayDurationMS(timing); ok {
+			if encoded, err := common.Marshal(ms); err == nil && string(encoded) != string(values["total_time_ms"]) {
+				values["total_time_ms"] = encoded
+				changed = true
+			}
+		}
+	}
+	if !personal {
+		return changed
+	}
+	public := PublicTimingSnapshot(timing)
+	if existing, ok := values["timing"]; ok {
+		// Preserve the stored personal projection. Only fill in a missing
+		// completion from the same attempt and clock.
+		var stages map[string]any
+		if public["response_completed_ms"] == nil || common.Unmarshal(existing, &stages) != nil ||
+			stages["response_completed_ms"] != nil || stages["offsets_from"] != "request_entry" ||
+			public["offsets_from"] != "request_entry" || stages["attempt"] != public["attempt"] {
+			return changed
+		}
+		stages["response_completed_ms"] = public["response_completed_ms"]
+		public = stages
+	}
+	if len(public) > 0 {
+		if encoded, err := common.Marshal(public); err == nil {
+			values["timing"] = encoded
+			changed = true
+		}
+	}
+	return changed
+}
+
 // formatLogOtherJSON applies the role projection while keeping untouched JSON
 // values as RawMessage. This preserves integers larger than JavaScript's safe
 // range instead of round-tripping them through float64.
@@ -291,27 +342,8 @@ func formatLogOtherJSON(value string, visibility logOtherVisibility) string {
 		return "{}"
 	}
 
-	changed := false
+	changed := normalizeLogTiming(values, visibility == logOtherVisibilityUser)
 	if visibility == logOtherVisibilityUser {
-		if _, hasPublicTiming := values["timing"]; !hasPublicTiming {
-			if rawAdminInfo, exists := values[logOtherAdminInfoKey]; exists {
-				var adminValues map[string]json.RawMessage
-				if common.Unmarshal(rawAdminInfo, &adminValues) == nil {
-					if rawTiming, ok := adminValues["timing"]; ok {
-						var timing map[string]any
-						if common.Unmarshal(rawTiming, &timing) == nil {
-							publicTiming := PublicTimingSnapshot(timing)
-							if len(publicTiming) > 0 {
-								if encoded, err := common.Marshal(publicTiming); err == nil {
-									values["timing"] = encoded
-									changed = true
-								}
-							}
-						}
-					}
-				}
-			}
-		}
 		for _, key := range []string{logOtherAdminInfoKey, logOtherRootInfoKey, logOtherAuditInfoKey} {
 			if _, exists := values[key]; exists {
 				delete(values, key)
@@ -325,7 +357,7 @@ func formatLogOtherJSON(value string, visibility logOtherVisibility) string {
 			}
 		}
 	} else {
-		changed = normalizeLegacyRejectReason(values)
+		changed = normalizeLegacyRejectReason(values) || changed
 		if visibility == logOtherVisibilityAdmin {
 			if _, exists := values[logOtherRootInfoKey]; exists {
 				delete(values, logOtherRootInfoKey)

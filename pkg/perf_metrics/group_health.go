@@ -96,8 +96,7 @@ func groupLogHealth(logs []model.Log) GroupHealth {
 		row := &logs[i]
 		var meta struct {
 			model.LogFirstToken
-			UpstreamSSE  *float64 `json:"upstream_sse_ms"`
-			EmptyFailure bool     `json:"empty_failure"`
+			EmptyFailure bool `json:"empty_failure"`
 			Stream       struct {
 				Status         string `json:"status"`
 				ResponseStatus string `json:"response_status"`
@@ -108,11 +107,7 @@ func groupLogHealth(logs []model.Log) GroupHealth {
 			meta.Stream.Status != "error" && meta.Stream.ResponseStatus != "failed"
 		health.Samples = append(health.Samples, GroupHealthSample{At: row.CreatedAt, OK: ok})
 		if row.IsStream {
-			first, measured := meta.TimeToFirstTokenMS()
-			if meta.UpstreamSSE != nil && *meta.UpstreamSSE >= 0 {
-				first, measured = *meta.UpstreamSSE, true
-			}
-			if measured {
+			if first, measured := meta.TimeToFirstTokenMS(); measured {
 				sum += first
 				count++
 			}
