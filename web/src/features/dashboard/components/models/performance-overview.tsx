@@ -192,7 +192,7 @@ export function PerformanceOverview(props: PerformanceOverviewProps) {
                 </Link>
                 <span
                   className={cn(
-                    'shrink-0 font-mono text-sm font-semibold tabular-nums',
+                    'shrink-0 text-sm font-semibold tabular-nums',
                     getSuccessRateTextClass(model.success_rate)
                   )}
                 >
@@ -205,21 +205,21 @@ export function PerformanceOverview(props: PerformanceOverviewProps) {
             <span className='inline-flex items-center gap-1.5'>
               <HeartPulse className='size-3.5' aria-hidden='true' />
               {t('Success rate')}
-              <strong className='text-foreground font-mono font-medium'>
+              <strong className='text-foreground font-medium tabular-nums'>
                 {formatUptimePct(summary?.success_rate ?? Number.NaN)}
               </strong>
             </span>
             <span className='inline-flex items-center gap-1.5'>
               <Timer className='size-3.5' aria-hidden='true' />
               {t('Average latency')}
-              <strong className='text-foreground font-mono font-medium'>
+              <strong className='text-foreground font-medium tabular-nums'>
                 {formatLatency(summary?.avg_latency_ms ?? Number.NaN)}
               </strong>
             </span>
             <span className='inline-flex items-center gap-1.5'>
               <Gauge className='size-3.5' aria-hidden='true' />
               {t('Throughput')}
-              <strong className='text-foreground font-mono font-medium'>
+              <strong className='text-foreground font-medium tabular-nums'>
                 {formatThroughput(summary?.avg_tps ?? Number.NaN)}
               </strong>
             </span>

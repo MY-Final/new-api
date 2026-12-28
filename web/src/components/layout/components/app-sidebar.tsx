@@ -64,13 +64,25 @@ export function AppSidebar() {
             transition={MOTION_TRANSITION.fast}
             className='flex flex-col'
           >
-            {navGroups.map((props, index) => (
-              <NavGroup
-                key={props.id || props.title}
-                {...props}
-                isFirst={index === 0}
-              />
-            ))}
+            {navGroups.map((props, index) => {
+              const isAdminGroup =
+                Boolean(props.id?.startsWith('admin-')) ||
+                props.id === 'finance'
+              const prevGroup = index > 0 ? navGroups[index - 1] : undefined
+              const prevIsAdminGroup =
+                Boolean(prevGroup?.id?.startsWith('admin-')) ||
+                prevGroup?.id === 'finance'
+              return (
+                <NavGroup
+                  key={props.id || props.title}
+                  {...props}
+                  isFirst={index === 0}
+                  showSectionDivider={
+                    index > 0 && isAdminGroup && !prevIsAdminGroup
+                  }
+                />
+              )
+            })}
           </motion.div>
         </AnimatePresence>
       </SidebarContent>

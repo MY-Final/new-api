@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { ErrorState } from '@/components/error-state'
-import { SectionPageLayout } from '@/components/layout'
+import { Main } from '@/components/layout'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { CompactDateTimeRangePicker } from '@/features/usage-logs/components/compact-date-time-range-picker'
 import { formatQuota } from '@/lib/format'
@@ -72,21 +72,24 @@ export function SubscriptionDashboard() {
   const unattributedQuota = overview?.summary.unattributed_quota ?? 0
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>
-        {t('Subscription Business')}
-      </SectionPageLayout.Title>
-      <SectionPageLayout.Actions>
-        <CompactDateTimeRangePicker
-          start={range.start}
-          end={range.end}
-          onChange={handleRangeChange}
-          maxRangeDays={MAX_RANGE_DAYS}
-          className='w-full sm:w-80'
-        />
-      </SectionPageLayout.Actions>
-      <SectionPageLayout.Content>
+    <Main>
+      <div
+        data-app-scroll-container='true'
+        className='min-h-0 flex-1 overflow-auto px-3 py-4 sm:px-4 sm:py-6'
+      >
         <div className='mx-auto w-full max-w-7xl space-y-5'>
+          <header className='flex flex-wrap items-center justify-between gap-3'>
+            <h2 className='text-lg font-bold tracking-tight sm:text-xl'>
+              {t('Subscription Business')}
+            </h2>
+            <CompactDateTimeRangePicker
+              start={range.start}
+              end={range.end}
+              onChange={handleRangeChange}
+              maxRangeDays={MAX_RANGE_DAYS}
+              className='w-full sm:w-80'
+            />
+          </header>
           {overviewQuery.isError ? (
             <ErrorState
               title={t('Failed to load subscription business overview')}
@@ -160,7 +163,7 @@ export function SubscriptionDashboard() {
                   }
                 }}
               />
-              <div className='bg-muted/30 text-muted-foreground space-y-1 rounded-2xl border px-4 py-3.5 text-xs'>
+              <div className='bg-muted/30 text-muted-foreground space-y-1 rounded-xl border px-4 py-3.5 text-xs'>
                 <p>
                   {t(
                     'Amounts are calculated in USD and displayed in the site display currency.'
@@ -195,7 +198,7 @@ export function SubscriptionDashboard() {
             </>
           )}
         </div>
-      </SectionPageLayout.Content>
-    </SectionPageLayout>
+      </div>
+    </Main>
   )
 }

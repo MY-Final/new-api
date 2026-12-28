@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
 
-import { SectionPageLayout } from '@/components/layout'
+import { Main } from '@/components/layout'
 import { Badge } from '@/components/ui/badge'
 
 import { SystemInstancesPanel } from './components/system-instances-panel'
@@ -28,21 +28,24 @@ export function SystemInfo() {
   const { t } = useTranslation()
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>
-        <span className='inline-flex min-w-0 items-center gap-2'>
-          <span className='truncate'>{t('System Info')}</span>
-          <Badge variant='outline' className='shrink-0'>
-            Root
-          </Badge>
-        </span>
-      </SectionPageLayout.Title>
-      <SectionPageLayout.Content>
-        <div className='space-y-4'>
+    <Main>
+      <div
+        data-app-scroll-container='true'
+        className='min-h-0 flex-1 overflow-auto px-3 py-4 sm:px-4 sm:py-6'
+      >
+        <div className='mx-auto w-full max-w-7xl space-y-5'>
+          <header className='flex items-center gap-2'>
+            <h2 className='truncate text-lg font-bold tracking-tight sm:text-xl'>
+              {t('System Info')}
+            </h2>
+            <Badge variant='outline' className='shrink-0'>
+              Root
+            </Badge>
+          </header>
           <SystemInstancesPanel />
           <SystemTasksPanel />
         </div>
-      </SectionPageLayout.Content>
-    </SectionPageLayout>
+      </div>
+    </Main>
   )
 }

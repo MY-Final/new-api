@@ -18,12 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useLocation } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
-import {
-  type CSSProperties,
-  type ReactNode,
-  useEffect,
-  useState,
-} from 'react'
+import { type CSSProperties, type ReactNode, useEffect, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import {
@@ -102,7 +97,8 @@ export function NavGroup({
   title,
   items,
   isFirst = false,
-}: NavGroupProps & { isFirst?: boolean }) {
+  showSectionDivider = false,
+}: NavGroupProps & { isFirst?: boolean; showSectionDivider?: boolean }) {
   const { state, isMobile } = useSidebar()
   const href = useLocation({ select: (location) => location.href })
 
@@ -110,6 +106,7 @@ export function NavGroup({
     <GroupSection
       id={id}
       isFirst={isFirst}
+      showSectionDivider={showSectionDivider}
       title={title}
       items={items}
       href={href}
@@ -122,6 +119,7 @@ export function NavGroup({
 function GroupSection(props: {
   id?: string
   isFirst: boolean
+  showSectionDivider: boolean
   title: string
   items: NavGroupProps['items']
   href: string
@@ -141,6 +139,10 @@ function GroupSection(props: {
     <SidebarGroup
       className={cn(
         'px-2 py-0.5',
+        !props.isFirst && !iconCollapsed && 'mt-1',
+        props.showSectionDivider &&
+          !iconCollapsed &&
+          'border-sidebar-border/80 mt-2.5 border-t pt-2.5',
         iconCollapsed &&
           !props.isFirst &&
           'border-sidebar-border/70 mt-1.5 border-t pt-2'

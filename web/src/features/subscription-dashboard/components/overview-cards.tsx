@@ -34,7 +34,7 @@ export function SubscriptionOverviewCards(
 
   return (
     <div className='grid gap-4 sm:grid-cols-2 xl:grid-cols-3'>
-      <div className='bg-card min-w-0 rounded-2xl border p-4 shadow-xs sm:p-5'>
+      <div className='bg-card min-w-0 rounded-xl border p-4 shadow-xs sm:p-5'>
         <StatCard
           title={t('Order revenue')}
           value={formatOverviewMoney(summary?.revenue_usd, locale)}
@@ -58,7 +58,7 @@ export function SubscriptionOverviewCards(
           ]}
         />
       </div>
-      <div className='bg-card min-w-0 rounded-2xl border p-4 shadow-xs sm:p-5'>
+      <div className='bg-card min-w-0 rounded-xl border p-4 shadow-xs sm:p-5'>
         <StatCard
           title={t('Estimated upstream cost')}
           value={formatOverviewMoney(summary?.consumed_cost_usd, locale)}
@@ -88,7 +88,7 @@ export function SubscriptionOverviewCards(
           ]}
         />
       </div>
-      <div className='bg-card min-w-0 rounded-2xl border p-4 shadow-xs sm:p-5'>
+      <div className='bg-card min-w-0 rounded-xl border p-4 shadow-xs sm:p-5'>
         <StatCard
           title={t('Estimated gross profit')}
           value={formatOverviewMoney(summary?.gross_profit_usd, locale)}
@@ -104,7 +104,7 @@ export function SubscriptionOverviewCards(
           ]}
         />
       </div>
-      <div className='bg-card min-w-0 rounded-2xl border p-4 shadow-xs sm:p-5'>
+      <div className='bg-card min-w-0 rounded-xl border p-4 shadow-xs sm:p-5'>
         <StatCard
           title={t('Consumed quota')}
           value={formatQuota(summary?.consumed_quota ?? 0)}
@@ -120,7 +120,7 @@ export function SubscriptionOverviewCards(
           ]}
         />
       </div>
-      <div className='bg-card min-w-0 rounded-2xl border p-4 shadow-xs sm:p-5'>
+      <div className='bg-card min-w-0 rounded-xl border p-4 shadow-xs sm:p-5'>
         <StatCard
           title={t('Active subscriptions')}
           value={formatNumber(summary?.active_subscriptions ?? 0, locale)}
@@ -159,7 +159,7 @@ export function SubscriptionOverviewCards(
           ]}
         />
       </div>
-      <div className='bg-card min-w-0 rounded-2xl border p-4 shadow-xs sm:p-5'>
+      <div className='bg-card min-w-0 rounded-xl border p-4 shadow-xs sm:p-5'>
         <StatCard
           title={t('Estimated remaining cost')}
           value={formatOverviewMoney(summary?.remaining_cost_usd, locale)}

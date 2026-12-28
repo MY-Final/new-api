@@ -30,9 +30,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { EmptyState } from '@/components/empty-state'
-import { SectionPageLayout } from '@/components/layout'
+import { Main } from '@/components/layout'
 import { LoadingState } from '@/components/loading-state'
 import { MultiSelect, type Option } from '@/components/multi-select'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -49,7 +50,6 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { TitledCard } from '@/components/ui/titled-card'
-import { Badge } from '@/components/ui/badge'
 import { DateRangePresets } from '@/features/dashboard/components/date-range-presets'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatNumber } from '@/lib/format'
@@ -93,7 +93,10 @@ function nextRuleUid(): string {
   return `rule-${ruleUidCounter}`
 }
 
-function normalizeRuleGroups(groups?: string[], legacyGroup?: string): string[] {
+function normalizeRuleGroups(
+  groups?: string[],
+  legacyGroup?: string
+): string[] {
   if (groups && groups.length > 0) {
     return groups
   }
@@ -231,10 +234,7 @@ export function PublicRelayPage() {
     saveMutation.mutate(payload)
   }
 
-  const updateRule = (
-    index: number,
-    patch: Partial<PublicCredentialRule>
-  ) => {
+  const updateRule = (index: number, patch: Partial<PublicCredentialRule>) => {
     setForm((prev) => ({
       ...prev,
       rules: prev.rules.map((item, idx) =>
@@ -255,471 +255,491 @@ export function PublicRelayPage() {
   const byToken = statsQuery.data?.by_token ?? []
 
   return (
-    <SectionPageLayout>
-      <SectionPageLayout.Title>
-        {t('Public Relay')}
-      </SectionPageLayout.Title>
+    <Main>
+      <div
+        data-app-scroll-container='true'
+        className='min-h-0 flex-1 overflow-auto px-3 py-4 sm:px-4 sm:py-6'
+      >
+        <div className='mx-auto w-full max-w-7xl space-y-5'>
+          <header className='flex flex-wrap items-center justify-between gap-3'>
+            <h2 className='text-lg font-bold tracking-tight sm:text-xl'>
+              {t('Public Relay')}
+            </h2>
+            <div className='flex flex-wrap items-center gap-2'>
+              <Button
+                variant='outline'
+                size='sm'
+                onClick={() => statsQuery.refetch()}
+                disabled={statsQuery.isFetching}
+              >
+                <RefreshCw className='mr-1.5 h-4 w-4' />
+                {t('Refresh')}
+              </Button>
+              <Button
+                size='sm'
+                onClick={handleSave}
+                disabled={saveMutation.isPending || configQuery.isLoading}
+              >
+                <Save className='mr-1.5 h-4 w-4' />
+                {saveMutation.isPending ? t('Saving...') : t('Save Settings')}
+              </Button>
+            </div>
+          </header>
 
-      <SectionPageLayout.Actions>
-        <div className='flex flex-wrap items-center gap-2'>
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={() => statsQuery.refetch()}
-            disabled={statsQuery.isFetching}
+          <Tabs
+            value={activeTab}
+            onValueChange={(val) => setActiveTab(val as 'usage' | 'settings')}
+            className='w-full space-y-5'
           >
-            <RefreshCw className='mr-1.5 h-4 w-4' />
-            {t('Refresh')}
-          </Button>
-          <Button
-            size='sm'
-            onClick={handleSave}
-            disabled={saveMutation.isPending || configQuery.isLoading}
-          >
-            <Save className='mr-1.5 h-4 w-4' />
-            {saveMutation.isPending ? t('Saving...') : t('Save Settings')}
-          </Button>
-        </div>
-      </SectionPageLayout.Actions>
+            <TabsList>
+              <TabsTrigger value='usage'>{t('Usage & Stats')}</TabsTrigger>
+              <TabsTrigger value='settings'>
+                {t('Settings & Credentials')}
+              </TabsTrigger>
+            </TabsList>
 
-      <SectionPageLayout.Content>
-        <Tabs
-          value={activeTab}
-          onValueChange={(val) => setActiveTab(val as 'usage' | 'settings')}
-          className='w-full space-y-6'
-        >
-          <TabsList>
-            <TabsTrigger value='usage'>{t('Usage & Stats')}</TabsTrigger>
-            <TabsTrigger value='settings'>
-              {t('Settings & Credentials')}
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value='usage' className='space-y-6'>
-            <TitledCard
-              title={t('Public Usage Overview')}
-              description={t(
-                'Track free-tier request volume and token consumption across public credentials.'
-              )}
-              icon={<Activity className='h-4 w-4' />}
-              action={
-                <DateRangePresets
-                  range={range}
-                  onChange={setRange}
-                  variant='segmented'
-                />
-              }
-            >
-            {statsQuery.isLoading ? (
-              <LoadingState />
-            ) : (
-              <div className='space-y-6'>
-                <div className='grid grid-cols-2 gap-4 md:grid-cols-4'>
-                  <Card>
-                    <CardContent className='pt-5'>
-                      <div className='text-muted-foreground text-xs'>
-                        {t('Total Requests')}
-                      </div>
-                      <div className='mt-1 text-2xl font-semibold tabular-nums'>
-                        {formatNumber(summary?.request_count ?? 0, locale)}
-                      </div>
-                    </CardContent>
-                  </Card>
-                  <Card>
-                    <CardContent className='pt-5'>
-                      <div className='text-muted-foreground text-xs'>
-                        {t('Prompt Tokens')}
-                      </div>
-                      <div className='mt-1 text-2xl font-semibold tabular-nums'>
-                        {formatNumber(summary?.prompt_tokens ?? 0, locale)}
-                      </div>
-                    </CardContent>
-                  </Card>
-                  <Card>
-                    <CardContent className='pt-5'>
-                      <div className='text-muted-foreground text-xs'>
-                        {t('Completion Tokens')}
-                      </div>
-                      <div className='mt-1 text-2xl font-semibold tabular-nums'>
-                        {formatNumber(summary?.completion_tokens ?? 0, locale)}
-                      </div>
-                    </CardContent>
-                  </Card>
-                  <Card>
-                    <CardContent className='pt-5'>
-                      <div className='text-muted-foreground text-xs'>
-                        {t('Total Tokens')}
-                      </div>
-                      <div className='mt-1 text-2xl font-semibold tabular-nums'>
-                        {formatNumber(summary?.total_tokens ?? 0, locale)}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-
-                <div className='grid grid-cols-1 gap-6 lg:grid-cols-2'>
-                  <div>
-                    <h4 className='mb-2 text-sm font-medium'>
-                      {t('Consumption by Model')}
-                    </h4>
-                    {byModel.length === 0 ? (
-                      <EmptyState title={t('No public usage records yet')} />
-                    ) : (
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>{t('Model')}</TableHead>
-                            <TableHead className='text-right'>
-                              {t('Requests')}
-                            </TableHead>
-                            <TableHead className='text-right'>
-                              {t('Prompt')}
-                            </TableHead>
-                            <TableHead className='text-right'>
-                              {t('Completion')}
-                            </TableHead>
-                            <TableHead className='text-right'>
-                              {t('Total')}
-                            </TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {byModel.map((row) => (
-                            <TableRow key={row.model_name}>
-                              <TableCell className='font-mono text-xs'>
-                                {row.model_name}
-                              </TableCell>
-                              <TableCell className='text-right tabular-nums'>
-                                {formatNumber(row.request_count, locale)}
-                              </TableCell>
-                              <TableCell className='text-right tabular-nums'>
-                                {formatNumber(row.prompt_tokens, locale)}
-                              </TableCell>
-                              <TableCell className='text-right tabular-nums'>
-                                {formatNumber(row.completion_tokens, locale)}
-                              </TableCell>
-                              <TableCell className='text-right font-medium tabular-nums'>
-                                {formatNumber(row.total_tokens, locale)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    )}
-                  </div>
-
-                  <div>
-                    <h4 className='mb-2 text-sm font-medium'>
-                      {t('Consumption by Credential')}
-                    </h4>
-                    {byToken.length === 0 ? (
-                      <EmptyState title={t('No public usage records yet')} />
-                    ) : (
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>{t('Credential Label')}</TableHead>
-                            <TableHead className='text-right'>
-                              {t('Requests')}
-                            </TableHead>
-                            <TableHead className='text-right'>
-                              {t('Prompt')}
-                            </TableHead>
-                            <TableHead className='text-right'>
-                              {t('Completion')}
-                            </TableHead>
-                            <TableHead className='text-right'>
-                              {t('Total')}
-                            </TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {byToken.map((row) => (
-                            <TableRow key={row.token_name}>
-                              <TableCell>
-                                <Badge variant='outline'>
-                                  {row.token_name}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className='text-right tabular-nums'>
-                                {formatNumber(row.request_count, locale)}
-                              </TableCell>
-                              <TableCell className='text-right tabular-nums'>
-                                {formatNumber(row.prompt_tokens, locale)}
-                              </TableCell>
-                              <TableCell className='text-right tabular-nums'>
-                                {formatNumber(row.completion_tokens, locale)}
-                              </TableCell>
-                              <TableCell className='text-right font-medium tabular-nums'>
-                                {formatNumber(row.total_tokens, locale)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-          </TitledCard>
-          </TabsContent>
-
-          <TabsContent value='settings' className='space-y-6'>
-            {configQuery.isLoading ? (
-              <LoadingState />
-            ) : (
-              <>
-                <TitledCard
-                  title={t('Public Access & Limits')}
-                  description={t(
-                    'Configure default group, allowed models, context cap, and per-IP rate limits.'
-                  )}
-                  icon={<ShieldCheck className='h-4 w-4' />}
-                >
+            <TabsContent value='usage' className='space-y-6'>
+              <TitledCard
+                title={t('Public Usage Overview')}
+                description={t(
+                  'Track free-tier request volume and token consumption across public credentials.'
+                )}
+                icon={<Activity className='h-4 w-4' />}
+                action={
+                  <DateRangePresets
+                    range={range}
+                    onChange={setRange}
+                    variant='segmented'
+                  />
+                }
+              >
+                {statsQuery.isLoading ? (
+                  <LoadingState />
+                ) : (
                   <div className='space-y-6'>
-                    <div className='flex flex-wrap gap-8'>
-                      <div className='flex items-center gap-3'>
-                        <Switch
-                          id='public-relay-enabled'
-                          checked={form.enabled}
-                          onCheckedChange={(checked) =>
-                            setForm((prev) => ({ ...prev, enabled: checked }))
-                          }
-                        />
-                        <Label htmlFor='public-relay-enabled'>
-                          {t('Enable Public Relay')}
-                        </Label>
-                      </div>
-                      <div className='flex items-center gap-3'>
-                        <Switch
-                          id='public-relay-allow-empty'
-                          checked={form.allow_empty_key}
-                          onCheckedChange={(checked) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              allow_empty_key: checked,
-                            }))
-                          }
-                        />
-                        <Label htmlFor='public-relay-allow-empty'>
-                          {t('Allow Empty API Key')}
-                        </Label>
-                      </div>
+                    <div className='grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-4'>
+                      <Card data-card-hover='false' className='gap-0 py-0'>
+                        <CardContent className='p-4'>
+                          <div className='text-muted-foreground text-xs font-medium'>
+                            {t('Total Requests')}
+                          </div>
+                          <div className='mt-1.5 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl'>
+                            {formatNumber(summary?.request_count ?? 0, locale)}
+                          </div>
+                        </CardContent>
+                      </Card>
+                      <Card data-card-hover='false' className='gap-0 py-0'>
+                        <CardContent className='p-4'>
+                          <div className='text-muted-foreground text-xs font-medium'>
+                            {t('Prompt Tokens')}
+                          </div>
+                          <div className='mt-1.5 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl'>
+                            {formatNumber(summary?.prompt_tokens ?? 0, locale)}
+                          </div>
+                        </CardContent>
+                      </Card>
+                      <Card data-card-hover='false' className='gap-0 py-0'>
+                        <CardContent className='p-4'>
+                          <div className='text-muted-foreground text-xs font-medium'>
+                            {t('Completion Tokens')}
+                          </div>
+                          <div className='mt-1.5 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl'>
+                            {formatNumber(
+                              summary?.completion_tokens ?? 0,
+                              locale
+                            )}
+                          </div>
+                        </CardContent>
+                      </Card>
+                      <Card data-card-hover='false' className='gap-0 py-0'>
+                        <CardContent className='p-4'>
+                          <div className='text-muted-foreground text-xs font-medium'>
+                            {t('Total Tokens')}
+                          </div>
+                          <div className='mt-1.5 text-xl font-semibold tracking-tight tabular-nums sm:text-2xl'>
+                            {formatNumber(summary?.total_tokens ?? 0, locale)}
+                          </div>
+                        </CardContent>
+                      </Card>
                     </div>
 
-                    <Separator />
+                    <div className='grid grid-cols-1 gap-6 lg:grid-cols-2'>
+                      <div>
+                        <h4 className='mb-2 text-sm font-medium'>
+                          {t('Consumption by Model')}
+                        </h4>
+                        {byModel.length === 0 ? (
+                          <EmptyState
+                            title={t('No public usage records yet')}
+                          />
+                        ) : (
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>{t('Model')}</TableHead>
+                                <TableHead className='text-right'>
+                                  {t('Requests')}
+                                </TableHead>
+                                <TableHead className='text-right'>
+                                  {t('Prompt')}
+                                </TableHead>
+                                <TableHead className='text-right'>
+                                  {t('Completion')}
+                                </TableHead>
+                                <TableHead className='text-right'>
+                                  {t('Total')}
+                                </TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {byModel.map((row) => (
+                                <TableRow key={row.model_name}>
+                                  <TableCell className='font-mono text-xs'>
+                                    {row.model_name}
+                                  </TableCell>
+                                  <TableCell className='text-right tabular-nums'>
+                                    {formatNumber(row.request_count, locale)}
+                                  </TableCell>
+                                  <TableCell className='text-right tabular-nums'>
+                                    {formatNumber(row.prompt_tokens, locale)}
+                                  </TableCell>
+                                  <TableCell className='text-right tabular-nums'>
+                                    {formatNumber(
+                                      row.completion_tokens,
+                                      locale
+                                    )}
+                                  </TableCell>
+                                  <TableCell className='text-right font-medium tabular-nums'>
+                                    {formatNumber(row.total_tokens, locale)}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        )}
+                      </div>
 
-                    <div className='grid grid-cols-1 gap-5 md:grid-cols-2'>
-                      <div className='space-y-2'>
-                        <Label htmlFor='bind-user-id'>
-                          {t('Bind User ID')}
-                        </Label>
-                        <Input
-                          id='bind-user-id'
-                          type='number'
-                          min={1}
-                          value={form.bind_user_id || ''}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              bind_user_id: Number(e.target.value) || 0,
-                            }))
-                          }
-                          placeholder='1'
-                        />
+                      <div>
+                        <h4 className='mb-2 text-sm font-medium'>
+                          {t('Consumption by Credential')}
+                        </h4>
+                        {byToken.length === 0 ? (
+                          <EmptyState
+                            title={t('No public usage records yet')}
+                          />
+                        ) : (
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>{t('Credential Label')}</TableHead>
+                                <TableHead className='text-right'>
+                                  {t('Requests')}
+                                </TableHead>
+                                <TableHead className='text-right'>
+                                  {t('Prompt')}
+                                </TableHead>
+                                <TableHead className='text-right'>
+                                  {t('Completion')}
+                                </TableHead>
+                                <TableHead className='text-right'>
+                                  {t('Total')}
+                                </TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {byToken.map((row) => (
+                                <TableRow key={row.token_name}>
+                                  <TableCell>
+                                    <Badge variant='outline'>
+                                      {row.token_name}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className='text-right tabular-nums'>
+                                    {formatNumber(row.request_count, locale)}
+                                  </TableCell>
+                                  <TableCell className='text-right tabular-nums'>
+                                    {formatNumber(row.prompt_tokens, locale)}
+                                  </TableCell>
+                                  <TableCell className='text-right tabular-nums'>
+                                    {formatNumber(
+                                      row.completion_tokens,
+                                      locale
+                                    )}
+                                  </TableCell>
+                                  <TableCell className='text-right font-medium tabular-nums'>
+                                    {formatNumber(row.total_tokens, locale)}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </TitledCard>
+            </TabsContent>
+
+            <TabsContent value='settings' className='space-y-6'>
+              {configQuery.isLoading ? (
+                <LoadingState />
+              ) : (
+                <>
+                  <TitledCard
+                    title={t('Public Access & Limits')}
+                    description={t(
+                      'Configure default group, allowed models, context cap, and per-IP rate limits.'
+                    )}
+                    icon={<ShieldCheck className='h-4 w-4' />}
+                  >
+                    <div className='space-y-6'>
+                      <div className='flex flex-wrap gap-8'>
+                        <div className='flex items-center gap-3'>
+                          <Switch
+                            id='public-relay-enabled'
+                            checked={form.enabled}
+                            onCheckedChange={(checked) =>
+                              setForm((prev) => ({ ...prev, enabled: checked }))
+                            }
+                          />
+                          <Label htmlFor='public-relay-enabled'>
+                            {t('Enable Public Relay')}
+                          </Label>
+                        </div>
+                        <div className='flex items-center gap-3'>
+                          <Switch
+                            id='public-relay-allow-empty'
+                            checked={form.allow_empty_key}
+                            onCheckedChange={(checked) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                allow_empty_key: checked,
+                              }))
+                            }
+                          />
+                          <Label htmlFor='public-relay-allow-empty'>
+                            {t('Allow Empty API Key')}
+                          </Label>
+                        </div>
+                      </div>
+
+                      <Separator />
+
+                      <div className='grid grid-cols-1 gap-5 md:grid-cols-2'>
+                        <div className='space-y-2'>
+                          <Label htmlFor='bind-user-id'>
+                            {t('Bind User ID')}
+                          </Label>
+                          <Input
+                            id='bind-user-id'
+                            type='number'
+                            min={1}
+                            value={form.bind_user_id || ''}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                bind_user_id: Number(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder='1'
+                          />
+                        </div>
+
+                        <div className='space-y-2'>
+                          <Label htmlFor='default-groups'>
+                            {t('Default Groups')}
+                          </Label>
+                          <MultiSelect
+                            id='default-groups'
+                            options={groupOptions}
+                            selected={form.groups}
+                            onChange={(values) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                groups: values,
+                                group: values[0] ?? '',
+                              }))
+                            }
+                            placeholder={t('Select groups...')}
+                            allowCreate
+                          />
+                        </div>
                       </div>
 
                       <div className='space-y-2'>
-                        <Label htmlFor='default-groups'>
-                          {t('Default Groups')}
+                        <Label htmlFor='default-allowed-models'>
+                          {t('Default Allowed Models')}
                         </Label>
                         <MultiSelect
-                          id='default-groups'
-                          options={groupOptions}
-                          selected={form.groups}
+                          id='default-allowed-models'
+                          options={defaultModelOptions}
+                          selected={form.allowed_models}
                           onChange={(values) =>
                             setForm((prev) => ({
                               ...prev,
-                              groups: values,
-                              group: values[0] ?? '',
+                              allowed_models: values,
                             }))
                           }
-                          placeholder={t('Select groups...')}
+                          placeholder={t(
+                            'Select models from selected groups...'
+                          )}
                           allowCreate
                         />
                       </div>
-                    </div>
 
-                    <div className='space-y-2'>
-                      <Label htmlFor='default-allowed-models'>
-                        {t('Default Allowed Models')}
-                      </Label>
-                      <MultiSelect
-                        id='default-allowed-models'
-                        options={defaultModelOptions}
-                        selected={form.allowed_models}
-                        onChange={(values) =>
+                      <Separator />
+
+                      <div className='grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'>
+                        <div className='space-y-2'>
+                          <Label htmlFor='max-prompt-tokens'>
+                            {t('Max Prompt Tokens')}
+                          </Label>
+                          <Input
+                            id='max-prompt-tokens'
+                            type='number'
+                            min={1}
+                            value={form.max_prompt_tokens || ''}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                max_prompt_tokens: Number(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder='20480'
+                          />
+                        </div>
+
+                        <div className='space-y-2'>
+                          <Label htmlFor='max-output-tokens'>
+                            {t('Max Output Tokens')}
+                          </Label>
+                          <Input
+                            id='max-output-tokens'
+                            type='number'
+                            min={1}
+                            value={form.max_output_tokens || ''}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                max_output_tokens: Number(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder='2048'
+                          />
+                        </div>
+
+                        <div className='space-y-2'>
+                          <Label htmlFor='ip-max-concurrency'>
+                            {t('Max Concurrency per IP')}
+                          </Label>
+                          <Input
+                            id='ip-max-concurrency'
+                            type='number'
+                            min={1}
+                            value={form.ip_max_concurrency || ''}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                ip_max_concurrency: Number(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder='3'
+                          />
+                        </div>
+
+                        <div className='space-y-2'>
+                          <Label htmlFor='ip-rate-count'>
+                            {t('IP Rate Limit (Requests)')}
+                          </Label>
+                          <Input
+                            id='ip-rate-count'
+                            type='number'
+                            min={1}
+                            value={form.ip_rate_limit_count || ''}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                ip_rate_limit_count:
+                                  Number(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder='60'
+                          />
+                        </div>
+
+                        <div className='space-y-2'>
+                          <Label htmlFor='ip-rate-duration'>
+                            {t('Rate Limit Window (Minutes)')}
+                          </Label>
+                          <Input
+                            id='ip-rate-duration'
+                            type='number'
+                            min={1}
+                            value={form.ip_rate_limit_duration_min || ''}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                ip_rate_limit_duration_min:
+                                  Number(e.target.value) || 0,
+                              }))
+                            }
+                            placeholder='1'
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </TitledCard>
+
+                  <TitledCard
+                    title={t('Custom Public Credentials')}
+                    description={t(
+                      'Define one or more public keys. Optional label sets token_name (public:<label>) for separate cost tracking.'
+                    )}
+                    icon={<KeyRound className='h-4 w-4' />}
+                    action={
+                      <Button
+                        type='button'
+                        variant='outline'
+                        size='sm'
+                        onClick={() =>
                           setForm((prev) => ({
                             ...prev,
-                            allowed_models: values,
+                            rules: [...prev.rules, createEmptyRule()],
                           }))
                         }
-                        placeholder={t('Select models from selected groups...')}
-                        allowCreate
+                      >
+                        <Plus className='mr-1.5 h-4 w-4' />
+                        {t('Add Credential')}
+                      </Button>
+                    }
+                  >
+                    {form.rules.length === 0 ? (
+                      <EmptyState
+                        title={t('No custom public credentials configured')}
                       />
-                    </div>
-
-                    <Separator />
-
-                    <div className='grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'>
-                      <div className='space-y-2'>
-                        <Label htmlFor='max-prompt-tokens'>
-                          {t('Max Prompt Tokens')}
-                        </Label>
-                        <Input
-                          id='max-prompt-tokens'
-                          type='number'
-                          min={1}
-                          value={form.max_prompt_tokens || ''}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              max_prompt_tokens: Number(e.target.value) || 0,
-                            }))
-                          }
-                          placeholder='20480'
-                        />
+                    ) : (
+                      <div className='space-y-4'>
+                        {form.rules.map((rule, index) => (
+                          <PublicRuleCard
+                            key={rule._uid}
+                            rule={rule}
+                            groupOptions={groupOptions}
+                            defaultGroups={form.groups}
+                            defaultMaxPromptTokens={form.max_prompt_tokens}
+                            onChange={(patch) => updateRule(index, patch)}
+                            onRemove={() => removeRule(index)}
+                          />
+                        ))}
                       </div>
-
-                      <div className='space-y-2'>
-                        <Label htmlFor='max-output-tokens'>
-                          {t('Max Output Tokens')}
-                        </Label>
-                        <Input
-                          id='max-output-tokens'
-                          type='number'
-                          min={1}
-                          value={form.max_output_tokens || ''}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              max_output_tokens: Number(e.target.value) || 0,
-                            }))
-                          }
-                          placeholder='2048'
-                        />
-                      </div>
-
-                      <div className='space-y-2'>
-                        <Label htmlFor='ip-max-concurrency'>
-                          {t('Max Concurrency per IP')}
-                        </Label>
-                        <Input
-                          id='ip-max-concurrency'
-                          type='number'
-                          min={1}
-                          value={form.ip_max_concurrency || ''}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              ip_max_concurrency: Number(e.target.value) || 0,
-                            }))
-                          }
-                          placeholder='3'
-                        />
-                      </div>
-
-                      <div className='space-y-2'>
-                        <Label htmlFor='ip-rate-count'>
-                          {t('IP Rate Limit (Requests)')}
-                        </Label>
-                        <Input
-                          id='ip-rate-count'
-                          type='number'
-                          min={1}
-                          value={form.ip_rate_limit_count || ''}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              ip_rate_limit_count: Number(e.target.value) || 0,
-                            }))
-                          }
-                          placeholder='60'
-                        />
-                      </div>
-
-                      <div className='space-y-2'>
-                        <Label htmlFor='ip-rate-duration'>
-                          {t('Rate Limit Window (Minutes)')}
-                        </Label>
-                        <Input
-                          id='ip-rate-duration'
-                          type='number'
-                          min={1}
-                          value={form.ip_rate_limit_duration_min || ''}
-                          onChange={(e) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              ip_rate_limit_duration_min:
-                                Number(e.target.value) || 0,
-                            }))
-                          }
-                          placeholder='1'
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </TitledCard>
-
-                <TitledCard
-                  title={t('Custom Public Credentials')}
-                  description={t(
-                    'Define one or more public keys. Optional label sets token_name (public:<label>) for separate cost tracking.'
-                  )}
-                  icon={<KeyRound className='h-4 w-4' />}
-                  action={
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='sm'
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          rules: [...prev.rules, createEmptyRule()],
-                        }))
-                      }
-                    >
-                      <Plus className='mr-1.5 h-4 w-4' />
-                      {t('Add Credential')}
-                    </Button>
-                  }
-                >
-                  {form.rules.length === 0 ? (
-                    <EmptyState
-                      title={t('No custom public credentials configured')}
-                    />
-                  ) : (
-                    <div className='space-y-4'>
-                      {form.rules.map((rule, index) => (
-                        <PublicRuleCard
-                          key={rule._uid}
-                          rule={rule}
-                          groupOptions={groupOptions}
-                          defaultGroups={form.groups}
-                          defaultMaxPromptTokens={form.max_prompt_tokens}
-                          onChange={(patch) => updateRule(index, patch)}
-                          onRemove={() => removeRule(index)}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </TitledCard>
-              </>
-            )}
-          </TabsContent>
-        </Tabs>
-      </SectionPageLayout.Content>
-    </SectionPageLayout>
+                    )}
+                  </TitledCard>
+                </>
+              )}
+            </TabsContent>
+          </Tabs>
+        </div>
+      </div>
+    </Main>
   )
 }

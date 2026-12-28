@@ -160,7 +160,7 @@ export function OperationsStrip(props: OperationsStripProps) {
               <div className='text-muted-foreground truncate text-[11px] font-medium'>
                 {metric.label}
               </div>
-              <div className='font-mono text-base font-semibold tabular-nums'>
+              <div className='text-base font-semibold tracking-tight tabular-nums'>
                 {metric.value}
               </div>
             </div>
