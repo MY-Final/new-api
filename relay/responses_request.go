@@ -120,7 +120,7 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 	if billingErr != nil {
 		return nil, nil, nil, billingErr
 	}
-	if apiErr = requestplugin.Egress(c, info, jsonData); apiErr != nil {
+	if jsonData, apiErr = finalizeTextRequest(c, info, adaptor, jsonData); apiErr != nil {
 		return nil, nil, nil, apiErr
 	}
 

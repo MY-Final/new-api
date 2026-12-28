@@ -123,7 +123,6 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 				return newAPIErrorFromParamOverride(err)
 			}
 		}
-
 		logger.LogDebug(c, "requestBody: %s", jsonData)
 	}
 	jsonData, billingErr := FinalizeSubscriptionRequestBilling(c, info, jsonData)
@@ -139,7 +138,7 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 		if newAPIError = requestplugin.PassThrough(c, info, storage); newAPIError != nil {
 			return newAPIError
 		}
-	} else if newAPIError = requestplugin.Egress(c, info, jsonData); newAPIError != nil {
+	} else if jsonData, newAPIError = finalizeTextRequest(c, info, adaptor, jsonData); newAPIError != nil {
 		return newAPIError
 	}
 	requestBody, closer, err := relaycommon.NewOutboundJSONBody(jsonData)

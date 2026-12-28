@@ -220,11 +220,11 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			return
 		}
 		if pendingStreamData != "" {
-			if err := HandleStreamFormat(c, info, pendingStreamData, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent, true); err != nil {
-				sr.Error(err)
-				return
-			}
+			pending := pendingStreamData
 			pendingStreamData = ""
+			if err := HandleStreamFormat(c, info, pending, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent, true); err != nil {
+				sr.Error(err)
+			}
 		}
 		sizeBefore := c.Writer.Size()
 		if err := HandleStreamFormat(c, info, data, info.ChannelSetting.ForceFormat, info.ChannelSetting.ThinkingToContent, true); err != nil {
@@ -278,8 +278,9 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 
 	applyUsagePostProcessing(info, usage, common.StringToByteSlice(usageFrame))
 
-	if c.Request.Context().Err() == nil && info.StreamStatus.IsNormalEnd() && !info.StreamStatus.HasErrors() &&
-		(info.StreamStatus.EndReason == relaycommon.StreamEndReasonDone || info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted)) {
+	if c.Request.Context().Err() == nil && info.StreamStatus.IsNormalEnd() &&
+		(info.StreamStatus.ResponseOutcome() == string(relaycommon.ResponseOutcomeCompleted) ||
+			(info.StreamStatus.EndReason == relaycommon.StreamEndReasonDone && !info.StreamStatus.HasErrors())) {
 		if err := HandleFinalResponse(c, info, lastStreamData, responseId, createAt, model, systemFingerprint, usage, containStreamUsage, true); err != nil {
 			info.StreamStatus.RecordError(err.Error())
 		} else if c.Request.Context().Err() == nil {

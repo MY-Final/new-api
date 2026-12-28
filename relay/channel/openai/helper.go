@@ -189,8 +189,7 @@ func HandleStreamFormat(c *gin.Context, info *relaycommon.RelayInfo, data string
 		info.SendResponseCount++
 		return sendStreamData(c, info, data, forceFormat, thinkToContent)
 	case types.RelayFormatClaude:
-		info.SendResponseCount++
-		return handleClaudeFormat(c, data, info, len(deferUsage) > 0 && deferUsage[0])
+		return handleClaudeFormat(c, data, info, nil, len(deferUsage) > 0 && deferUsage[0], false)
 	case types.RelayFormatGemini:
 		// The stateful relaykit path owns its chunk counter so multi-hop and
 		// direct conversions observe the same stream state semantics.
@@ -199,18 +198,38 @@ func HandleStreamFormat(c *gin.Context, info *relaycommon.RelayInfo, data string
 	return nil
 }
 
-func handleClaudeFormat(c *gin.Context, data string, info *relaycommon.RelayInfo, deferUsage bool) error {
+func handleClaudeFormat(c *gin.Context, data string, info *relaycommon.RelayInfo, finalUsage *dto.Usage, deferUsage bool, payloadSent bool) error {
+	state := info.EnsureClaudeConvertInfo()
+	if state.Done {
+		return nil
+	}
 	var streamResponse dto.ChatCompletionsStreamResponse
 	if err := common.Unmarshal(common.StringToByteSlice(data), &streamResponse); err != nil {
 		return err
 	}
 
-	if deferUsage {
+	if payloadSent {
+		streamResponse.Choices = nil
+	}
+	if deferUsage && (state.FinishReason != "" || streamResponse.IsFinished()) {
 		// Preserve finish reasons, but close the message with the final accounted usage.
 		streamResponse.Usage = nil
-	} else if streamResponse.Usage != nil {
-		info.EnsureClaudeConvertInfo().Usage = streamResponse.Usage
 	}
+	// The Chat DTO has no error field. An upstream error must not turn
+	// into a successful usage-only chunk when the host supplies finalUsage.
+	if info.StreamStatus.ResponseFailed() && (len(streamResponse.Choices) == 0 || streamResponse.IsFinished()) {
+		state.Done = true
+		helper.StreamErrorData(c, info.RelayFormat, types.NewError(fmt.Errorf("upstream chat stream failed"), types.ErrorCodeBadResponse))
+		return nil
+	}
+	// Preserve provider-specific normalization (for example cache hits)
+	// on a real usage frame. Never turn an estimate into an upstream event.
+	if finalUsage != nil && streamResponse.Usage != nil {
+		streamResponse.Usage = dto.MergeUsageNonZero(streamResponse.Usage, finalUsage)
+	}
+	// Count each decoded chunk here, including the buffered final chunk.
+	// The converter owns the message lifecycle independently of this count.
+	info.IncrSendResponseCount()
 	result, err := service.ConvertStreamResponse(c, info, types.RelayFormatClaude, &streamResponse)
 	if err != nil {
 		return err
@@ -219,7 +238,22 @@ func handleClaudeFormat(c *gin.Context, data string, info *relaycommon.RelayInfo
 	if !ok {
 		return fmt.Errorf("expected Claude stream responses, got %T", result.Value)
 	}
+	// The converter waits for trailing usage after a finish. If no finish
+	// arrived, only a clean [DONE] can confirm completion.
+	if finalUsage != nil && !state.Done {
+		end := info.StreamStatus.OutcomeSnapshot()
+		if end.Response == relaycommon.ResponseOutcomeCompleted ||
+			(end.Response == relaycommon.ResponseOutcomeUnknown && end.EndReason == relaycommon.StreamEndReasonDone && !end.HasErrors) {
+			// Fill gaps with the host estimate without modifying the billing snapshot.
+			fallback := dto.MergeUsageNonZero(nil, finalUsage)
+			state.Usage = dto.MergeUsageNonZero(fallback, state.Usage)
+			claudeResponses = append(claudeResponses, relayconvert.FinalizeStreamResponseOpenAI2Claude(info)...)
+		}
+	}
 	for _, resp := range claudeResponses {
+		if resp.Type == "error" {
+			info.StreamStatus.MarkFailed(string(types.ErrorCodeBadResponse), "api_error", 0)
+		}
 		if err := helper.ClaudeData(c, *resp); err != nil {
 			return err
 		}
@@ -378,38 +412,13 @@ func HandleFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, lastStream
 		return helper.StringData(c, "[DONE]")
 
 	case types.RelayFormatClaude:
-		var streamResponse dto.ChatCompletionsStreamResponse
-		if err := common.Unmarshal(common.StringToByteSlice(lastStreamData), &streamResponse); err != nil {
-			common.SysLog(common.LogText("error unmarshalling stream response: %s", err.Error()))
-			return err
+		if lastStreamData == "" {
+			return nil
 		}
-
-		if len(lastPayloadSent) > 0 && lastPayloadSent[0] {
-			streamResponse.Choices = nil
-			info.SendResponseCount++
-		}
-		streamResponse.Usage = usage
-		info.EnsureClaudeConvertInfo().Usage = usage
-
-		result, err := service.ConvertStreamResponse(c, info, types.RelayFormatClaude, &streamResponse)
-		if err != nil {
+		if err := handleClaudeFormat(c, lastStreamData, info, usage, false, len(lastPayloadSent) > 0 && lastPayloadSent[0]); err != nil {
 			common.SysLog(common.LogText("error converting Claude stream response: %s", err.Error()))
 			return err
 		}
-		claudeResponses, ok := result.Value.([]*dto.ClaudeResponse)
-		if !ok {
-			common.SysLog(common.LogText("expected Claude stream responses, got %T", result.Value))
-			return fmt.Errorf("expected Claude stream responses, got %T", result.Value)
-		}
-		for _, resp := range claudeResponses {
-			if err := helper.ClaudeData(c, *resp); err != nil {
-				return err
-			}
-			if resp.Type == "content_block_delta" || resp.Type == "content_block_start" && resp.ContentBlock != nil && resp.ContentBlock.Type == "tool_use" {
-				info.MarkFirstOutputWritten()
-			}
-		}
-		info.ClaudeConvertInfo.Done = true
 
 	case types.RelayFormatGemini:
 		var streamResponse dto.ChatCompletionsStreamResponse
