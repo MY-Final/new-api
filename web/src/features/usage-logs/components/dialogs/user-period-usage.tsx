@@ -6,7 +6,10 @@ import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { getAdminUserUsage } from '@/features/usage-statistics/api'
-import { SummaryMetrics } from '@/features/usage-statistics/components/usage-overview'
+import {
+  ModelUsageTable,
+  SummaryMetrics,
+} from '@/features/usage-statistics/components/usage-overview'
 import dayjs from '@/lib/dayjs'
 import { dateToUnixTimestamp, getStartOfDay } from '@/lib/time'
 
@@ -43,7 +46,7 @@ export function UserPeriodUsage({ userId }: { userId: number }) {
       if (!result.success || !result.data) {
         throw new Error(result.message || t('Failed to load usage details'))
       }
-      return result.data.summary
+      return result.data
     },
     meta: { errorToast: false },
   })
@@ -99,7 +102,17 @@ export function UserPeriodUsage({ userId }: { userId: number }) {
           onRetry={() => void query.refetch()}
         />
       )}
-      {query.data && <SummaryMetrics summary={query.data} />}
+      {query.data && (
+        <div className='space-y-4'>
+          <SummaryMetrics summary={query.data.summary} />
+          <ModelUsageTable
+            data={query.data.models ?? []}
+            header={
+              <h4 className='text-sm font-semibold'>{t('Usage by Model')}</h4>
+            }
+          />
+        </div>
+      )}
     </section>
   )
 }

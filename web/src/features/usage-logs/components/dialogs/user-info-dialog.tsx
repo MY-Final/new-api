@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChartNoAxesCombined,
   Link2,
@@ -45,6 +45,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { UserAvatar } from '@/components/user-avatar'
+import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
 import { SubscriptionCycleUsage } from '@/features/subscriptions/components/subscription-cycle-usage'
 import { UsersMutateDrawer } from '@/features/users/components/users-mutate-drawer'
 import { UsersProvider } from '@/features/users/components/users-provider'
@@ -64,6 +65,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { getUserInfo } from '../../api'
 import { UserInfoSubscriptions } from './user-info-subscriptions'
 import { UserPeriodUsage } from './user-period-usage'
+import { UserReferralDetails } from './user-referral-details'
 
 interface UserInfoDialogProps {
   userId: number | null
@@ -106,6 +108,7 @@ export function UserInfoDialog({
   onOpenChange,
 }: UserInfoDialogProps) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const userInfoQuery = useQuery({
     queryKey: ['usage-logs', 'user-info', userId],
     queryFn: async () => {
@@ -122,7 +125,10 @@ export function UserInfoDialog({
       ? userInfoQuery.data
       : null
 
-  const [editing, setEditing] = useState<number>()
+  const [activeDrawer, setActiveDrawer] = useState<{
+    kind: 'edit' | 'subscriptions'
+    userId: number
+  } | null>(null)
   const currentRow = useMemo(
     () =>
       userInfo
@@ -170,27 +176,44 @@ export function UserInfoDialog({
     : []
 
   const isEditing = Boolean(
-    open && editing === userInfo?.id && canEdit && currentRow
+    open &&
+    activeDrawer?.kind === 'edit' &&
+    activeDrawer.userId === userInfo?.id &&
+    canEdit &&
+    currentRow
+  )
+  const isManagingSubscriptions = Boolean(
+    open &&
+    activeDrawer?.kind === 'subscriptions' &&
+    activeDrawer.userId === userInfo?.id &&
+    userInfo
   )
 
   return (
     <>
       <Dialog
-        open={open && !isEditing}
+        open={open && !isEditing && !isManagingSubscriptions}
         onOpenChange={(next) => {
-          if (!next) setEditing(undefined)
+          if (!next) setActiveDrawer(null)
           onOpenChange(next)
         }}
         title={t('User Information')}
         description={t(
           'View detailed information about this user including balance, usage statistics, and invitation details.'
         )}
+        contentHeight='min(72vh, 660px)'
         contentClassName='sm:max-w-[min(94vw,1152px)]'
         bodyClassName='space-y-4'
       >
         {isLoading && <LoadingState className='min-h-0 py-8' size='md' />}
         {!isLoading && userInfo && (
-          <UserInfoSubscriptions key={userInfo.id} user={userInfo}>
+          <UserInfoSubscriptions
+            key={userInfo.id}
+            user={userInfo}
+            onManage={() =>
+              setActiveDrawer({ kind: 'subscriptions', userId: userInfo.id })
+            }
+          >
             {({ manage, summary, details }) => (
               <div className='space-y-4'>
                 <div className='bg-muted/40 flex flex-col items-start gap-3 rounded-xl border p-4 lg:flex-row lg:items-center lg:justify-between'>
@@ -249,7 +272,12 @@ export function UserInfoDialog({
                         <Button
                           size='sm'
                           variant='outline'
-                          onClick={() => setEditing(userInfo.id)}
+                          onClick={() =>
+                            setActiveDrawer({
+                              kind: 'edit',
+                              userId: userInfo.id,
+                            })
+                          }
                         >
                           {t('Edit User')}
                         </Button>
@@ -444,8 +472,7 @@ export function UserInfoDialog({
                       <SubscriptionCycleUsage userId={userInfo.id} />
                     </InfoCard>
                   </TabsContent>
-                  <TabsContent value='invites'>
-                    {' '}
+                  <TabsContent value='invites' className='space-y-4'>
                     <InfoCard
                       title={t('Referral Program')}
                       icon={
@@ -479,6 +506,11 @@ export function UserInfoDialog({
                         )}
                       </dl>
                     </InfoCard>
+                    <UserReferralDetails
+                      userId={userInfo.id}
+                      inviterId={inviterId}
+                      affCount={userInfo.aff_count}
+                    />
                   </TabsContent>
                   <TabsContent value='bindings'>
                     {' '}
@@ -528,12 +560,32 @@ export function UserInfoDialog({
             currentRow={currentRow}
             onOpenChange={(next) => {
               if (!next) {
-                setEditing(undefined)
+                setActiveDrawer(null)
                 void userInfoQuery.refetch()
               }
             }}
           />
         </UsersProvider>
+      )}
+
+      {isManagingSubscriptions && userInfo && (
+        <UserSubscriptionsDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) {
+              setActiveDrawer(null)
+              void queryClient.invalidateQueries({
+                queryKey: ['usage-logs', 'user-subscriptions', userInfo.id],
+              })
+            }
+          }}
+          user={{ id: userInfo.id, username: userInfo.username }}
+          onSuccess={() =>
+            void queryClient.invalidateQueries({
+              queryKey: ['usage-logs', 'user-subscriptions', userInfo.id],
+            })
+          }
+        />
       )}
     </>
   )

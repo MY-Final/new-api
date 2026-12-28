@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { CreditCard } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
@@ -13,7 +13,6 @@ import {
   getAdminPlans,
   getUserSubscriptions,
 } from '@/features/subscriptions/api'
-import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
 import { formatWindowDuration } from '@/features/subscriptions/lib/format'
 import { formatQuota, formatTimestampToDate } from '@/lib/format'
 import {
@@ -36,6 +35,7 @@ function SubscriptionField(props: { label: string; children: ReactNode }) {
 
 export function UserInfoSubscriptions(props: {
   user: UserInfo
+  onManage: () => void
   children: (slots: {
     manage: ReactNode
     summary: ReactNode
@@ -43,7 +43,6 @@ export function UserInfoSubscriptions(props: {
   }) => ReactNode
 }) {
   const { t } = useTranslation()
-  const [manageOpen, setManageOpen] = useState(false)
   const subscriptionsQuery = useQuery({
     queryKey: ['usage-logs', 'user-subscriptions', props.user.id],
     queryFn: async () => {
@@ -217,22 +216,12 @@ export function UserInfoSubscriptions(props: {
       {props.children({
         summary,
         manage: (
-          <Button
-            variant='outline'
-            size='sm'
-            onClick={() => setManageOpen(true)}
-          >
+          <Button variant='outline' size='sm' onClick={props.onManage}>
             {t('Manage Subscriptions')}
           </Button>
         ),
         details,
-      })}{' '}
-      <UserSubscriptionsDialog
-        open={manageOpen}
-        onOpenChange={setManageOpen}
-        user={{ id: props.user.id, username: props.user.username }}
-        onSuccess={() => void subscriptionsQuery.refetch()}
-      />
+      })}
     </>
   )
 }

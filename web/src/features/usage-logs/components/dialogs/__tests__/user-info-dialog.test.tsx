@@ -455,7 +455,7 @@ describe('usage log user info dialog', () => {
     expect(dialog).toHaveClass('sm:max-w-[min(94vw,1152px)]')
 
     expect(dialog.style.getPropertyValue('--dialog-content-height')).toBe(
-      'auto'
+      'min(72vh, 660px)'
     )
     await openTab('Usage Statistics')
     const table = await screen.findByRole('table')
@@ -664,6 +664,11 @@ describe('usage log user info dialog', () => {
     })
     manageButton.focus()
     await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'User Information' })
+      ).not.toBeInTheDocument()
+    )
     const drawer = await screen.findByRole('dialog', {
       name: 'User Subscription Management',
     })
@@ -672,7 +677,12 @@ describe('usage log user info dialog', () => {
       expect(within(drawer).getByText('Pro Plan')).toBeVisible()
     )
     await user.keyboard('{Escape}')
-    await waitFor(() => expect(manageButton).toHaveFocus())
+    expect(
+      await screen.findByRole('dialog', { name: 'User Information' })
+    ).toBeVisible()
+    expect(
+      await screen.findByRole('button', { name: 'Manage Subscriptions' })
+    ).toBeVisible()
   })
 
   test('refreshes the summary after invalidating a subscription', async () => {
@@ -770,5 +780,114 @@ describe('usage log user info dialog', () => {
     } finally {
       useAuthStore.getState().auth.reset()
     }
+  })
+
+  test('shows per-model usage and cost in usage tab and lazily expands inviter and invitees in referral tab', async () => {
+    const user = userEvent.setup()
+    const { request } = renderDialog({
+      ...invitedUser,
+      inviter_id: 6,
+      aff_count: 1,
+    })
+    const originalImpl = request.getMockImplementation()
+    request.mockImplementation(async (url, config) => {
+      if (url === '/api/statistics/users/7') {
+        return {
+          data: {
+            success: true,
+            data: {
+              summary: {
+                request_count: 4,
+                prompt_tokens: 1000,
+                completion_tokens: 500,
+                input_tokens: 1000,
+                output_tokens: 500,
+                cache_read_tokens: 0,
+                cache_write_tokens: 0,
+                reasoning_tokens: 0,
+                total_tokens: 1500,
+                consumed_quota: 500000,
+                refunded_quota: 0,
+                net_quota: 500000,
+                user_cost: 500000,
+              },
+              daily: [],
+              models: [
+                {
+                  model_name: 'claude-sonnet-4',
+                  request_count: 4,
+                  prompt_tokens: 1000,
+                  completion_tokens: 500,
+                  input_tokens: 1000,
+                  output_tokens: 500,
+                  cache_read_tokens: 0,
+                  cache_write_tokens: 0,
+                  reasoning_tokens: 0,
+                  total_tokens: 1500,
+                  consumed_quota: 500000,
+                  refunded_quota: 0,
+                  net_quota: 500000,
+                  user_cost: 500000,
+                },
+              ],
+            },
+          },
+        }
+      }
+      if (url === '/api/user/6') {
+        return {
+          data: {
+            success: true,
+            data: {
+              ...invitedUser,
+              id: 6,
+              username: 'boss-inviter',
+              display_name: 'Boss Inviter',
+            },
+          },
+        }
+      }
+      if (url.startsWith('/api/user/search?')) {
+        return {
+          data: {
+            success: true,
+            data: {
+              items: [
+                {
+                  id: 12,
+                  username: 'referred-friend',
+                  display_name: 'Referred Friend',
+                  group: 'default',
+                  status: 1,
+                  quota: 100000,
+                  used_quota: 25000,
+                },
+              ],
+              total: 1,
+            },
+          },
+        }
+      }
+      return originalImpl
+        ? originalImpl(url, config)
+        : { data: { success: true, data: {} } }
+    })
+
+    await user.click(
+      await screen.findByRole('tab', { name: 'Usage Statistics' })
+    )
+    expect(await screen.findByText('Usage by Model')).toBeVisible()
+    expect(await screen.findByText('claude-sonnet-4')).toBeVisible()
+
+    await user.click(screen.getByRole('tab', { name: 'Referral Program' }))
+    expect(request.mock.calls.some(([url]) => url === '/api/user/6')).toBe(
+      false
+    )
+
+    await user.click(screen.getByRole('button', { name: /Inviter/ }))
+    expect(await screen.findByText('Boss Inviter')).toBeVisible()
+
+    await user.click(screen.getByRole('button', { name: /Invited Users/ }))
+    expect(await screen.findByText('Referred Friend')).toBeVisible()
   })
 })
