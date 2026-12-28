@@ -202,6 +202,33 @@ describe('redemption drawer', () => {
     expect(getControlByLabel('Paid quota (USD)')).toBeEnabled()
   })
 
+  test('allows clearing paid and bonus quota inputs without snapping back to 0', async () => {
+    const posts: Array<Record<string, unknown>> = []
+    apiClient.post = async (_url, data) => {
+      posts.push(data as Record<string, unknown>)
+      return { data: { success: true, data: [] } }
+    }
+
+    await renderDrawer(undefined)
+    const paidInput = getControlByLabel('Paid quota (USD)')
+    const bonusInput = getControlByLabel('Bonus quota (USD)')
+
+    changeInput(paidInput, '')
+    changeInput(bonusInput, '')
+    expect(paidInput.value).toBe('')
+    expect(bonusInput.value).toBe('')
+
+    changeInput(paidInput, '10')
+    submitForm()
+
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toMatchObject({
+      paid_quota: 5000000,
+      bonus_quota: 0,
+      quota: 5000000,
+    })
+  })
+
   test('renames a used redemption code with name only', async () => {
     const used = { ...redemption(2), status: 3, name: 'wrong-name' }
     const updates: Array<Record<string, unknown>> = []

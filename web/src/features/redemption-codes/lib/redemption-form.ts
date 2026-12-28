@@ -39,8 +39,16 @@ export function getRedemptionFormSchema(t: TFunction) {
         .string()
         .min(REDEMPTION_VALIDATION.NAME_MIN_LENGTH, msg.NAME_LENGTH_INVALID)
         .max(REDEMPTION_VALIDATION.NAME_MAX_LENGTH, msg.NAME_LENGTH_INVALID),
-      paid_quota_dollars: z.number().min(0, t('Quota must not be negative')),
-      bonus_quota_dollars: z.number().min(0, t('Quota must not be negative')),
+      paid_quota_dollars: z
+        .number()
+        .min(0, t('Quota must not be negative'))
+        .nullable()
+        .optional(),
+      bonus_quota_dollars: z
+        .number()
+        .min(0, t('Quota must not be negative'))
+        .nullable()
+        .optional(),
       type: z.enum(['paid', 'reward']),
       sequential: z.boolean(),
       expired_time: z.date().optional(),
@@ -48,12 +56,17 @@ export function getRedemptionFormSchema(t: TFunction) {
         .number()
         .min(REDEMPTION_VALIDATION.COUNT_MIN, msg.COUNT_INVALID)
         .max(REDEMPTION_VALIDATION.COUNT_MAX, msg.COUNT_INVALID)
+        .nullable()
         .optional(),
     })
-    .refine((data) => data.paid_quota_dollars + data.bonus_quota_dollars > 0, {
-      message: t('Total quota must be positive'),
-      path: ['bonus_quota_dollars'],
-    })
+    .refine(
+      (data) =>
+        (data.paid_quota_dollars ?? 0) + (data.bonus_quota_dollars ?? 0) > 0,
+      {
+        message: t('Total quota must be positive'),
+        path: ['bonus_quota_dollars'],
+      }
+    )
     .superRefine((data, ctx) => {
       if (data.sequential && [...data.name].length > 16) {
         ctx.addIssue({
@@ -69,12 +82,12 @@ export function getRedemptionFormSchema(t: TFunction) {
 
 export type RedemptionFormValues = {
   name: string
-  paid_quota_dollars: number
-  bonus_quota_dollars: number
+  paid_quota_dollars?: number | null
+  bonus_quota_dollars?: number | null
   type: 'paid' | 'reward'
   sequential: boolean
   expired_time?: Date
-  count?: number
+  count?: number | null
 }
 
 // ============================================================================
@@ -101,13 +114,13 @@ export const REDEMPTION_FORM_DEFAULT_VALUES: RedemptionFormValues = {
 export function transformFormDataToPayload(
   data: RedemptionFormValues
 ): RedemptionFormData {
+  const paidDollars = data.paid_quota_dollars ?? 0
+  const bonusDollars = data.bonus_quota_dollars ?? 0
   return {
     name: data.name,
-    paid_quota: parseQuotaFromDollars(data.paid_quota_dollars),
-    bonus_quota: parseQuotaFromDollars(data.bonus_quota_dollars),
-    quota: parseQuotaFromDollars(
-      data.paid_quota_dollars + data.bonus_quota_dollars
-    ),
+    paid_quota: parseQuotaFromDollars(paidDollars),
+    bonus_quota: parseQuotaFromDollars(bonusDollars),
+    quota: parseQuotaFromDollars(paidDollars + bonusDollars),
     type: data.type,
     sequential: data.sequential,
     expired_time: data.expired_time

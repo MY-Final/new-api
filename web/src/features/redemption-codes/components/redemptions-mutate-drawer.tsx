@@ -275,8 +275,8 @@ export function RedemptionsMutateDrawer({
       const name = form.getValues('name')
       if (!name?.trim()) {
         const quota = parseQuotaFromDollars(
-          form.getValues('paid_quota_dollars') +
-            form.getValues('bonus_quota_dollars')
+          (form.getValues('paid_quota_dollars') ?? 0) +
+            (form.getValues('bonus_quota_dollars') ?? 0)
         )
         form.setValue('name', formatQuota(quota), { shouldValidate: true })
       }
@@ -317,8 +317,8 @@ export function RedemptionsMutateDrawer({
     const template: RedemptionCreateTemplate = {
       id: createTemplateId(),
       type: values.type,
-      paid: values.paid_quota_dollars,
-      bonus: values.bonus_quota_dollars,
+      paid: values.paid_quota_dollars ?? 0,
+      bonus: values.bonus_quota_dollars ?? 0,
       expiryDays,
     }
     setTemplates((current) => {
@@ -521,16 +521,23 @@ export function RedemptionsMutateDrawer({
                           <FormControl>
                             <Input
                               {...field}
+                              value={field.value ?? ''}
                               type='number'
                               min='0'
                               step={quotaStep}
                               disabled={selectedType === 'reward' || isLocked}
                               placeholder={quotaPlaceholder}
-                              onChange={(e) =>
-                                field.onChange(
-                                  Number.parseFloat(e.target.value) || 0
-                                )
-                              }
+                              onChange={(e) => {
+                                const raw = e.target.value
+                                if (raw === '') {
+                                  field.onChange(null)
+                                  return
+                                }
+                                const parsed = Number.parseFloat(raw)
+                                if (!Number.isNaN(parsed)) {
+                                  field.onChange(parsed)
+                                }
+                              }}
                             />
                           </FormControl>
                           <FormDescription>
@@ -550,16 +557,23 @@ export function RedemptionsMutateDrawer({
                           <FormControl>
                             <Input
                               {...field}
+                              value={field.value ?? ''}
                               type='number'
                               min='0'
                               step={quotaStep}
                               disabled={isLocked}
                               placeholder={quotaPlaceholder}
-                              onChange={(e) =>
-                                field.onChange(
-                                  Number.parseFloat(e.target.value) || 0
-                                )
-                              }
+                              onChange={(e) => {
+                                const raw = e.target.value
+                                if (raw === '') {
+                                  field.onChange(null)
+                                  return
+                                }
+                                const parsed = Number.parseFloat(raw)
+                                if (!Number.isNaN(parsed)) {
+                                  field.onChange(parsed)
+                                }
+                              }}
                             />
                           </FormControl>
                           <FormDescription>
@@ -709,15 +723,22 @@ export function RedemptionsMutateDrawer({
                           <FormControl>
                             <Input
                               {...field}
+                              value={field.value ?? ''}
                               type='number'
                               min='1'
                               max='100'
                               placeholder={t('Number of codes to create')}
-                              onChange={(e) =>
-                                field.onChange(
-                                  Number.parseInt(e.target.value, 10) || 1
-                                )
-                              }
+                              onChange={(e) => {
+                                const raw = e.target.value
+                                if (raw === '') {
+                                  field.onChange(null)
+                                  return
+                                }
+                                const parsed = Number.parseInt(raw, 10)
+                                if (!Number.isNaN(parsed)) {
+                                  field.onChange(parsed)
+                                }
+                              }}
                             />
                           </FormControl>
                           <FormDescription>
