@@ -160,10 +160,12 @@ export function AppHeader({
               loading={notifications.loading}
             />
           )}
-          <LanguageSwitcher />
-          {showConfigDrawer && <ConfigDrawer />}
+          {!showProfileDropdown && <LanguageSwitcher />}
+          {!showProfileDropdown && showConfigDrawer && <ConfigDrawer />}
           {showProfileDropdown && <HeaderAssets />}
-          {showProfileDropdown && <ProfileDropdown />}
+          {showProfileDropdown && (
+            <ProfileDropdown showThemeSettings={showConfigDrawer} />
+          )}
         </div>
       )}
     </Header>

@@ -158,6 +158,11 @@ export function PublicHeader(props: PublicHeaderProps) {
   const user = auth.user
   const isAuthenticated = !!user
   const desktop = useMediaQuery('(min-width: 80rem)')
+  const showStandalonePreferences = !(
+    showAuthButtons &&
+    !loading &&
+    isAuthenticated
+  )
   const displaySiteName = customSiteName || systemName
   const links = dynamicLinks.length > 0 ? dynamicLinks : navLinks
 
@@ -308,14 +313,16 @@ export function PublicHeader(props: PublicHeaderProps) {
                 onLinkClick={handleNavLinkClick}
               />
 
-              {(showLanguageSwitcher ||
-                showThemeSwitch ||
+              {((showStandalonePreferences &&
+                (showLanguageSwitcher || showThemeSwitch)) ||
                 showNotifications) && (
                 <div className='bg-border/40 mx-2 h-4 w-px' />
               )}
 
-              {showLanguageSwitcher && <LanguageSwitcher />}
-              {showThemeSwitch && <ThemeSwitch />}
+              {showStandalonePreferences && showLanguageSwitcher && (
+                <LanguageSwitcher />
+              )}
+              {showStandalonePreferences && showThemeSwitch && <ThemeSwitch />}
               {showNotifications && (
                 <NotificationPopover
                   open={notifications.popoverOpen}
@@ -354,7 +361,7 @@ export function PublicHeader(props: PublicHeaderProps) {
 
             {/* Mobile: compact actions + hamburger */}
             <div className='flex shrink-0 items-center gap-2 xl:hidden'>
-              {showThemeSwitch && <ThemeSwitch />}
+              {showStandalonePreferences && showThemeSwitch && <ThemeSwitch />}
               {showAuthButtons && !loading && isAuthenticated && (
                 <>
                   {!desktop && <HeaderAssets />}
