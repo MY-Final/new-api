@@ -163,7 +163,7 @@ func finishAdminAudit(c *gin.Context, writer *auditResponseWriter) {
 	}
 
 	route := c.FullPath()
-	action := auditRouteActions[method+" "+route]
+	action := auditRouteActions[dashboardOperation(method+" "+route)]
 	if action == "" {
 		action = "generic"
 	}
@@ -314,7 +314,7 @@ const accessTokenAuditContextKey = "access_token_request_audit"
 func TokenOperationAudit() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var action, content string
-		switch c.Request.Method + " " + c.FullPath() {
+		switch dashboardOperation(c.Request.Method + " " + c.FullPath()) {
 		case "POST /api/token/":
 			action, content = "token.create", "API token creation"
 		case "PUT /api/token/":
