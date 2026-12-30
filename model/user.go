@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
@@ -74,6 +75,143 @@ func resolveUserSortOptions(sortOptions []UserSortOptions) UserSortOptions {
 		return NewUserSortOptions("", "")
 	}
 	return sortOptions[0]
+}
+
+const (
+	ReservedUsernamesOptionKey         = "ReservedUsernames"
+	ReservedUsernameMatchModeOptionKey = "ReservedUsernameMatchMode"
+	ReservedUsernameMatchModeExact     = "exact"
+	ReservedUsernameMatchModeContains  = "contains"
+)
+
+var DefaultReservedUsernames = []string{
+	"root",
+	"admin",
+	"administrator",
+	"system",
+	"sysadmin",
+	"superuser",
+	"superadmin",
+	"moderator",
+	"staff",
+	"support",
+	"official",
+	"guest",
+	"anonymous",
+	"api",
+	"bot",
+	"owner",
+	"operator",
+	"manager",
+	"security",
+	"postmaster",
+	"webmaster",
+	"hostmaster",
+	"noreply",
+	"no-reply",
+}
+
+var (
+	reservedUsernamesMu       sync.RWMutex
+	reservedUsernamesList     []string
+	reservedUsernamesSet      map[string]struct{}
+	reservedUsernameMatchMode = ReservedUsernameMatchModeExact
+)
+
+func init() {
+	SetReservedUsernames(strings.Join(DefaultReservedUsernames, ","))
+}
+
+// NormalizeReservedUsernames parses a comma- or newline-separated list into
+// unique, trimmed, lowercase entries while preserving order.
+func NormalizeReservedUsernames(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == ';' || r == '，'
+	})
+	seen := make(map[string]struct{}, len(parts))
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		normalized := strings.ToLower(strings.TrimSpace(part))
+		if normalized == "" {
+			continue
+		}
+		if _, exists := seen[normalized]; exists {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		result = append(result, normalized)
+	}
+	return result
+}
+
+func ValidateReservedUsernameMatchMode(value string) error {
+	mode := strings.ToLower(strings.TrimSpace(value))
+	switch mode {
+	case "", ReservedUsernameMatchModeExact, ReservedUsernameMatchModeContains:
+		return nil
+	default:
+		return fmt.Errorf("unsupported reserved username match mode %q", value)
+	}
+}
+
+func SetReservedUsernames(raw string) {
+	items := NormalizeReservedUsernames(raw)
+	set := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		set[item] = struct{}{}
+	}
+	reservedUsernamesMu.Lock()
+	reservedUsernamesList = items
+	reservedUsernamesSet = set
+	reservedUsernamesMu.Unlock()
+}
+
+func SetReservedUsernameMatchMode(mode string) {
+	normalized := strings.ToLower(strings.TrimSpace(mode))
+	if normalized != ReservedUsernameMatchModeContains {
+		normalized = ReservedUsernameMatchModeExact
+	}
+	reservedUsernamesMu.Lock()
+	reservedUsernameMatchMode = normalized
+	reservedUsernamesMu.Unlock()
+}
+
+func GetReservedUsernames() []string {
+	reservedUsernamesMu.RLock()
+	defer reservedUsernamesMu.RUnlock()
+	copied := make([]string, len(reservedUsernamesList))
+	copy(copied, reservedUsernamesList)
+	return copied
+}
+
+func GetReservedUsernameMatchMode() string {
+	reservedUsernamesMu.RLock()
+	defer reservedUsernamesMu.RUnlock()
+	return reservedUsernameMatchMode
+}
+
+// IsReservedUsername reports whether username matches the configured
+// reserved-username rules (case-insensitive, exact or contains).
+func IsReservedUsername(username string) bool {
+	target := strings.ToLower(strings.TrimSpace(username))
+	if target == "" {
+		return false
+	}
+	reservedUsernamesMu.RLock()
+	defer reservedUsernamesMu.RUnlock()
+	if len(reservedUsernamesList) == 0 {
+		return false
+	}
+	if reservedUsernameMatchMode == ReservedUsernameMatchModeContains {
+		for _, rule := range reservedUsernamesList {
+			if strings.Contains(target, rule) {
+				return true
+			}
+		}
+		return false
+	}
+	_, reserved := reservedUsernamesSet[target]
+	return reserved
 }
 
 // User if you add sensitive fields, don't forget to clean them in setupLogin function.

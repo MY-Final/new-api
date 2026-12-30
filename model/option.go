@@ -242,6 +242,11 @@ func InitOptionMap() {
 	common.OptionMap["EmailDomainRestrictionEnabled"] = strconv.FormatBool(common.EmailDomainRestrictionEnabled)
 	common.OptionMap["EmailAliasRestrictionEnabled"] = strconv.FormatBool(common.EmailAliasRestrictionEnabled)
 	common.OptionMap["EmailDomainWhitelist"] = strings.Join(common.EmailDomainWhitelist, ",")
+	defaultReservedUsernames := strings.Join(DefaultReservedUsernames, ",")
+	common.OptionMap[ReservedUsernamesOptionKey] = defaultReservedUsernames
+	common.OptionMap[ReservedUsernameMatchModeOptionKey] = ReservedUsernameMatchModeExact
+	SetReservedUsernames(defaultReservedUsernames)
+	SetReservedUsernameMatchMode(ReservedUsernameMatchModeExact)
 	common.OptionMap["SMTPServer"] = ""
 	common.OptionMap["EmailProvider"] = "smtp"
 	common.OptionMap["ResendApiKey"] = ""
@@ -593,6 +598,9 @@ func validateOptionValue(key string, value string) error {
 	if key == CustomPagesOptionKey {
 		return ValidateCustomPagesOption(value)
 	}
+	if key == ReservedUsernameMatchModeOptionKey {
+		return ValidateReservedUsernameMatchMode(value)
+	}
 	if key == "HeaderNavModules" {
 		return ValidateHeaderNavModulesOption(value)
 	}
@@ -923,6 +931,10 @@ func updateOptionMap(key string, value string) (err error) {
 	switch key {
 	case "EmailDomainWhitelist":
 		common.EmailDomainWhitelist = strings.Split(value, ",")
+	case ReservedUsernamesOptionKey:
+		SetReservedUsernames(value)
+	case ReservedUsernameMatchModeOptionKey:
+		SetReservedUsernameMatchMode(value)
 	case "SMTPServer":
 		common.SMTPServer = value
 	case "SMTPPort":

@@ -31,6 +31,14 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
@@ -52,6 +60,8 @@ const basicAuthSchema = z.object({
   EmailDomainRestrictionEnabled: z.boolean(),
   EmailAliasRestrictionEnabled: z.boolean(),
   EmailDomainWhitelist: z.string(),
+  ReservedUsernames: z.string(),
+  ReservedUsernameMatchMode: z.enum(['exact', 'contains']),
 })
 
 type BasicAuthFormValues = z.infer<typeof basicAuthSchema>
@@ -60,9 +70,26 @@ type BasicAuthSectionProps = {
   defaultValues: BasicAuthFormValues
 }
 
+function normalizeReservedUsernamesText(value: string): string {
+  const seen = new Set<string>()
+  const normalized: string[] = []
+  for (const part of value.split(/[\n\r,;，]+/)) {
+    const item = part.trim().toLowerCase()
+    if (!item || seen.has(item)) continue
+    seen.add(item)
+    normalized.push(item)
+  }
+  return normalized.join(',')
+}
+
 export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
   const { t } = useTranslation()
   const updateOption = useUpdateOption()
+
+  const normalizedInitialReserved = useMemo(
+    () => normalizeReservedUsernamesText(defaultValues.ReservedUsernames),
+    [defaultValues.ReservedUsernames]
+  )
 
   const formDefaults = useMemo<BasicAuthFormValues>(
     () => ({
@@ -71,8 +98,16 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
         .map((domain) => domain.trim())
         .filter(Boolean)
         .join('\n'),
+      ReservedUsernames: normalizedInitialReserved
+        .split(',')
+        .filter(Boolean)
+        .join('\n'),
+      ReservedUsernameMatchMode:
+        defaultValues.ReservedUsernameMatchMode === 'contains'
+          ? 'contains'
+          : 'exact',
     }),
-    [defaultValues]
+    [defaultValues, normalizedInitialReserved]
   )
 
   const form = useForm<BasicAuthFormValues>({
@@ -96,6 +131,12 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
         if (domains !== defaultValues.EmailDomainWhitelist) {
           updates.push({ key, value: domains })
         }
+      } else if (key === 'ReservedUsernames') {
+        if (typeof value !== 'string') return
+        const reserved = normalizeReservedUsernamesText(value)
+        if (reserved !== normalizedInitialReserved) {
+          updates.push({ key, value: reserved })
+        }
       } else if (value !== defaultValues[key as keyof typeof defaultValues]) {
         updates.push({ key, value })
       }
@@ -105,6 +146,17 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
       await updateOption.mutateAsync(update)
     }
   }
+
+  const matchModeOptions = [
+    {
+      value: 'exact',
+      label: t('Exact match (case-insensitive)'),
+    },
+    {
+      value: 'contains',
+      label: t('Contains match (case-insensitive)'),
+    },
+  ]
 
   return (
     <SettingsSection title={t('Basic Authentication')}>
@@ -256,6 +308,77 @@ export function BasicAuthSection({ defaultValues }: BasicAuthSectionProps) {
                 <FormDescription>
                   {t(
                     'One domain per line (only used when domain restriction is enabled)'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='ReservedUsernameMatchMode'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Reserved username match mode')}</FormLabel>
+                <Select
+                  items={matchModeOptions}
+                  name={field.name}
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  disabled={updateOption.isPending}
+                >
+                  <FormControl>
+                    <SelectTrigger
+                      ref={field.ref}
+                      onBlur={field.onBlur}
+                      className='w-full sm:w-72'
+                    >
+                      <SelectValue>
+                        {(value) =>
+                          matchModeOptions.find(
+                            (option) => option.value === value
+                          )?.label ?? matchModeOptions[0].label
+                        }
+                      </SelectValue>
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent alignItemWithTrigger={false}>
+                    <SelectGroup>
+                      {matchModeOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <FormDescription>
+                  {t(
+                    'Choose whether registration and self-rename block exact matches or any username containing a listed keyword.'
+                  )}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name='ReservedUsernames'
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>{t('Reserved usernames')}</FormLabel>
+                <FormControl>
+                  <Textarea
+                    placeholder='root&#10;admin&#10;system'
+                    rows={6}
+                    {...field}
+                  />
+                </FormControl>
+                <FormDescription>
+                  {t(
+                    'One username or keyword per line (case-insensitive). Applies to new registrations, OAuth sign-ups, and self-renaming. Leave empty to disable.'
                   )}
                 </FormDescription>
                 <FormMessage />

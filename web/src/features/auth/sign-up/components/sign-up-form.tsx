@@ -48,7 +48,10 @@ import { Label } from '@/components/ui/label'
 import { register, wechatLoginByCode } from '@/features/auth/api'
 import { LegalConsent } from '@/features/auth/components/legal-consent'
 import { OAuthProviders } from '@/features/auth/components/oauth-providers'
-import { registerFormSchema } from '@/features/auth/constants'
+import {
+  createRegisterFormSchema,
+  type registerFormSchema,
+} from '@/features/auth/constants'
 import { useAuthRedirect } from '@/features/auth/hooks/use-auth-redirect'
 import { useEmailVerification } from '@/features/auth/hooks/use-email-verification'
 import { useTurnstile } from '@/features/auth/hooks/use-turnstile'
@@ -80,7 +83,7 @@ export function SignUpForm({
   const { t } = useTranslation()
   const [isLoading, setIsLoading] = useState(false)
   const [verificationCode, setVerificationCode] = useState('')
-  const [agreedToLegal, setAgreedToLegal] = useState(false)
+  const [legalConsentChecked, setLegalConsentChecked] = useState(false)
   const [wechatCode, setWeChatCode] = useState('')
   const [isWeChatDialogOpen, setIsWeChatDialogOpen] = useState(false)
   const [isWeChatSubmitting, setIsWeChatSubmitting] = useState(false)
@@ -117,8 +120,19 @@ export function SignUpForm({
     sendCode,
   } = useEmailVerification(() => consumeTurnstileToken('email_verification'))
 
+  const reservedUsernames =
+    status?.reserved_usernames ?? status?.data?.reserved_usernames
+  const rawMatchMode =
+    status?.reserved_username_match_mode ??
+    status?.data?.reserved_username_match_mode
+  const reservedMatchMode = rawMatchMode === 'contains' ? 'contains' : 'exact'
+  const registerSchema = useMemo(
+    () => createRegisterFormSchema(reservedUsernames, reservedMatchMode),
+    [reservedUsernames, reservedMatchMode]
+  )
+
   const form = useForm<z.infer<typeof registerFormSchema>>({
-    resolver: zodResolver(registerFormSchema),
+    resolver: zodResolver(registerSchema),
     defaultValues: {
       username: '',
       email: '',
@@ -134,8 +148,11 @@ export function SignUpForm({
     name: 'confirmPassword',
   })
 
-  const emailValue = form.watch('email')
-  const inviteCodeValue = form.watch('inviteCode')
+  const emailValue = useWatch({ control: form.control, name: 'email' })
+  const inviteCodeValue = useWatch({
+    control: form.control,
+    name: 'inviteCode',
+  })
   const normalizedInviteCode = normalizeInviteCode(inviteCodeValue)
   const debouncedInviteCode = useDebounce(inviteCodeValue, 500)
   const inviteCodeQuery = useQuery({
@@ -157,6 +174,7 @@ export function SignUpForm({
   const hasUserAgreement = Boolean(status?.user_agreement_enabled)
   const hasPrivacyPolicy = Boolean(status?.privacy_policy_enabled)
   const requiresLegalConsent = hasUserAgreement || hasPrivacyPolicy
+  const agreedToLegal = !requiresLegalConsent || legalConsentChecked
   const oauthRegisterEnabled =
     status?.oauth_register_enabled ??
     status?.data?.oauth_register_enabled ??
@@ -181,14 +199,6 @@ export function SignUpForm({
       ''
     )
   }, [status])
-
-  useEffect(() => {
-    if (requiresLegalConsent) {
-      setAgreedToLegal(false)
-    } else {
-      setAgreedToLegal(true)
-    }
-  }, [requiresLegalConsent])
 
   useEffect(() => {
     saveAffiliateCode(initialAffiliateCode)
@@ -254,7 +264,6 @@ export function SignUpForm({
       )
     } finally {
       setIsLoading(false)
-
     }
   }
 
@@ -581,8 +590,8 @@ export function SignUpForm({
         {passwordFields}
         <LegalConsent
           status={status}
-          checked={agreedToLegal}
-          onCheckedChange={setAgreedToLegal}
+          checked={legalConsentChecked}
+          onCheckedChange={setLegalConsentChecked}
           className='mt-1'
         />
 

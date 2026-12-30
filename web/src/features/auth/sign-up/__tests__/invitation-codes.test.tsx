@@ -222,3 +222,105 @@ test('editing both codes carries their separate values into OAuth registration',
     expect.anything()
   )
 })
+
+test.each(['root', 'Admin', '  SYSTEM  ', 'support'])(
+  'rejects reserved username "%s" before submitting registration',
+  async (username) => {
+    await renderRegistration()
+    const user = userEvent.setup()
+    const usernameInput = screen.getByRole('textbox', { name: 'Username' })
+    await user.type(usernameInput, username)
+    await user.type(
+      screen.getByLabelText('Password', { exact: true }),
+      'correct-password'
+    )
+    await user.type(
+      screen.getByLabelText('Confirm password', { exact: true }),
+      'correct-password'
+    )
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+    expect(
+      await screen.findByText('This username is reserved and cannot be used')
+    ).toBeVisible()
+    expect(usernameInput).toHaveAttribute('aria-invalid', 'true')
+    expect(api.post).not.toHaveBeenCalled()
+  }
+)
+
+test('allows non-reserved usernames containing reserved substrings', async () => {
+  await renderRegistration()
+  const user = userEvent.setup()
+  await user.type(screen.getByRole('textbox', { name: 'Username' }), 'admin_01')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'correct-password'
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'correct-password'
+  )
+  await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/user/register',
+      expect.objectContaining({ username: 'admin_01' }),
+      expect.anything()
+    )
+  )
+})
+
+test('honors server-configured contains match mode and custom reserved keywords', async () => {
+  client.setQueryData(['status'], {
+    oauth_register_enabled: false,
+    reserved_usernames: ['brand', 'admin'],
+    reserved_username_match_mode: 'contains',
+  })
+  await renderRegistration()
+  const user = userEvent.setup()
+  const usernameInput = screen.getByRole('textbox', { name: 'Username' })
+  await user.type(usernameInput, 'my_brand_user')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'correct-password'
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'correct-password'
+  )
+  await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+  expect(
+    await screen.findByText('This username is reserved and cannot be used')
+  ).toBeVisible()
+  expect(api.post).not.toHaveBeenCalled()
+})
+
+test('allows previously reserved usernames when server configures an empty reserved list', async () => {
+  client.setQueryData(['status'], {
+    oauth_register_enabled: false,
+    reserved_usernames: [],
+    reserved_username_match_mode: 'exact',
+  })
+  await renderRegistration()
+  const user = userEvent.setup()
+  await user.type(screen.getByRole('textbox', { name: 'Username' }), 'root')
+  await user.type(
+    screen.getByLabelText('Password', { exact: true }),
+    'correct-password'
+  )
+  await user.type(
+    screen.getByLabelText('Confirm password', { exact: true }),
+    'correct-password'
+  )
+  await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/user/register',
+      expect.objectContaining({ username: 'root' }),
+      expect.anything()
+    )
+  )
+})

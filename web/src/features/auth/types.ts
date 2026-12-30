@@ -151,6 +151,8 @@ export interface SystemStatus {
     password_login_enabled?: boolean
     password_login_encryption_enabled?: boolean
     password_register_enabled?: boolean
+    reserved_usernames?: string[]
+    reserved_username_match_mode?: 'exact' | 'contains'
     custom_oauth_providers?: CustomOAuthProviderInfo[]
     api_base_urls?: string[]
     api_base_endpoints?: APIBaseEndpoint[]
@@ -202,6 +204,8 @@ export interface SystemStatus {
   password_login_enabled?: boolean
   password_login_encryption_enabled?: boolean
   password_register_enabled?: boolean
+  reserved_usernames?: string[]
+  reserved_username_match_mode?: 'exact' | 'contains'
   custom_oauth_providers?: CustomOAuthProviderInfo[]
   api_base_urls?: string[]
   api_base_endpoints?: APIBaseEndpoint[]

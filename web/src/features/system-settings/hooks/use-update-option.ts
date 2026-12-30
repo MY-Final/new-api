@@ -62,6 +62,8 @@ const STATUS_RELATED_KEYS = new Set([
   'passkey.origins',
   'QuotaRemindEnabled',
   'QuotaRemindThreshold',
+  'ReservedUsernames',
+  'ReservedUsernameMatchMode',
 ])
 
 export function useUpdateOption() {

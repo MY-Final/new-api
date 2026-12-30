@@ -34,7 +34,11 @@ import type { UserFormData, User } from '../types'
 // ============================================================================
 
 export const userFormSchema = z.object({
-  username: z.string().min(1, 'Username is required'),
+  username: z
+    .string()
+    .trim()
+    .min(1, 'Username is required')
+    .max(20, 'Username cannot exceed 20 characters'),
   display_name: z.string().optional(),
   password: z.string().optional(),
   role: z.number().optional(),

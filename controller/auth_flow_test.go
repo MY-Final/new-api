@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
 	"github.com/QuantumNous/new-api/service"
@@ -1166,4 +1168,194 @@ func TestOAuthRegistrationPersistsInviter(t *testing.T) {
 			assert.Equal(t, tc.want, stored.InviterId, "login must not reassign the inviter")
 		})
 	}
+}
+
+func TestReservedUsernameEnforcement(t *testing.T) {
+	db, dialect := openTaskDialectDatabase(t, &model.User{}, &model.Token{}, &model.Log{})
+	oldDB, oldLogDB := model.DB, model.LOG_DB
+	oldMain, oldLog := common.MainDatabaseType(), common.LogDatabaseType()
+	oldRedis := common.RedisEnabled
+	oldRegister := common.RegisterEnabled
+	oldPasswordRegister := common.PasswordRegisterEnabled
+	oldEmailVerify := common.EmailVerificationEnabled
+	oldGenerateToken := constant.GenerateDefaultToken
+	model.DB, model.LOG_DB = db, db
+	common.SetDatabaseTypes(dialect, dialect)
+	common.RedisEnabled = false
+	common.RegisterEnabled = true
+	common.PasswordRegisterEnabled = true
+	common.EmailVerificationEnabled = false
+	constant.GenerateDefaultToken = false
+	t.Cleanup(func() {
+		model.DB, model.LOG_DB = oldDB, oldLogDB
+		common.SetDatabaseTypes(oldMain, oldLog)
+		common.RedisEnabled = oldRedis
+		common.RegisterEnabled = oldRegister
+		common.PasswordRegisterEnabled = oldPasswordRegister
+		common.EmailVerificationEnabled = oldEmailVerify
+		constant.GenerateDefaultToken = oldGenerateToken
+	})
+
+	t.Run("register rejects reserved usernames and allows non-reserved variants", func(t *testing.T) {
+		cases := []struct {
+			username string
+			allowed  bool
+		}{
+			{username: "root", allowed: false},
+			{username: "Root", allowed: false},
+			{username: "ADMIN", allowed: false},
+			{username: "  system  ", allowed: false},
+			{username: "support", allowed: false},
+			{username: "no-reply", allowed: false},
+			{username: "rootuser", allowed: true},
+			{username: "admin_01", allowed: true},
+		}
+		for _, tc := range cases {
+			body, err := common.Marshal(map[string]string{
+				"username": tc.username,
+				"password": "Password!123",
+			})
+			require.NoError(t, err)
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/api/user/register", bytes.NewReader(body))
+			ctx.Request.Header.Set("Content-Type", "application/json")
+
+			Register(ctx)
+
+			var resp struct {
+				Success bool   `json:"success"`
+				Message string `json:"message"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &resp))
+			if tc.allowed {
+				assert.True(t, resp.Success, "expected %q to register: %s", tc.username, recorder.Body.String())
+			} else {
+				assert.False(t, resp.Success, "expected %q to be rejected", tc.username)
+				assert.Equal(t, "This username is reserved and cannot be used", resp.Message)
+				var count int64
+				require.NoError(t, db.Model(&model.User{}).Where("LOWER(username) = ?", strings.ToLower(strings.TrimSpace(tc.username))).Count(&count).Error)
+				assert.Zero(t, count)
+			}
+		}
+	})
+
+	t.Run("update self blocks switching to reserved username but preserves existing account edits", func(t *testing.T) {
+		regular := &model.User{Username: "alice", DisplayName: "Alice", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AffCode: "alice-aff", AuthVersion: 1}
+		legacyAdmin := &model.User{Username: "admin", DisplayName: "Legacy", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AffCode: "legacy-aff", AuthVersion: 1}
+		require.NoError(t, db.Create(regular).Error)
+		require.NoError(t, db.Create(legacyAdmin).Error)
+
+		callUpdateSelf := func(userID int, payload string) (bool, string) {
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Set("id", userID)
+			ctx.Request = httptest.NewRequest(http.MethodPut, "/api/user/self", strings.NewReader(payload))
+			ctx.Request.Header.Set("Content-Type", "application/json")
+			UpdateSelf(ctx)
+			var resp struct {
+				Success bool   `json:"success"`
+				Message string `json:"message"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &resp))
+			return resp.Success, resp.Message
+		}
+
+		// Regular user cannot rename to a reserved username.
+		ok, msg := callUpdateSelf(regular.Id, `{"username":"ROOT","display_name":"Sneaky"}`)
+		assert.False(t, ok)
+		assert.Equal(t, "This username is reserved and cannot be used", msg)
+
+		// Existing account with reserved username can still update display_name with unchanged username.
+		ok, msg = callUpdateSelf(legacyAdmin.Id, `{"username":"admin","display_name":"Still Legacy"}`)
+		assert.True(t, ok, msg)
+		var refreshed model.User
+		require.NoError(t, db.First(&refreshed, legacyAdmin.Id).Error)
+		assert.Equal(t, "Still Legacy", refreshed.DisplayName)
+
+		// Existing account with one reserved username cannot switch to another reserved username.
+		ok, msg = callUpdateSelf(legacyAdmin.Id, `{"username":"root"}`)
+		assert.False(t, ok)
+		assert.Equal(t, "This username is reserved and cannot be used", msg)
+	})
+
+	t.Run("oauth registration falls back when upstream username is reserved", func(t *testing.T) {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		provider := &oauth.GitHubProvider{}
+		created, _, err := findOrCreateOAuthUser(
+			ctx,
+			provider,
+			&oauth.OAuthUser{ProviderUserID: "gh-reserved-1", Username: "Root"},
+			&oauth.OAuthToken{},
+			"",
+			"",
+		)
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(created.Username, provider.GetProviderPrefix()), "got username %q", created.Username)
+		assert.False(t, model.IsReservedUsername(created.Username))
+	})
+
+	t.Run("configurable reserved list and match mode", func(t *testing.T) {
+		prevList := strings.Join(model.GetReservedUsernames(), ",")
+		prevMode := model.GetReservedUsernameMatchMode()
+		t.Cleanup(func() {
+			model.SetReservedUsernames(prevList)
+			model.SetReservedUsernameMatchMode(prevMode)
+		})
+
+		require.NoError(t, model.ValidateReservedUsernameMatchMode("exact"))
+		require.NoError(t, model.ValidateReservedUsernameMatchMode("contains"))
+		require.Error(t, model.ValidateReservedUsernameMatchMode("regex"))
+
+		model.SetReservedUsernames("Brand, Admin\nadmin")
+		model.SetReservedUsernameMatchMode(model.ReservedUsernameMatchModeContains)
+		assert.Equal(t, []string{"brand", "admin"}, model.GetReservedUsernames())
+		assert.True(t, model.IsReservedUsername("my_admin_01"))
+		assert.True(t, model.IsReservedUsername("OfficialBrand"))
+		assert.False(t, model.IsReservedUsername("alice"))
+
+		model.SetReservedUsernames("")
+		assert.Empty(t, model.GetReservedUsernames())
+		assert.False(t, model.IsReservedUsername("root"))
+	})
+
+	t.Run("admin update user can rename existing user and rejects duplicate username", func(t *testing.T) {
+		existing := &model.User{Username: "legacy-root", DisplayName: "Legacy", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AffCode: "lroot", AuthVersion: 1}
+		taken := &model.User{Username: "taken-name", DisplayName: "Taken", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AffCode: "taken", AuthVersion: 1}
+		require.NoError(t, db.Create(existing).Error)
+		require.NoError(t, db.Create(taken).Error)
+
+		runUpdate := func(newName string) (bool, string) {
+			body, err := common.Marshal(map[string]any{
+				"id":           existing.Id,
+				"username":     newName,
+				"display_name": "Renamed User",
+				"group":        "default",
+			})
+			require.NoError(t, err)
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Set("role", common.RoleAdminUser)
+			ctx.Set("id", 999)
+			ctx.Request = httptest.NewRequest(http.MethodPut, "/api/user/", bytes.NewReader(body))
+			ctx.Request.Header.Set("Content-Type", "application/json")
+			UpdateUser(ctx)
+			var resp struct {
+				Success bool   `json:"success"`
+				Message string `json:"message"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &resp))
+			return resp.Success, resp.Message
+		}
+
+		ok, msg := runUpdate("taken-name")
+		assert.False(t, ok)
+		assert.Equal(t, "Username already exists or has been deleted", msg)
+
+		ok, msg = runUpdate("fresh-name")
+		assert.True(t, ok, msg)
+		var reloaded model.User
+		require.NoError(t, db.First(&reloaded, existing.Id).Error)
+		assert.Equal(t, "fresh-name", reloaded.Username)
+	})
 }

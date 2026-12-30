@@ -262,6 +262,10 @@ func Register(c *gin.Context) {
 		common.ApiErrorT(c, "Invalid input {{error}}", map[string]any{"error": err.Error()})
 		return
 	}
+	if model.IsReservedUsername(user.Username) {
+		common.ApiErrorT(c, "This username is reserved and cannot be used")
+		return
+	}
 	verifiedEmail := ""
 	if requireEmail {
 		if user.Email == "" || user.VerificationCode == "" {
@@ -827,10 +831,24 @@ func UpdateUser(c *gin.Context) {
 		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
 		return
 	}
+	if updatedUser.Username != originUser.Username {
+		exist, err := model.CheckUserExistOrDeleted(updatedUser.Username, "")
+		if err != nil {
+			common.ApiErrorT(c, "Database error, please contact the administrator")
+			return
+		}
+		if exist {
+			common.ApiErrorT(c, "Username already exists or has been deleted")
+			return
+		}
+	}
 	updatePassword := updatedUser.Password != ""
 	auditParams := map[string]any{
 		"username": originUser.Username,
 		"id":       updatedUser.Id,
+	}
+	if updatedUser.Username != originUser.Username {
+		auditParams["new_username"] = updatedUser.Username
 	}
 	// Resetting a password or rewriting the admin permission matrix changes what
 	// the managed account can do or who can sign in to it.
@@ -1023,9 +1041,21 @@ func UpdateSelf(c *gin.Context) {
 		return
 	}
 
+	user.Username = strings.TrimSpace(user.Username)
 	if err := common.Validate.StructExcept(&user, "Password"); err != nil {
 		common.ApiErrorT(c, "Invalid input")
 		return
+	}
+	if user.Username != "" && model.IsReservedUsername(user.Username) {
+		current, err := model.GetUserById(c.GetInt("id"), false)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if user.Username != current.Username {
+			common.ApiErrorT(c, "This username is reserved and cannot be used")
+			return
+		}
 	}
 
 	cleanUser := model.User{

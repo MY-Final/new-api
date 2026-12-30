@@ -101,3 +101,28 @@ it('creating a user shows the password requirement before anything is typed', as
     expect.stringContaining('8–128 characters')
   )
 })
+
+it('allows editing an existing managed user username and submits the updated value', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = userEvent.setup()
+  renderDrawer(target)
+
+  const username = await screen.findByLabelText('Username')
+  await screen.findByDisplayValue('managed-user')
+  expect(username).toBeEnabled()
+
+  await user.clear(username)
+  await user.type(username, 'renamed-user')
+  await user.click(screen.getByRole('button', { name: /save changes|update/i }))
+
+  expect(put).toHaveBeenCalledWith(
+    '/api/user/',
+    expect.objectContaining({
+      id: target.id,
+      username: 'renamed-user',
+    }),
+    expect.anything()
+  )
+})

@@ -260,6 +260,8 @@ export type AuthSettings = {
   EmailDomainRestrictionEnabled: boolean
   EmailAliasRestrictionEnabled: boolean
   EmailDomainWhitelist: string
+  ReservedUsernames: string
+  ReservedUsernameMatchMode: string
   ServerAddress: string
   GitHubOAuthEnabled: boolean
   GitHubClientId: string
