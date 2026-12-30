@@ -80,6 +80,9 @@ func PrepareResponsesRequest(c *gin.Context, info *relaycommon.RelayInfo, req *d
 		if apiErr := requestplugin.PassThrough(c, info, storage); apiErr != nil {
 			return nil, nil, nil, apiErr
 		}
+		if req.Reasoning != nil {
+			info.SetReasoningEffort(req.Reasoning.Effort)
+		}
 		body := common.NewReplayableBodyReader(storage)
 		return adaptor, body, body, nil
 	}

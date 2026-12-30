@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relay/channel/openai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relay/requestplugin"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert"
@@ -26,6 +27,48 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 )
+
+func TestPrepareResponsesRequestPassthroughLogsEffort(t *testing.T) {
+	disableGlobalPassThrough(t)
+	for _, tc := range []struct {
+		name, reasoning, wantEffort string
+		global                      bool
+	}{
+		{name: "channel", reasoning: `,"reasoning":{"effort":"xhigh"}`, wantEffort: "xhigh"},
+		{name: "global", reasoning: `,"reasoning":{"effort":"max"}`, wantEffort: "max", global: true},
+		{name: "no reasoning"},
+		{name: "summary only", reasoning: `,"reasoning":{"summary":"auto"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model_setting.GetGlobalSettings().PassThroughRequestEnabled = tc.global
+			raw := `{"model":"gpt-6.3-astra", "input":"hi", "stream":true` + tc.reasoning + "}"
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(raw))
+			c.Request.Header.Set("Content-Type", "application/json")
+			t.Cleanup(func() { common.CleanupBodyStorage(c) })
+			common.SetContextKey(c, constant.ContextKeyChannelType, constant.ChannelTypeOpenAI)
+			common.SetContextKey(c, constant.ContextKeyChannelSetting, dto.ChannelSettings{PassThroughBodyEnabled: !tc.global})
+			req, err := helper.GetAndValidateResponsesRequest(c)
+			require.NoError(t, err)
+			common.SetContextKey(c, constant.ContextKeyOriginalModel, req.Model)
+			info := relaycommon.GenRelayInfoResponses(c, req)
+			info.SetReasoningEffort("low")
+
+			_, body, closer, apiErr := PrepareResponsesRequest(c, info, req)
+			require.Nil(t, apiErr)
+			defer closer.Close()
+			wire, err := io.ReadAll(body)
+			require.NoError(t, err)
+			assert.Equal(t, raw, string(wire))
+			other := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 0, 0, 1).Snapshot()
+			if tc.wantEffort == "" {
+				assert.NotContains(t, other, "reasoning_effort")
+				return
+			}
+			assert.Equal(t, tc.wantEffort, other["reasoning_effort"])
+		})
+	}
+}
 
 func TestPrepareResponsesRequestDeepSeekEffectiveReasoning(t *testing.T) {
 	disableGlobalPassThrough(t)
