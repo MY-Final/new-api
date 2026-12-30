@@ -278,9 +278,21 @@ export type TopupStatus =
  */
 export type BillingRecordType = 'topup' | 'redemption' | 'manual_credit'
 
+export interface BillingHistoryFilters {
+  page: number
+  pageSize: number
+  keyword: string
+  recordType?: BillingRecordType
+  userId?: number
+  startTime?: Date
+  endTime?: Date
+}
+
 export interface BillingRecord {
   id: number
   record_type: BillingRecordType
+  username?: string
+  reason?: string
   paid_quota?: number
   bonus_quota?: number
   user_id: number

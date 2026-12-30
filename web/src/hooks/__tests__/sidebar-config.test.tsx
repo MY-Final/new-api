@@ -445,6 +445,7 @@ describe('subscription plans sidebar entry', () => {
     expect(billing?.items.map((item) => item.title)).toEqual([
       'Subscription Plans',
       'Wallet',
+      'Top-up and redemption history',
       'Usage Statistics',
       'Affiliate Rebates',
     ])
@@ -472,7 +473,11 @@ describe('subscription plans sidebar entry', () => {
     expect(
       result.current
         .flatMap((group) => group.items)
-        .some((item) => item.url === '/subscription-plans')
+        .some(
+          (item) =>
+            item.url === '/subscription-plans' ||
+            item.url === '/billing-history'
+        )
     ).toBe(false)
   })
 })

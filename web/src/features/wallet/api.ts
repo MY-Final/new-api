@@ -17,6 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
+import { dateToUnixTimestamp } from '@/lib/time'
 
 import type {
   RedemptionRequest,
@@ -31,6 +33,7 @@ import type {
   StripePaymentResponse,
   AffiliateCodeResponse,
   AffiliateTransferResponse,
+  BillingHistoryFilters,
   BillingHistoryResponse,
   CompleteOrderRequest,
   CreemPaymentRequest,
@@ -260,6 +263,31 @@ export async function refundTopUp(
 ): Promise<ApiResponse<TopupRefundResponse>> {
   const res = await api.post('/api/user/topup/refund', request)
   return res.data
+}
+
+export async function getBillingHistory(
+  filters: BillingHistoryFilters,
+  isAdmin: boolean
+): Promise<BillingHistoryResponse> {
+  const path = isAdmin
+    ? '/api/user/billing-history'
+    : '/api/user/billing-history/self'
+  const response = await api.get<ApiResponse<BillingHistoryResponse>>(path, {
+    params: {
+      p: filters.page,
+      page_size: filters.pageSize,
+      keyword: filters.keyword.trim() || undefined,
+      record_type: filters.recordType,
+      user_id: isAdmin ? filters.userId : undefined,
+      start_time: filters.startTime
+        ? dateToUnixTimestamp(filters.startTime)
+        : undefined,
+      end_time: filters.endTime
+        ? dateToUnixTimestamp(filters.endTime)
+        : undefined,
+    },
+  })
+  return requireServerSuccess(response.data).data ?? { items: [], total: 0 }
 }
 
 /**

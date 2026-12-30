@@ -36,6 +36,8 @@ interface CompactDateTimeRangePickerProps {
   onChange: (range: { start?: Date; end?: Date }) => void
   className?: string
   customOnly?: boolean
+  allowAllTime?: boolean
+  weekStartsOnMonday?: boolean
   active?: boolean
   maxRangeDays?: number
 }
@@ -56,6 +58,8 @@ export function CompactDateTimeRangePicker({
   onChange,
   className,
   customOnly,
+  allowAllTime,
+  weekStartsOnMonday,
   active,
   maxRangeDays,
 }: CompactDateTimeRangePickerProps) {
@@ -65,11 +69,11 @@ export function CompactDateTimeRangePicker({
   const [draftEnd, setDraftEnd] = useState(toInputValue(end))
 
   const label = useMemo(() => {
-    if (!start && !end) return t('Date Range')
+    if (!start && !end) return allowAllTime ? t('All time') : t('Date Range')
     const startText = start ? dayjs(start).format('YYYY-MM-DD HH:mm:ss') : '-'
     const endText = end ? dayjs(end).format('YYYY-MM-DD HH:mm:ss') : '-'
     return `${startText} ~ ${endText}`
-  }, [end, start, t])
+  }, [allowAllTime, end, start, t])
 
   const mobileLabel = useMemo(() => {
     if (!start || !end) return label
@@ -104,6 +108,9 @@ export function CompactDateTimeRangePicker({
 
   const applyPreset = (kind: 'today' | '7d' | 'week' | '30d' | 'month') => {
     const now = dayjs()
+    const weekStart = weekStartsOnMonday
+      ? now.subtract((now.day() + 6) % 7, 'day').startOf('day')
+      : now.startOf('week')
     const presets = {
       today: {
         start: now.startOf('day').toDate(),
@@ -114,8 +121,8 @@ export function CompactDateTimeRangePicker({
         end: now.endOf('day').toDate(),
       },
       week: {
-        start: now.startOf('week').toDate(),
-        end: now.endOf('week').toDate(),
+        start: weekStart.toDate(),
+        end: weekStart.add(6, 'day').endOf('day').toDate(),
       },
       '30d': {
         start: now.subtract(29, 'day').startOf('day').toDate(),
@@ -141,6 +148,9 @@ export function CompactDateTimeRangePicker({
 
   const draftStartDate = fromInputValue(draftStart)
   const draftEndDate = fromInputValue(draftEnd)
+  const reversed = Boolean(
+    draftStartDate && draftEndDate && draftEndDate < draftStartDate
+  )
   const draftRangeTooLong = Boolean(
     maxRangeDays &&
     draftStartDate &&
@@ -214,6 +224,11 @@ export function CompactDateTimeRangePicker({
             </div>
           </div>
 
+          {reversed && (
+            <p role='alert' className='text-destructive text-xs'>
+              {t('Invalid time range')}
+            </p>
+          )}
           {draftRangeTooLong && maxRangeDays ? (
             <p className='text-destructive text-xs'>
               {t('Date range cannot exceed {{days}} days', {
@@ -272,19 +287,29 @@ export function CompactDateTimeRangePicker({
             </div>
           )}
 
-          <div className='flex justify-end'>
+          <div className='flex justify-end gap-2'>
+            {allowAllTime && (
+              <Button
+                type='button'
+                size='sm'
+                variant='outline'
+                className='me-auto h-8'
+                onClick={() => {
+                  onChange({})
+                  setOpen(false)
+                }}
+              >
+                {t('All time')}
+              </Button>
+            )}
             <Button
               size='sm'
               className='h-8'
               onClick={applyDraft}
               disabled={
+                reversed ||
                 draftRangeTooLong ||
-                Boolean(
-                  customOnly &&
-                  (!draftStartDate ||
-                    !draftEndDate ||
-                    draftEndDate < draftStartDate)
-                )
+                Boolean(customOnly && (!draftStartDate || !draftEndDate))
               }
             >
               {t('Confirm')}

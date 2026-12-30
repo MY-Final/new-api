@@ -18,7 +18,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useNavigate } from '@tanstack/react-router'
-import { Crown } from 'lucide-react'
+import { Crown, ReceiptText } from 'lucide-react'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -161,6 +161,7 @@ export function Wallet(props: WalletProps) {
     await Promise.all([
       fetchUser(),
       queryClient.invalidateQueries({ queryKey: ['user', 'self'] }),
+      queryClient.invalidateQueries({ queryKey: ['billing-history'] }),
       queryClient.invalidateQueries({ queryKey: ['header-subscriptions'] }),
     ])
   }
@@ -302,9 +303,17 @@ export function Wallet(props: WalletProps) {
 
   return (
     <>
-      <SectionPageLayout>
+      <SectionPageLayout stackActionsOnMobile>
         <SectionPageLayout.Title>{t('Wallet')}</SectionPageLayout.Title>
         <SectionPageLayout.Actions>
+          <Button
+            variant='outline'
+            size='sm'
+            onClick={() => void navigate({ to: '/billing-history' })}
+          >
+            <ReceiptText aria-hidden='true' />
+            {t('Top-up and redemption history')}
+          </Button>
           <Button
             variant='outline'
             size='sm'

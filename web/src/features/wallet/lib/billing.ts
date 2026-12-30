@@ -19,7 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import type { StatusBadgeProps } from '@/components/status-badge'
 import { formatTimestampToDate } from '@/lib/format'
 
-import type { TopupStatus } from '../types'
+import type { BillingRecord } from '../types'
 
 // ============================================================================
 // Billing Utility Functions
@@ -33,7 +33,11 @@ interface StatusConfig {
 /**
  * Status badge configuration
  */
-export const STATUS_CONFIG: Record<TopupStatus, StatusConfig> = {
+export const STATUS_CONFIG: Record<BillingRecord['status'], StatusConfig> = {
+  used: {
+    variant: 'success',
+    label: 'Redeemed',
+  },
   success: {
     variant: 'success',
     label: 'Success',
@@ -59,7 +63,7 @@ export const STATUS_CONFIG: Record<TopupStatus, StatusConfig> = {
 /**
  * Get status badge configuration
  */
-export function getStatusConfig(status: TopupStatus): StatusConfig {
+export function getStatusConfig(status: BillingRecord['status']): StatusConfig {
   return STATUS_CONFIG[status] || STATUS_CONFIG.pending
 }
 

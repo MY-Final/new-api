@@ -1,7 +1,6 @@
 package model
 
 import (
-	"sort"
 	"strconv"
 	"strings"
 
@@ -21,6 +20,8 @@ type BillingRecord struct {
 	Id              int     `json:"id"`
 	RecordType      string  `json:"record_type"`
 	UserId          int     `json:"user_id"`
+	Username        string  `json:"username,omitempty"`
+	Reason          string  `json:"reason,omitempty"`
 	Amount          float64 `json:"amount"`
 	CreditQuota     *int    `json:"credit_quota,omitempty"`
 	Money           float64 `json:"money"`
@@ -47,98 +48,182 @@ type BillingRecord struct {
 	RedeemedTime         int64  `json:"redeemed_time,omitempty"`
 }
 
-func (record *BillingRecord) sortTime() int64 {
-	if record.RecordType == BillingRecordTypeRedemption && record.RedeemedTime != 0 {
-		return record.RedeemedTime
-	}
-	return record.CreateTime
+type BillingHistoryFilter struct {
+	UserID       int
+	Admin        bool
+	RecordType   string
+	Keyword      string
+	StartTime    int64
+	EndTime      int64
+	recentOrders bool
 }
 
-func listBillingRecords[T any](query *gorm.DB, pageInfo *common.PageInfo) ([]T, int64, error) {
-	var total int64
-	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
+type billingRecordKey struct {
+	RecordType string
+	Id         int
+}
 
-	limit := pageInfo.GetEndIdx()
-	if limit == 0 {
-		return []T{}, total, nil
+func billingDetails[T any](query *gorm.DB, ids []int) ([]T, error) {
+	if len(ids) == 0 {
+		return nil, nil
 	}
 	var records []T
-	if err := query.Limit(limit).Find(&records).Error; err != nil {
-		return nil, 0, err
-	}
-	return records, total, nil
+	err := query.Where("id IN ?", ids).Find(&records).Error
+	return records, err
 }
 
 // GetUserBillingHistory merges the user's funding records within the 30-day window.
 func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo) ([]*BillingRecord, int64, error) {
-	if userId <= 0 {
+	return ListBillingHistory(BillingHistoryFilter{UserID: userId, Keyword: keyword, recentOrders: true}, pageInfo)
+}
+
+func ListBillingHistory(filter BillingHistoryFilter, pageInfo *common.PageInfo) ([]*BillingRecord, int64, error) {
+	if !filter.Admin && filter.UserID <= 0 {
 		return []*BillingRecord{}, 0, nil
 	}
+	if filter.UserID < 0 || pageInfo.Page < 1 || pageInfo.PageSize < 1 || pageInfo.PageSize > 100 {
+		return nil, 0, common.NewMessage("Invalid parameters")
+	}
+	if filter.StartTime < 0 || filter.EndTime < 0 || filter.EndTime > 0 && filter.EndTime < filter.StartTime {
+		return nil, 0, common.NewMessage("Invalid time range")
+	}
 
-	cutoff := topUpQueryCutoff()
-	manualQuery := DB.Model(&FinancialOperation{}).
-		Where("target_user_id = ? AND operation_type = ? AND created_at >= ?", userId, FinancialOperationManualCredit, cutoff).
-		Order("created_at desc, id desc")
-	topUpQuery := DB.Model(&TopUp{}).
-		Where("user_id = ? AND create_time >= ?", userId, cutoff).
-		Order("create_time desc, id desc")
-	redemptionQuery := DB.Model(&Redemption{}).
-		Where("used_user_id = ? AND status IN ? AND redeemed_time >= ?", userId, []int{
-			common.RedemptionCodeStatusUsed,
-			common.RedemptionCodeStatusRefunded,
-		}, cutoff).
-		Order("redeemed_time desc, id desc")
+	manualQuery := DB.Model(&FinancialOperation{}).Where("operation_type = ?", FinancialOperationManualCredit)
+	topUpQuery := DB.Model(&TopUp{})
+	redemptionQuery := DB.Model(&Redemption{}).Where("used_user_id > 0 AND status IN ?", []int{
+		common.RedemptionCodeStatusUsed, common.RedemptionCodeStatusRefunded,
+	})
+	if filter.UserID > 0 {
+		manualQuery = manualQuery.Where("target_user_id = ?", filter.UserID)
+		topUpQuery = topUpQuery.Where("user_id = ?", filter.UserID)
+		redemptionQuery = redemptionQuery.Where("used_user_id = ?", filter.UserID)
+	}
+	period := FinanceQuery{StartTime: filter.StartTime, EndTime: filter.EndTime}
+	if filter.recentOrders {
+		period.StartTime = max(period.StartTime, topUpQueryCutoff())
+	} else {
+		// Clearing spent codes must not erase the corresponding wallet history.
+		redemptionQuery = redemptionQuery.Unscoped()
+		topUpQuery = topUpQuery.Where("source IS NULL OR source <> ?", TopUpSourceSubscription)
+	}
+	manualQuery = applyFinanceTimeRange(manualQuery, "created_at", period)
+	topUpQuery = applyFinanceTimeRange(topUpQuery, "create_time", period)
+	redemptionQuery = applyFinanceTimeRange(redemptionQuery, "redeemed_time", period)
 
-	if keyword != "" {
-		pattern, err := sanitizeLikePattern(keyword)
-		if err != nil {
-			return nil, 0, err
+	if keyword := strings.TrimSpace(filter.Keyword); keyword != "" {
+		var pattern string
+		if filter.recentOrders {
+			var err error
+			pattern, err = sanitizeLikePattern(keyword)
+			if err != nil {
+				return nil, 0, err
+			}
+		} else {
+			pattern = "%" + strings.NewReplacer("!", "!!", "_", "!_", "%", "!%").Replace(keyword) + "%"
 		}
 		topUpQuery = topUpQuery.Where("trade_no LIKE ? ESCAPE '!'", pattern)
-		manualID, parseErr := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(keyword), "MC-"))
-		if parseErr != nil || manualID <= 0 {
-			manualID = -1
-		}
-		manualQuery = manualQuery.Where("id = ?", manualID)
-
-		redemptionId, idErr := strconv.Atoi(keyword)
+		manualID, _ := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(keyword), "MC-"))
+		manualQuery = manualQuery.Where("id = ? OR reason LIKE ? ESCAPE '!'", manualID, pattern)
+		redemptionID, _ := strconv.Atoi(keyword)
 		redemptionQuery = redemptionQuery.Where(
-			"("+commonKeyCol+" LIKE ? ESCAPE '!' OR name LIKE ? OR id = ?)",
-			pattern,
-			pattern,
-			func() int {
-				if idErr == nil {
-					return redemptionId
-				}
-				return -1
-			}(),
+			commonKeyCol+" LIKE ? ESCAPE '!' OR name LIKE ? ESCAPE '!' OR id = ?", pattern, pattern, redemptionID,
 		)
 	}
 
-	topUps, topUpTotal, err := listBillingRecords[*TopUp](topUpQuery, pageInfo)
+	keys, total, err := billingHistoryPage(filter.RecordType, pageInfo, manualQuery, topUpQuery, redemptionQuery)
 	if err != nil {
 		return nil, 0, err
 	}
-	redemptions, redemptionTotal, err := listBillingRecords[*Redemption](redemptionQuery, pageInfo)
+	if len(keys) == 0 {
+		return []*BillingRecord{}, total, nil
+	}
+	ids := make(map[string][]int)
+	for _, key := range keys {
+		ids[key.RecordType] = append(ids[key.RecordType], key.Id)
+	}
+	topUps, err := billingDetails[TopUp](topUpQuery, ids[BillingRecordTypeTopup])
 	if err != nil {
 		return nil, 0, err
 	}
+	redemptions, err := billingDetails[Redemption](redemptionQuery, ids[BillingRecordTypeRedemption])
+	if err != nil {
+		return nil, 0, err
+	}
+	credits, err := billingDetails[FinancialOperation](manualQuery, ids[FinancialOperationManualCredit])
+	if err != nil {
+		return nil, 0, err
+	}
+	records := orderedBillingRecords(keys, credits, topUps, redemptions)
+	if filter.Admin && len(records) > 0 {
+		userIDs := make([]int, len(records))
+		for i, record := range records {
+			userIDs[i] = record.UserId
+		}
+		var users []User
+		if err := DB.Unscoped().Select("id, username").Where("id IN ?", userIDs).Find(&users).Error; err != nil {
+			return nil, 0, err
+		}
+		names := make(map[int]string, len(users))
+		for _, user := range users {
+			names[user.Id] = user.Username
+		}
+		for _, record := range records {
+			record.Username = names[record.UserId]
+		}
+	}
+	return records, total, nil
+}
 
-	credits, creditTotal, err := listBillingRecords[FinancialOperation](manualQuery, pageInfo)
-	if err != nil {
+// Page the combined index first so a deep page only loads one page of details.
+func billingHistoryPage(recordType string, pageInfo *common.PageInfo, manualQuery, topUpQuery, redemptionQuery *gorm.DB) ([]billingRecordKey, int64, error) {
+	manualIndex := manualQuery.Session(&gorm.Session{}).Select("id, created_at AS event_time, ? AS record_type", FinancialOperationManualCredit)
+	topUpIndex := topUpQuery.Session(&gorm.Session{}).Select("id, create_time AS event_time, ? AS record_type", BillingRecordTypeTopup)
+	redemptionIndex := redemptionQuery.Session(&gorm.Session{}).Select("id, redeemed_time AS event_time, ? AS record_type", BillingRecordTypeRedemption)
+	var history *gorm.DB
+	switch recordType {
+	case "":
+		history = DB.Table("(? UNION ALL ? UNION ALL ?) AS history", manualIndex, topUpIndex, redemptionIndex)
+	case FinancialOperationManualCredit:
+		history = DB.Table("(?) AS history", manualIndex)
+	case BillingRecordTypeTopup:
+		history = DB.Table("(?) AS history", topUpIndex)
+	case BillingRecordTypeRedemption:
+		history = DB.Table("(?) AS history", redemptionIndex)
+	default:
+		return nil, 0, common.NewMessage("Invalid parameters")
+	}
+	var total int64
+	if err := history.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	total := topUpTotal + redemptionTotal + creditTotal
-	records := make([]*BillingRecord, 0, len(topUps)+len(redemptions)+len(credits))
+	if total == 0 || int64(pageInfo.Page-1) > (total-1)/int64(pageInfo.PageSize) {
+		return nil, total, nil
+	}
+	var keys []billingRecordKey
+	if err := history.Order("event_time DESC, record_type ASC, id DESC").
+		Offset(pageInfo.GetStartIdx()).Limit(pageInfo.GetPageSize()).Find(&keys).Error; err != nil {
+		return nil, 0, err
+	}
+	return keys, total, nil
+}
+
+func orderedBillingRecords(keys []billingRecordKey, credits []FinancialOperation, topUps []TopUp, redemptions []Redemption) []*BillingRecord {
+	byKey := make(map[billingRecordKey]*BillingRecord, len(keys))
 	for _, credit := range credits {
-		records = append(records, &BillingRecord{
-			Id: credit.Id, RecordType: FinancialOperationManualCredit, UserId: userId,
-			TradeNo: "MC-" + strconv.Itoa(credit.Id), Status: common.TopUpStatusSuccess,
-			CreateTime: credit.CreatedAt, CompleteTime: credit.CreatedAt,
-			CreditedQuota: credit.TargetMainDelta, PaidQuota: credit.TargetPaidDelta, BonusQuota: credit.TargetBonusDelta,
-		})
+		byKey[billingRecordKey{FinancialOperationManualCredit, credit.Id}] = &BillingRecord{
+			Id:            credit.Id,
+			RecordType:    FinancialOperationManualCredit,
+			UserId:        credit.TargetUserId,
+			TradeNo:       "MC-" + strconv.Itoa(credit.Id),
+			Status:        common.TopUpStatusSuccess,
+			Reason:        credit.Reason,
+			PaymentMethod: credit.PaymentChannel,
+			CreateTime:    credit.CreatedAt,
+			CompleteTime:  credit.CreatedAt,
+			CreditedQuota: credit.TargetMainDelta,
+			PaidQuota:     credit.TargetPaidDelta,
+			BonusQuota:    credit.TargetBonusDelta,
+		}
 	}
 	for _, topUp := range topUps {
 		amount := float64(topUp.Amount)
@@ -147,13 +232,13 @@ func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo
 		} else if topUp.FractionalUnits != nil {
 			amount = *topUp.FractionalUnits
 		}
-		records = append(records, &BillingRecord{
+		byKey[billingRecordKey{BillingRecordTypeTopup, topUp.Id}] = &BillingRecord{
 			Id:              topUp.Id,
 			RecordType:      BillingRecordTypeTopup,
 			UserId:          topUp.UserId,
 			Amount:          amount,
 			CreditQuota:     topUp.CreditQuota,
-			Money:           topUp.Money,
+			Money:           topUp.PaymentAmount(),
 			TradeNo:         topUp.TradeNo,
 			PaymentMethod:   topUp.PaymentMethod,
 			PaymentProvider: topUp.PaymentProvider,
@@ -164,14 +249,14 @@ func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo
 			CreditedQuota:   topUp.CreditedQuota,
 			RefundedAt:      topUp.RefundedAt,
 			RefundReason:    topUp.RefundReason,
-		})
+		}
 	}
 	for _, redemption := range redemptions {
 		paidQuota, bonusQuota := redemption.PaidQuota, redemption.BonusQuota
 		if allocation, allocationErr := redemption.quotaAllocation(); allocationErr == nil {
 			paidQuota, bonusQuota = allocation.Paid, allocation.Bonus
 		}
-		records = append(records, &BillingRecord{
+		byKey[billingRecordKey{BillingRecordTypeRedemption, redemption.Id}] = &BillingRecord{
 			Id:                   redemption.Id,
 			RecordType:           BillingRecordTypeRedemption,
 			UserId:               redemption.UsedUserId,
@@ -179,7 +264,7 @@ func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo
 			Status:               redemptionStatus(redemption.Status),
 			RedemptionId:         redemption.Id,
 			RedemptionName:       redemption.Name,
-			RedemptionKey:        redemption.Key,
+			RedemptionKey:        strings.TrimSpace(redemption.Key),
 			RedemptionType:       redemption.Type,
 			RedemptionQuota:      redemption.Quota,
 			RedemptionPaidQuota:  paidQuota,
@@ -187,28 +272,16 @@ func GetUserBillingHistory(userId int, keyword string, pageInfo *common.PageInfo
 			RedeemedTime:         redemption.RedeemedTime,
 			RefundedAt:           redemption.RefundedAt,
 			RefundReason:         redemption.RefundReason,
-		})
+		}
 	}
 
-	sort.SliceStable(records, func(i, j int) bool {
-		if records[i].sortTime() != records[j].sortTime() {
-			return records[i].sortTime() > records[j].sortTime()
+	records := make([]*BillingRecord, 0, len(keys))
+	for _, key := range keys {
+		if record := byKey[key]; record != nil {
+			records = append(records, record)
 		}
-		if records[i].RecordType != records[j].RecordType {
-			return records[i].RecordType < records[j].RecordType
-		}
-		return records[i].Id > records[j].Id
-	})
-
-	start := pageInfo.GetStartIdx()
-	if start >= len(records) {
-		return []*BillingRecord{}, total, nil
 	}
-	end := start + pageInfo.GetPageSize()
-	if end > len(records) {
-		end = len(records)
-	}
-	return records[start:end], total, nil
+	return records
 }
 
 func redemptionStatus(status int) string {

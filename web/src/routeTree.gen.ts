@@ -41,6 +41,7 @@ import { Route as authDesktopAuthorizeRouteImport } from './routes/(auth)/deskto
 import { Route as authOidcConsentRouteImport } from './routes/(auth)/oidc/consent'
 import { Route as authUserResetRouteImport } from './routes/(auth)/user/reset'
 import { Route as AuthenticatedAffiliateRebatesIndexRouteImport } from './routes/_authenticated/affiliate-rebates/index'
+import { Route as AuthenticatedBillingHistoryIndexRouteImport } from './routes/_authenticated/billing-history/index'
 import { Route as AuthenticatedCanvasHistoryIndexRouteImport } from './routes/_authenticated/canvas-history/index'
 import { Route as AuthenticatedCanvasIndexRouteImport } from './routes/_authenticated/canvas/index'
 import { Route as AuthenticatedChannelsIndexRouteImport } from './routes/_authenticated/channels/index'
@@ -257,6 +258,12 @@ const AuthenticatedAffiliateRebatesIndexRoute =
   AuthenticatedAffiliateRebatesIndexRouteImport.update({
     id: '/affiliate-rebates/',
     path: '/affiliate-rebates/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedBillingHistoryIndexRoute =
+  AuthenticatedBillingHistoryIndexRouteImport.update({
+    id: '/billing-history/',
+    path: '/billing-history/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedCanvasHistoryIndexRoute =
@@ -624,6 +631,7 @@ export interface FileRoutesByFullPath {
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/affiliate-rebates/': typeof AuthenticatedAffiliateRebatesIndexRoute
+  '/billing-history/': typeof AuthenticatedBillingHistoryIndexRoute
   '/canvas-history/': typeof AuthenticatedCanvasHistoryIndexRoute
   '/canvas/': typeof AuthenticatedCanvasIndexRoute
   '/channels/': typeof AuthenticatedChannelsIndexRoute
@@ -710,6 +718,7 @@ export interface FileRoutesByTo {
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/affiliate-rebates': typeof AuthenticatedAffiliateRebatesIndexRoute
+  '/billing-history': typeof AuthenticatedBillingHistoryIndexRoute
   '/canvas-history': typeof AuthenticatedCanvasHistoryIndexRoute
   '/canvas': typeof AuthenticatedCanvasIndexRoute
   '/channels': typeof AuthenticatedChannelsIndexRoute
@@ -800,6 +809,7 @@ export interface FileRoutesById {
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/_authenticated/affiliate-rebates/': typeof AuthenticatedAffiliateRebatesIndexRoute
+  '/_authenticated/billing-history/': typeof AuthenticatedBillingHistoryIndexRoute
   '/_authenticated/canvas-history/': typeof AuthenticatedCanvasHistoryIndexRoute
   '/_authenticated/canvas/': typeof AuthenticatedCanvasIndexRoute
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
@@ -889,6 +899,7 @@ export interface FileRouteTypes {
     | '/usage-logs/$section'
     | '/usage-logs/audit'
     | '/affiliate-rebates/'
+    | '/billing-history/'
     | '/canvas-history/'
     | '/canvas/'
     | '/channels/'
@@ -975,6 +986,7 @@ export interface FileRouteTypes {
     | '/usage-logs/$section'
     | '/usage-logs/audit'
     | '/affiliate-rebates'
+    | '/billing-history'
     | '/canvas-history'
     | '/canvas'
     | '/channels'
@@ -1064,6 +1076,7 @@ export interface FileRouteTypes {
     | '/_authenticated/usage-logs/$section'
     | '/_authenticated/usage-logs/audit'
     | '/_authenticated/affiliate-rebates/'
+    | '/_authenticated/billing-history/'
     | '/_authenticated/canvas-history/'
     | '/_authenticated/canvas/'
     | '/_authenticated/channels/'
@@ -1357,6 +1370,13 @@ declare module '@tanstack/react-router' {
       path: '/affiliate-rebates'
       fullPath: '/affiliate-rebates/'
       preLoaderRoute: typeof AuthenticatedAffiliateRebatesIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/billing-history/': {
+      id: '/_authenticated/billing-history/'
+      path: '/billing-history'
+      fullPath: '/billing-history/'
+      preLoaderRoute: typeof AuthenticatedBillingHistoryIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/canvas-history/': {
@@ -1855,6 +1875,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedUsageLogsSectionRoute: typeof AuthenticatedUsageLogsSectionRoute
   AuthenticatedUsageLogsAuditRoute: typeof AuthenticatedUsageLogsAuditRoute
   AuthenticatedAffiliateRebatesIndexRoute: typeof AuthenticatedAffiliateRebatesIndexRoute
+  AuthenticatedBillingHistoryIndexRoute: typeof AuthenticatedBillingHistoryIndexRoute
   AuthenticatedCanvasHistoryIndexRoute: typeof AuthenticatedCanvasHistoryIndexRoute
   AuthenticatedCanvasIndexRoute: typeof AuthenticatedCanvasIndexRoute
   AuthenticatedChannelsIndexRoute: typeof AuthenticatedChannelsIndexRoute
@@ -1903,6 +1924,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedUsageLogsAuditRoute: AuthenticatedUsageLogsAuditRoute,
   AuthenticatedAffiliateRebatesIndexRoute:
     AuthenticatedAffiliateRebatesIndexRoute,
+  AuthenticatedBillingHistoryIndexRoute: AuthenticatedBillingHistoryIndexRoute,
   AuthenticatedCanvasHistoryIndexRoute: AuthenticatedCanvasHistoryIndexRoute,
   AuthenticatedCanvasIndexRoute: AuthenticatedCanvasIndexRoute,
   AuthenticatedChannelsIndexRoute: AuthenticatedChannelsIndexRoute,

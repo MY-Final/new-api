@@ -181,6 +181,7 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/aff/invitees", controller.GetUserAffiliateInvitees)
 				selfRoute.GET("/topup/info", controller.GetTopUpInfo)
 				selfRoute.GET("/topup/self", controller.GetUserTopUps)
+				selfRoute.GET("/billing-history/self", controller.GetUserBillingHistory)
 				selfRoute.POST("/topup", middleware.CriticalRateLimit(), controller.TopUp)
 				selfRoute.POST("/pay", middleware.CriticalRateLimit(), controller.RequestEpay)
 				selfRoute.POST("/amount", controller.RequestAmount)
@@ -221,6 +222,7 @@ func SetApiRouter(router *gin.Engine) {
 			{
 				adminRoute.GET("/", controller.GetAllUsers)
 				adminRoute.GET("/topup", controller.GetAllTopUps)
+				adminRoute.GET("/billing-history", middleware.DisableCache(), controller.GetAllBillingHistory)
 				adminRoute.POST("/topup/complete", controller.AdminCompleteTopUp)
 				adminRoute.POST("/topup/refund", controller.RefundTopUp)
 				adminRoute.GET("/search", controller.SearchUsers)

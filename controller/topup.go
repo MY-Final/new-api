@@ -609,6 +609,45 @@ func topUpHistory(orders []*model.TopUp) []topUpHistoryItem {
 	return items
 }
 
+func GetUserBillingHistory(c *gin.Context) {
+	billingHistory(c, model.BillingHistoryFilter{UserID: c.GetInt("id")})
+}
+
+func GetAllBillingHistory(c *gin.Context) {
+	filter := model.BillingHistoryFilter{Admin: true}
+	if value := c.Query("user_id"); value != "" {
+		userID, err := strconv.Atoi(value)
+		if err != nil || userID <= 0 {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+		filter.UserID = userID
+	}
+	billingHistory(c, filter)
+}
+
+func billingHistory(c *gin.Context, filter model.BillingHistoryFilter) {
+	startTime, startErr := strconv.ParseInt(c.DefaultQuery("start_time", "0"), 10, 64)
+	endTime, endErr := strconv.ParseInt(c.DefaultQuery("end_time", "0"), 10, 64)
+	if startErr != nil || endErr != nil {
+		common.ApiErrorT(c, "Invalid time range")
+		return
+	}
+	filter.StartTime = startTime
+	filter.EndTime = endTime
+	filter.RecordType = c.Query("record_type")
+	filter.Keyword = c.Query("keyword")
+	page := common.GetPageQuery(c)
+	records, total, err := model.ListBillingHistory(filter, page)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	page.SetTotal(int(total))
+	page.SetItems(records)
+	common.ApiSuccess(c, page)
+}
+
 func GetUserTopUps(c *gin.Context) {
 	userId := c.GetInt("id")
 	pageInfo := common.GetPageQuery(c)

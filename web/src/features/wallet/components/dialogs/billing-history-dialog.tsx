@@ -21,7 +21,7 @@ import { useTranslation } from 'react-i18next'
 
 import { CopyButton } from '@/components/copy-button'
 import { Dialog } from '@/components/dialog'
-import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
+import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -47,7 +47,6 @@ import {
   getPaymentMethodName,
   formatTimestamp,
 } from '../../lib/billing'
-import type { TopupStatus } from '../../types'
 
 const billingSkeletonKeys = ['one', 'two', 'three', 'four', 'five']
 
@@ -176,24 +175,7 @@ export function BillingHistoryDialog({
                 const identifier = isRedemption
                   ? record.redemption_key || `#${record.redemption_id}`
                   : record.trade_no
-                let statusConfig: {
-                  label: string
-                  variant: StatusBadgeProps['variant']
-                }
-                if (isRedemption) {
-                  statusConfig = {
-                    label:
-                      record.status === 'refunded'
-                        ? t('Refunded')
-                        : t('Redeemed'),
-                    variant:
-                      record.status === 'refunded' ? 'danger' : 'success',
-                  }
-                } else {
-                  const status: TopupStatus =
-                    record.status === 'used' ? 'pending' : record.status
-                  statusConfig = getStatusConfig(status)
-                }
+                const statusConfig = getStatusConfig(record.status)
                 return (
                   <div
                     key={`${record.record_type}-${record.id}`}
@@ -231,8 +213,18 @@ export function BillingHistoryDialog({
                     {isRedemption || isManual ? (
                       <div className='mt-3 grid grid-cols-2 gap-3 sm:mt-4 sm:grid-cols-3 sm:gap-4'>
                         {isManual ? (
-                          <div className='col-span-full text-sm font-medium'>
-                            {t('Manual credit')}
+                          <div className='col-span-full space-y-1 text-sm'>
+                            <div className='font-medium'>
+                              {t('Manual credit')}
+                            </div>
+                            {record.reason && (
+                              <p className='wrap-anywhere whitespace-pre-wrap'>
+                                <span className='text-muted-foreground'>
+                                  {t('Reason')}{' '}
+                                </span>
+                                {record.reason}
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <>

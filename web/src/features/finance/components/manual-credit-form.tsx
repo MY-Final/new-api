@@ -20,7 +20,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { nanoid } from 'nanoid'
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -88,9 +88,12 @@ export function ManualCreditForm() {
     retry: false,
     meta: { errorToast: false },
   })
-  const paymentChannel = form.watch('paymentChannel')
-  const paidAmount = Number(form.watch('paid'))
-  const bonusAmount = Number(form.watch('bonus'))
+  const [paymentChannel, paidInput, bonusInput] = useWatch({
+    control: form.control,
+    name: ['paymentChannel', 'paid', 'bonus'],
+  })
+  const paidAmount = Number(paidInput)
+  const bonusAmount = Number(bonusInput)
   const paid = parseQuotaFromDollars(paidAmount)
   const bonus = parseQuotaFromDollars(bonusAmount)
   const total = paid + bonus
@@ -118,6 +121,7 @@ export function ManualCreditForm() {
       setClientId(nanoid())
       form.reset()
       void queryClient.invalidateQueries({ queryKey: ['finance'] })
+      void queryClient.invalidateQueries({ queryKey: ['billing-history'] })
       void queryClient.invalidateQueries({
         queryKey: ['finance-credit-user', userId],
       })
@@ -285,6 +289,11 @@ export function ManualCreditForm() {
                         <FormControl>
                           <Textarea maxLength={255} {...field} />
                         </FormControl>
+                        <FormDescription>
+                          {t(
+                            'The recipient can see this reason in their top-up history.'
+                          )}
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}

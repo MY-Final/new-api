@@ -41,6 +41,7 @@ import {
   PanelsTopLeft,
   PlugZap,
   Radio,
+  ReceiptText,
   RotateCcw,
   ServerCog,
   Settings,
@@ -193,6 +194,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           url: '/wallet',
           icon: Wallet,
           highlight: true,
+        },
+        {
+          title: t('Top-up and redemption history'),
+          url: '/billing-history',
+          icon: ReceiptText,
         },
         {
           title: t('Usage Statistics'),
