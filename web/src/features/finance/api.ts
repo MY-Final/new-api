@@ -23,6 +23,7 @@ import {
 } from '@/lib/server-error-message'
 
 import type {
+  CreditReversalPreview,
   FinanceFilters,
   FinanceRebate,
   FinanceRedemption,
@@ -86,6 +87,35 @@ export async function createManualCredit(input: ManualCreditInput) {
   >('/api/finance/credits', { ...credit, payment_channel: paymentChannel })
   const data = requireServerSuccess(response.data).data
   if (!data?.operation) {
+    throw createServerError({ message_key: 'Invalid response' })
+  }
+  return data
+}
+
+export async function previewCreditReversal(creditId: number) {
+  const response = await api.get<ApiResponse<CreditReversalPreview>>(
+    `/api/finance/credits/${creditId}/preview`
+  )
+  const data = requireServerSuccess(response.data).data
+  if (!data) throw createServerError({ message_key: 'Invalid response' })
+  return data
+}
+
+export async function reverseManualCredit(
+  creditId: number,
+  reason: string,
+  confirmedNegativeBalance?: number
+) {
+  const response = await api.post<ApiResponse<{ already_reversed: boolean }>>(
+    '/api/finance/credits/reverse',
+    {
+      credit_id: creditId,
+      reason,
+      confirmed_negative_balance: confirmedNegativeBalance,
+    }
+  )
+  const data = requireServerSuccess(response.data).data
+  if (typeof data?.already_reversed !== 'boolean') {
     throw createServerError({ message_key: 'Invalid response' })
   }
   return data

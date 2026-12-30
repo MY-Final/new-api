@@ -58,6 +58,10 @@ export const STATUS_CONFIG: Record<BillingRecord['status'], StatusConfig> = {
     variant: 'danger',
     label: 'Refunded',
   },
+  reversed: {
+    variant: 'danger',
+    label: 'Reversed',
+  },
 }
 
 /**

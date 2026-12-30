@@ -67,6 +67,7 @@ export interface FinanceRebate extends AffiliateRebate {
 
 export type FinanceOperationType =
   | 'manual_credit'
+  | 'manual_credit_reversal'
   | 'request_refund'
   | 'topup_refund'
   | 'redemption_refund'
@@ -83,6 +84,13 @@ export interface ManualCreditInput {
   reference: string
   client_id: string
   payment_received: boolean
+}
+
+export interface CreditReversalPreview {
+  balance: number
+  rebate_quota: number
+  paid_debit: number
+  bonus_debit: number
 }
 
 export interface FinancialOperation {
@@ -114,6 +122,8 @@ export interface FinancialOperation {
   related_affiliate_after: number
   /** Reversal operation that undid this row; 0 when it was never reversed. */
   reversed_by_id?: number
+  reversed_at?: number
+  reverse_reason?: string
   reason: string
   created_at: number
 }
@@ -129,6 +139,7 @@ export type FinanceRecord =
 export type PenaltyMode = 'request' | 'custom'
 
 export type FinanceAction =
+  | { kind: 'credit-reverse'; item: FinancialOperation }
   | { kind: 'topup-refund'; item: FinanceTopup }
   | { kind: 'redemption-refund'; item: FinanceRedemption }
   | { kind: 'rebate-reverse'; item: FinanceRebate }

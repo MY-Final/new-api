@@ -863,11 +863,17 @@ export function renderAuditContent(
   if (!op?.action) return null
   if (
     op.action === 'finance.manual_credit' ||
+    op.action === 'finance.manual_credit_reverse' ||
     op.action === 'finance.penalty' ||
     op.action === 'finance.penalty_reverse'
   ) {
     let content: string
-    if (op.action === 'finance.manual_credit') {
+    if (op.action === 'finance.manual_credit_reverse') {
+      content = t('Reversed manual credit MC-{{id}} ({{amount}})', {
+        id: op.params?.reversal_of_id,
+        amount: formatQuotaPrecise(Number(op.params?.quota ?? 0)),
+      })
+    } else if (op.action === 'finance.manual_credit') {
       content = t(
         'Manually credited wallet: paid {{paid}}, promotional {{bonus}}',
         {

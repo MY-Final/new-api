@@ -271,6 +271,8 @@ func SetApiRouter(router *gin.Engine) {
 			financeRoute.GET("/rebates", controller.GetFinanceRebates)
 			financeRoute.GET("/operations", controller.GetFinancialOperations)
 			financeRoute.POST("/credits", controller.CreateFinanceCredit)
+			financeRoute.GET("/credits/:id/preview", middleware.DisableCache(), controller.PreviewFinanceCreditReversal)
+			financeRoute.POST("/credits/reverse", controller.ReverseFinanceCredit)
 			financeRoute.GET("/requests/by-user", controller.GetFinanceUserRequestBillings)
 			financeRoute.GET("/requests/queue", controller.ListFinanceRequestBillings)
 			financeRoute.GET("/refund-batches", controller.ListFinanceRefundBatches)

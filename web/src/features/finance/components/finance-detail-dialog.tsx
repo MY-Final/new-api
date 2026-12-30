@@ -171,6 +171,12 @@ function operationRows(item: FinancialOperation, t: TFunction) {
   }
   if (item.reversed_by_id) {
     rows.push({ label: t('Reversed by'), value: `#${item.reversed_by_id}` })
+    if (item.reversed_at) {
+      rows.push(
+        { label: t('Reversed at'), value: formatTimestamp(item.reversed_at) },
+        { label: t('Reversal reason'), value: item.reverse_reason ?? '' }
+      )
+    }
   }
   return rows
 }

@@ -154,6 +154,172 @@ func TestManualFinanceCreditReferralRebate(t *testing.T) {
 	}
 }
 
+func TestManualFinanceCreditReversal(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			if dialect != "sqlite" && os.Getenv("TEST_"+strings.ToUpper(dialect)+"_DSN") == "" {
+				t.Skip("test database DSN is not configured")
+			}
+			t.Setenv("TEST_MANAGE_USER_DIALECT", dialect)
+			t.Setenv("TEST_MANAGE_USER_SEPARATE_LOG_DB", "1")
+			db := setupManageUserTestDB(t)
+			require.NoError(t, db.AutoMigrate(&model.FinancialOperation{}, &model.AffiliateRebate{}, &model.TopUp{}, &model.Redemption{}))
+			previousRate := common.AffiliateTopupRebateRate
+			common.AffiliateTopupRebateRate = 1000
+			t.Cleanup(func() { common.AffiliateTopupRebateRate = previousRate })
+			operator := model.User{Username: "admin", AffCode: "admin", Role: common.RoleRootUser, Status: common.UserStatusEnabled, AuthVersion: 1}
+			inviter := model.User{Username: "inviter", AffCode: "inviter", Quota: -3, PaidQuota: -3}
+			require.NoError(t, db.Create(&operator).Error)
+			require.NoError(t, db.Create(&inviter).Error)
+			target := model.User{Username: "recipient", AffCode: "recipient", Role: common.RoleCommonUser, InviterId: inviter.Id, Status: common.UserStatusEnabled, AuthVersion: 1}
+			require.NoError(t, db.Create(&target).Error)
+			credit, _, err := model.CreditUserByAdmin(target.Id, 100, 20, "offline credit", "receipt", "wechat", "first", operator.Id, operator.Role)
+			require.NoError(t, err)
+			preview, err := model.PreviewManualCreditReversal(credit.Id, operator.Role)
+			require.NoError(t, err)
+			assert.Equal(t, model.ManualCreditReversalPreview{Balance: 120, RebateQuota: 10, PaidDebit: 100, BonusDebit: 20}, preview)
+			// A failed rebate debit must roll back the recipient debit and leave the credit reversible.
+			require.NoError(t, db.Model(&inviter).Updates(map[string]any{"quota": -common.MaxWalletQuota, "paid_quota": -common.MaxWalletQuota}).Error)
+			_, _, err = model.ReverseManualCreditByAdmin(credit.Id, "correction", nil, operator.Id, operator.Role)
+			require.ErrorIs(t, err, model.ErrWalletQuotaLimitExceeded)
+			require.NoError(t, db.Model(&inviter).Updates(map[string]any{"quota": 0, "paid_quota": 0}).Error)
+			require.NoError(t, db.First(&target, target.Id).Error)
+			assert.Equal(t, 120, target.Quota)
+			_, err = model.AdjustUserQuota(target.Id, operator.Role, "subtract", 25)
+			require.NoError(t, err)
+			preview, err = model.PreviewManualCreditReversal(credit.Id, operator.Role)
+			require.NoError(t, err)
+			assert.Equal(t, model.ManualCreditReversalPreview{Balance: 95, RebateQuota: 10, PaidDebit: 120}, preview)
+
+			router := gin.New()
+			router.Use(middleware.AdminAuth())
+			router.POST("/api/finance/credits/reverse", ReverseFinanceCredit)
+			for _, user := range []model.User{target, operator} {
+				require.NoError(t, model.PublishUserAuthCache(user.Id))
+			}
+			admin, err := service.CreateLoginSession(operator.Id, "password", "127.0.0.1", "credit-reversal-test")
+			require.NoError(t, err)
+			user, err := service.CreateLoginSession(target.Id, "password", "127.0.0.1", "credit-reversal-test")
+			require.NoError(t, err)
+			for _, attempt := range []struct {
+				token, reason  string
+				confirmed      *int
+				success, retry bool
+			}{
+				{user.AccessToken, "wrong recipient", common.GetPointer(-25), false, false},
+				{admin.AccessToken, " ", common.GetPointer(-25), false, false},
+				{admin.AccessToken, "wrong recipient", nil, false, false},
+				{admin.AccessToken, "wrong recipient", common.GetPointer(-10), false, false},
+				{admin.AccessToken, "wrong recipient", common.GetPointer(-25), true, false},
+				{admin.AccessToken, "repeat", common.GetPointer(-25), true, true},
+			} {
+				body, err := common.Marshal(model.AuditFields{"credit_id": credit.Id, "reason": attempt.reason, "confirmed_negative_balance": attempt.confirmed})
+				require.NoError(t, err)
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, "/api/finance/credits/reverse", strings.NewReader(string(body)))
+				req.Header.Set("Authorization", "Bearer "+attempt.token)
+				req.Header.Set("Content-Type", "application/json")
+				router.ServeHTTP(rec, req)
+				if attempt.token == user.AccessToken {
+					require.Equal(t, http.StatusForbidden, rec.Code)
+					continue
+				}
+				var response struct {
+					Success bool `json:"success"`
+					Data    struct {
+						Already   bool                     `json:"already_reversed"`
+						Operation model.FinancialOperation `json:"operation"`
+					} `json:"data"`
+				}
+				require.NoError(t, common.Unmarshal(rec.Body.Bytes(), &response))
+				require.Equal(t, attempt.success, response.Success, rec.Body.String())
+				if !attempt.success {
+					continue
+				}
+				assert.Equal(t, attempt.retry, response.Data.Already)
+				op := response.Data.Operation
+				assert.Equal(t, credit.Id, op.ReversalOfId)
+				assert.Equal(t, "wrong recipient", op.Reason)
+				assert.Equal(t, -25, op.TargetMainAfter)
+				assert.Equal(t, -3, op.RelatedMainDelta)
+				assert.Equal(t, -7, op.RelatedAffiliateDelta)
+			}
+			require.NoError(t, db.First(&target, target.Id).Error)
+			assert.Equal(t, -25, target.Quota)
+			assert.Equal(t, -25, target.PaidQuota)
+			assert.Zero(t, target.BonusQuota)
+			require.NoError(t, db.First(&inviter, inviter.Id).Error)
+			assert.Equal(t, -3, inviter.Quota)
+			assert.Zero(t, inviter.AffQuota)
+			assert.Equal(t, 10, inviter.AffReversedQuota)
+			logs, total, err := model.GetUserLogs(target.Id, model.LogFilter{Type: model.LogTypeRefund}, 0, 10)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, total)
+			require.Len(t, logs, 1)
+			assert.Contains(t, logs[0].Content, "wrong recipient")
+			page := &common.PageInfo{Page: 1, PageSize: 10}
+			rebates, _, err := model.GetUserAffiliateRebatesFiltered(inviter.Id, model.FinanceQuery{}, page)
+			require.NoError(t, err)
+			require.Len(t, rebates, 1)
+			assert.Equal(t, model.AffiliateRebateStatusReversed, rebates[0].Status)
+			assert.Empty(t, rebates[0].ReverseReason)
+			ops, total, err := model.ListFinancialOperations(model.FinanceQuery{OperationType: model.FinancialOperationManualCredit}, page)
+			require.NoError(t, err)
+			require.EqualValues(t, 1, total)
+			require.Len(t, ops, 1)
+			assert.Positive(t, ops[0].ReversedById)
+			_, _, err = model.ReverseManualCreditByAdmin(ops[0].ReversedById, "invalid", nil, operator.Id, operator.Role)
+			require.Error(t, err)
+			for _, filter := range []model.BillingHistoryFilter{{UserID: target.Id}, {Admin: true}} {
+				items, total, err := model.ListBillingHistory(filter, page)
+				require.NoError(t, err)
+				require.EqualValues(t, 1, total)
+				require.Len(t, items, 1)
+				assert.Equal(t, "reversed", items[0].Status)
+				assert.Equal(t, "offline credit", items[0].Reason)
+				assert.Equal(t, "wrong recipient", items[0].ReverseReason)
+				assert.Positive(t, items[0].ReversedAt)
+			}
+		})
+	}
+}
+
+func TestManualFinanceCreditReversalAfterIndependentRebateReversal(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.FinancialOperation{}, &model.AffiliateRebate{}))
+	previousRate := common.AffiliateTopupRebateRate
+	common.AffiliateTopupRebateRate = 1000
+	t.Cleanup(func() { common.AffiliateTopupRebateRate = previousRate })
+	operator := model.User{Username: "operator", AffCode: "operator", Role: common.RoleRootUser}
+	inviter := model.User{Username: "inviter", AffCode: "inviter"}
+	require.NoError(t, db.Create(&operator).Error)
+	require.NoError(t, db.Create(&inviter).Error)
+	target := model.User{Username: "recipient", AffCode: "recipient", InviterId: inviter.Id, Role: common.RoleAdminUser, Quota: 35, PaidQuota: 5, BonusQuota: 30}
+	require.NoError(t, db.Create(&target).Error)
+	credit, _, err := model.CreditUserByAdmin(target.Id, 100, 20, "offline", "receipt", "alipay", "credit", operator.Id, operator.Role)
+	require.NoError(t, err)
+	_, _, err = model.ReverseManualCreditByAdmin(credit.Id, "wrong amount", nil, inviter.Id, common.RoleAdminUser)
+	require.ErrorIs(t, err, model.ErrFinancialRoleForbidden)
+	var rebate model.AffiliateRebate
+	require.NoError(t, db.First(&rebate).Error)
+	_, err = model.ReverseAffiliateRebateByAdmin(rebate.Id, "rebate error", operator.Id)
+	require.NoError(t, err)
+	preview, err := model.PreviewManualCreditReversal(credit.Id, operator.Role)
+	require.NoError(t, err)
+	assert.Zero(t, preview.RebateQuota)
+	op, already, err := model.ReverseManualCreditByAdmin(credit.Id, "wrong amount", nil, operator.Id, operator.Role)
+	require.NoError(t, err)
+	assert.False(t, already)
+	assert.Zero(t, op.RebateQuota)
+	require.NoError(t, db.First(&target, target.Id).Error)
+	assert.Equal(t, 35, target.Quota)
+	assert.Equal(t, 5, target.PaidQuota)
+	assert.Equal(t, 30, target.BonusQuota)
+	require.NoError(t, db.First(&inviter, inviter.Id).Error)
+	assert.Zero(t, inviter.AffQuota)
+	assert.Equal(t, 10, inviter.AffReversedQuota)
+}
+
 func TestManualFinanceCreditValidationAndAtomicity(t *testing.T) {
 	for _, tc := range []struct {
 		name                     string

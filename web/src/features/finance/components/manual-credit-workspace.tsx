@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -34,17 +34,22 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDebounce } from '@/hooks/use-debounce'
+import { useDialogState } from '@/hooks/use-dialog'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { formatQuotaPrecise, formatTimestamp } from '@/lib/format'
 
 import { getFinancialOperations } from '../api'
-import { paymentChannels } from '../lib/manual-credit'
-import type { FinanceFilters } from '../types'
+import { invalidateCreditQueries, paymentChannels } from '../lib/manual-credit'
+import type { FinanceFilters, FinancialOperation } from '../types'
+import { CashRefundDialog } from './cash-refund-dialog'
+import { CreditReversalDetails } from './credit-reversal-details'
 import { FinanceFilterBar } from './finance-filter-bar'
 import { ManualCreditForm } from './manual-credit-form'
 
 export function ManualCreditWorkspace() {
   const { t } = useTranslation()
+  const client = useQueryClient()
+  const [credit, setCredit, dialog] = useDialogState<FinancialOperation>()
   const [tab, setTab] = useState('recent')
   const [filters, setFilters] = useState<FinanceFilters>({
     page: 1,
@@ -187,7 +192,15 @@ export function ManualCreditWorkspace() {
                         {
                           id: 'reason',
                           header: t('Reason'),
-                          cell: (row) => row.reason,
+                          cell: (row) => (
+                            <div className='max-w-sm min-w-36 space-y-1 wrap-anywhere whitespace-pre-wrap'>
+                              <div>{row.reason}</div>
+                              <CreditReversalDetails
+                                reversed_at={row.reversed_at}
+                                reverse_reason={row.reverse_reason}
+                              />
+                            </div>
+                          ),
                         },
                         {
                           id: 'operator',
@@ -199,6 +212,28 @@ export function ManualCreditWorkspace() {
                           id: 'time',
                           header: t('Time'),
                           cell: (row) => formatTimestamp(row.created_at),
+                        },
+                        {
+                          id: 'actions',
+                          header: t('Actions'),
+                          className: 'bg-background sticky right-0',
+                          cellClassName: 'bg-background sticky right-0',
+                          cell: (row) =>
+                            row.reversed_by_id ? (
+                              <StatusBadge
+                                copyable={false}
+                                variant='danger'
+                                label={t('Reversed')}
+                              />
+                            ) : (
+                              <Button
+                                variant='outline'
+                                size='sm'
+                                onClick={() => setCredit(row)}
+                              >
+                                {t('Reverse')}
+                              </Button>
+                            ),
                         },
                       ]}
                     />
@@ -219,6 +254,13 @@ export function ManualCreditWorkspace() {
               </CardContent>
             </Card>
           </Tabs>
+          {credit && (
+            <CashRefundDialog
+              action={{ kind: 'credit-reverse', item: credit }}
+              onClose={dialog.reset}
+              onSuccess={() => invalidateCreditQueries(client)}
+            />
+          )}
         </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>

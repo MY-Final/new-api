@@ -218,6 +218,8 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/finance/rebates/reverse":               accessTokenScopeRule("billing:write"),
 	"POST /api/finance/penalties":                     accessTokenScopeRule("billing:write"),
 	"POST /api/finance/credits":                       accessTokenScopeRule("billing:write"),
+	"GET /api/finance/credits/:id/preview":            accessTokenScopeRule("billing:read"),
+	"POST /api/finance/credits/reverse":               accessTokenScopeRule("billing:write"),
 	"POST /api/finance/penalties/reverse":             accessTokenScopeRule("billing:write"),
 	"GET /api/ledger/daily":                           accessTokenScopeRule("billing:read"),
 	"GET /api/ledger/summary":                         accessTokenScopeRule("billing:read"),

@@ -58,6 +58,7 @@ import { requireServerSuccess } from '@/lib/server-error-message'
 import { createManualCredit } from '../api'
 import {
   creditSchema,
+  invalidateCreditQueries,
   paymentChannels,
   type CreditForm,
 } from '../lib/manual-credit'
@@ -120,15 +121,7 @@ export function ManualCreditForm() {
       setReceived(false)
       setClientId(nanoid())
       form.reset()
-      void queryClient.invalidateQueries({ queryKey: ['finance'] })
-      void queryClient.invalidateQueries({ queryKey: ['billing-history'] })
-      void queryClient.invalidateQueries({
-        queryKey: ['finance-credit-user', userId],
-      })
-      void queryClient.invalidateQueries({ queryKey: ['users'] })
-      void queryClient.invalidateQueries({ queryKey: ['self'] })
-      void queryClient.invalidateQueries({ queryKey: ['ledger'] })
-      void queryClient.invalidateQueries({ queryKey: ['audit'] })
+      invalidateCreditQueries(queryClient)
     },
     onError: (error) => handleServerError(error),
   })

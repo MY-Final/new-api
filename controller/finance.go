@@ -283,6 +283,39 @@ func CreateFinanceCredit(c *gin.Context) {
 	recordFinancialAudit(c, "finance.manual_credit", operation, already)
 }
 
+func PreviewFinanceCreditReversal(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	preview, err := model.PreviewManualCreditReversal(id, c.GetInt("role"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, preview)
+}
+
+func ReverseFinanceCredit(c *gin.Context) {
+	var req struct {
+		CreditID                 int    `json:"credit_id"`
+		Reason                   string `json:"reason"`
+		ConfirmedNegativeBalance *int   `json:"confirmed_negative_balance"`
+	}
+	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
+		common.ApiErrorT(c, "Invalid parameters")
+		return
+	}
+	operation, already, err := model.ReverseManualCreditByAdmin(req.CreditID, req.Reason, req.ConfirmedNegativeBalance, c.GetInt("id"), c.GetInt("role"))
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	common.ApiSuccess(c, gin.H{"operation": operation, "already_reversed": already})
+	recordFinancialAudit(c, "finance.manual_credit_reverse", operation, already)
+}
+
 func ApplyFinancePenalty(c *gin.Context) {
 	var req financePenaltyRequest
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
@@ -324,6 +357,7 @@ func recordFinancialAudit(c *gin.Context, action string, operation model.Financi
 		"related_user_id": operation.RelatedUserId, "related_main_delta": operation.RelatedMainDelta,
 		"related_affiliate_delta": operation.RelatedAffiliateDelta, "rebate_quota": operation.RebateQuota,
 		"target_main_delta": operation.TargetMainDelta,
+		"reversal_of_id":    operation.ReversalOfId,
 	})
 	if already {
 		return
@@ -334,13 +368,14 @@ func recordFinancialAudit(c *gin.Context, action string, operation model.Financi
 		logType = model.LogTypeTopup
 	case "finance.penalty":
 		logType = model.LogTypeSystem
-	case "finance.penalty_reverse":
+	case "finance.penalty_reverse", "finance.manual_credit_reverse":
 		logType = model.LogTypeRefund
 	default:
 		return
 	}
 	params := model.AuditFields{
 		"financial_operation_id": operation.Id,
+		"reversal_of_id":         operation.ReversalOfId,
 		"target_user_id":         operation.TargetUserId,
 		"quota":                  operation.PrincipalQuota,
 		"paid_delta":             operation.TargetPaidDelta,

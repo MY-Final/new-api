@@ -34,6 +34,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { CreditReversalDetails } from '@/features/finance/components/credit-reversal-details'
 import {
   formatCurrencyFromUSD,
   formatQuotaWithCurrency,
@@ -225,6 +226,10 @@ export function BillingHistoryDialog({
                                 {record.reason}
                               </p>
                             )}
+                            <CreditReversalDetails
+                              reversed_at={record.reversed_at}
+                              reverse_reason={record.reverse_reason}
+                            />
                           </div>
                         ) : (
                           <>

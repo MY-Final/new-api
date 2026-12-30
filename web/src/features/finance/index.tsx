@@ -26,6 +26,7 @@ import {
   exportFinanceCsv,
 } from './lib/export'
 import { asSection, sectionNames } from './lib/labels'
+import { invalidateCreditQueries } from './lib/manual-credit'
 import type {
   FinanceAction,
   FinanceFilters,
@@ -187,7 +188,11 @@ export function Finance({ section: rawSection }: { section: string }) {
       <FinanceActionDialog
         action={action}
         onClose={() => setAction(null)}
-        onSuccess={refresh}
+        onSuccess={
+          action?.kind === 'credit-reverse'
+            ? () => invalidateCreditQueries(queryClient)
+            : refresh
+        }
       />
     </>
   )

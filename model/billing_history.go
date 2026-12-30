@@ -22,6 +22,8 @@ type BillingRecord struct {
 	UserId          int     `json:"user_id"`
 	Username        string  `json:"username,omitempty"`
 	Reason          string  `json:"reason,omitempty"`
+	ReversedAt      int64   `json:"reversed_at,omitempty"`
+	ReverseReason   string  `json:"reverse_reason,omitempty"`
 	Amount          float64 `json:"amount"`
 	CreditQuota     *int    `json:"credit_quota,omitempty"`
 	Money           float64 `json:"money"`
@@ -149,8 +151,11 @@ func ListBillingHistory(filter BillingHistoryFilter, pageInfo *common.PageInfo) 
 	if err != nil {
 		return nil, 0, err
 	}
-	credits, err := billingDetails[FinancialOperation](manualQuery, ids[FinancialOperationManualCredit])
+	credits, err := billingDetails[*FinancialOperation](manualQuery, ids[FinancialOperationManualCredit])
 	if err != nil {
+		return nil, 0, err
+	}
+	if err := fillOperationReversals(credits); err != nil {
 		return nil, 0, err
 	}
 	records := orderedBillingRecords(keys, credits, topUps, redemptions)
@@ -207,16 +212,22 @@ func billingHistoryPage(recordType string, pageInfo *common.PageInfo, manualQuer
 	return keys, total, nil
 }
 
-func orderedBillingRecords(keys []billingRecordKey, credits []FinancialOperation, topUps []TopUp, redemptions []Redemption) []*BillingRecord {
+func orderedBillingRecords(keys []billingRecordKey, credits []*FinancialOperation, topUps []TopUp, redemptions []Redemption) []*BillingRecord {
 	byKey := make(map[billingRecordKey]*BillingRecord, len(keys))
 	for _, credit := range credits {
+		status := common.TopUpStatusSuccess
+		if credit.ReversedById > 0 {
+			status = "reversed"
+		}
 		byKey[billingRecordKey{FinancialOperationManualCredit, credit.Id}] = &BillingRecord{
 			Id:            credit.Id,
 			RecordType:    FinancialOperationManualCredit,
 			UserId:        credit.TargetUserId,
 			TradeNo:       "MC-" + strconv.Itoa(credit.Id),
-			Status:        common.TopUpStatusSuccess,
+			Status:        status,
 			Reason:        credit.Reason,
+			ReversedAt:    credit.ReversedAt,
+			ReverseReason: credit.ReverseReason,
 			PaymentMethod: credit.PaymentChannel,
 			CreateTime:    credit.CreatedAt,
 			CompleteTime:  credit.CreatedAt,

@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { QueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 
 export const paymentChannels = [
@@ -70,3 +71,17 @@ export const creditSchema = z.object({
 })
 
 export type CreditForm = z.infer<typeof creditSchema>
+
+export function invalidateCreditQueries(client: QueryClient) {
+  for (const key of [
+    'finance',
+    'billing-history',
+    'finance-credit-user',
+    'users',
+    'self',
+    'ledger',
+    'audit',
+  ]) {
+    void client.invalidateQueries({ queryKey: [key] })
+  }
+}

@@ -21,7 +21,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
 
-import { formatQuotaPrecise } from '@/lib/format'
+import { formatQuotaPrecise, formatTimestamp } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -65,7 +65,7 @@ const redemption: BillingRecord = {
 
 afterEach(() => useAuthStore.getState().auth.reset())
 
-function renderHistory(admin: boolean) {
+function renderHistory(admin: boolean, manual = credit) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity } },
   })
@@ -77,7 +77,7 @@ function renderHistory(admin: boolean) {
   const key = ['billing-history', user.id, admin]
   client.setQueryData(['finance-refund-users', ''], [])
   client.setQueryData([...key, filters], {
-    items: admin ? [{ ...credit, username: 'alice' }] : [credit, redemption],
+    items: admin ? [{ ...manual, username: 'alice' }] : [manual, redemption],
     total: admin ? 1 : 2,
   })
   client.setQueryData([...key, { ...filters, recordType: 'redemption' }], {
@@ -133,6 +133,28 @@ test('personal history shows the full reason and funding breakdown for entries s
   expect(code.getByText('Paid code')).toBeVisible()
   expect(code.getByText(formatQuotaPrecise(5500000))).toBeVisible()
 })
+
+test.each([false, true])(
+  'reversed credit retains both reasons and the reversal timestamp (admin %s)',
+  (admin) => {
+    renderHistory(admin, {
+      ...credit,
+      status: 'reversed',
+      reverse_reason: 'Incorrect recipient',
+      reversed_at: 1721900600,
+    })
+    const row = within(screen.getByRole('row', { name: /MC-1/ }))
+    expect(row.getByText('Reversed')).toBeVisible()
+    expect(row.getByText(reason)).toBeVisible()
+    expect(row.getByText('Incorrect recipient')).toBeVisible()
+    expect(row.getByText(/Reversed at/)).toHaveTextContent(
+      formatTimestamp(1721900600)
+    )
+    expect(
+      row.queryByRole('button', { name: 'Reverse' })
+    ).not.toBeInTheDocument()
+  }
+)
 
 test('switching source shows matching records, an empty result and the reset action', async () => {
   renderHistory(false)

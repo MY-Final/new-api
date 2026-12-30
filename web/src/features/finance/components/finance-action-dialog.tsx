@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -40,6 +40,7 @@ type FinanceActionDialogProps = {
 
 export function FinanceActionDialog(props: FinanceActionDialogProps) {
   if (
+    props.action?.kind === 'credit-reverse' ||
     props.action?.kind === 'topup-refund' ||
     props.action?.kind === 'redemption-refund'
   ) {
@@ -53,7 +54,13 @@ export function FinanceActionDialog(props: FinanceActionDialogProps) {
       />
     )
   }
-  return <FinanceAdjustmentDialog {...props} />
+  if (!props.action) return null
+  return (
+    <FinanceAdjustmentDialog
+      key={`${props.action.kind}:${props.action.item?.id ?? ''}`}
+      {...props}
+    />
+  )
 }
 
 function FinanceAdjustmentDialog(props: FinanceActionDialogProps) {
@@ -67,7 +74,11 @@ function FinanceAdjustmentDialog(props: FinanceActionDialogProps) {
     null
   )
   const [requestId, setRequestId] = useState('')
-  const [customPenaltyRequestId, setCustomPenaltyRequestId] = useState('')
+  const [customPenaltyRequestId] = useState(() =>
+    props.action?.kind === 'penalty'
+      ? `manual-${globalThis.crypto?.randomUUID?.() || Date.now()}`
+      : ''
+  )
   const [confirming, setConfirming] = useState(false)
   const [loading, setLoading] = useState(false)
   const debouncedPenaltyUserSearch = useDebounce(penaltyUserSearch, 250)
@@ -119,27 +130,6 @@ function FinanceAdjustmentDialog(props: FinanceActionDialogProps) {
       penaltyAmount <= 0 ||
       penaltyQuota <= 0 ||
       !penaltyRequestId)
-
-  useEffect(() => {
-    if (action === null) {
-      setConfirming(false)
-      setReason('')
-      setQuota('')
-      setUserId('')
-      setPenaltyMode('request')
-      setPenaltyUserSearch('')
-      setSelectedPenaltyUser(null)
-      setRequestId('')
-      setCustomPenaltyRequestId('')
-    } else if (action.kind === 'penalty') {
-      setConfirming(false)
-      setCustomPenaltyRequestId(
-        `manual-${globalThis.crypto?.randomUUID?.() || Date.now()}`
-      )
-    } else {
-      setConfirming(false)
-    }
-  }, [action])
 
   if (action === null) return null
   let title = t('Reverse penalty')

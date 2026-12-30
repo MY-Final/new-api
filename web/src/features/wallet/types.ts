@@ -303,7 +303,9 @@ export interface BillingRecord {
   payment_provider?: string
   create_time: number
   complete_time?: number
-  status: TopupStatus | 'used'
+  status: TopupStatus | 'used' | 'reversed'
+  reverse_reason?: string
+  reversed_at?: number
   source?: 'topup' | 'subscription'
   credit_quota?: number
   credited_quota?: number

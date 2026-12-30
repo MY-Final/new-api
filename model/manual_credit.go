@@ -10,7 +10,10 @@ import (
 	"gorm.io/gorm"
 )
 
-const FinancialOperationManualCredit = "manual_credit"
+const (
+	FinancialOperationManualCredit         = "manual_credit"
+	FinancialOperationManualCreditReversal = "manual_credit_reversal"
+)
 
 // RestoreManualCreditLogReasons projects reasons omitted by older log writers.
 // The ledger remains authoritative; neither logs nor wallet balances are rewritten.
@@ -164,4 +167,159 @@ func CreditUserByAdmin(userID, paid, bonus int, reason, reference, paymentChanne
 		invalidateAffiliateRebateUserCache(AffiliateRebateSourceManualCredit, strconv.Itoa(operation.Id), "manual credit rebate")
 	}
 	return operation, already, err
+}
+
+type ManualCreditReversalPreview struct {
+	Balance     int `json:"balance"`
+	RebateQuota int `json:"rebate_quota"`
+	PaidDebit   int `json:"paid_debit"`
+	BonusDebit  int `json:"bonus_debit"`
+}
+
+func manualCreditForReversal(db *gorm.DB, creditID, operatorRole int, forUpdate bool) (FinancialOperation, User, error) {
+	var credit FinancialOperation
+	var user User
+	if creditID <= 0 || operatorRole < common.RoleAdminUser {
+		return credit, user, common.NewMessage("Invalid parameters")
+	}
+	credits, users := db, db
+	if forUpdate {
+		credits, users = lockForUpdate(db), lockForUpdate(db)
+	}
+	err := credits.Where("id = ? AND operation_type = ?", creditID, FinancialOperationManualCredit).First(&credit).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return credit, user, common.NewMessage("Manual credit not found")
+	}
+	if err != nil {
+		return credit, user, err
+	}
+	paid, bonus := credit.TargetPaidDelta, credit.TargetBonusDelta
+	if credit.TargetUserId <= 0 || paid < 0 || bonus < 0 || paid > common.MaxWalletQuota || bonus > common.MaxWalletQuota-paid ||
+		credit.TargetMainDelta <= 0 || paid+bonus != credit.TargetMainDelta {
+		return credit, user, ErrInvalidTopUpQuota
+	}
+	if err := users.Unscoped().First(&user, credit.TargetUserId).Error; err != nil {
+		return credit, user, err
+	}
+	if operatorRole != common.RoleRootUser && user.Role >= operatorRole {
+		return credit, user, ErrFinancialRoleForbidden
+	}
+	if user.PaidQuota == 0 && user.BonusQuota == 0 {
+		user.PaidQuota = user.Quota
+	}
+	return credit, user, nil
+}
+
+func manualCreditDeductions(credit FinancialOperation, user User) ManualCreditReversalPreview {
+	balance, bonus := user.Quota, user.BonusQuota
+	// Pending usage can already be reserved in Redis before the database is updated.
+	if cached, err := cacheGetUserBase(user.Id); err == nil {
+		balance = min(balance, cached.Quota)
+		bonus = min(bonus, cached.BonusQuota)
+	}
+	// Match redemption refunds: a spent bonus becomes paid debt, never negative promotional credit.
+	bonusDebit := min(credit.TargetBonusDelta, max(0, bonus))
+	return ManualCreditReversalPreview{Balance: balance, BonusDebit: bonusDebit, PaidDebit: credit.TargetMainDelta - bonusDebit}
+}
+
+func PreviewManualCreditReversal(creditID, operatorRole int) (ManualCreditReversalPreview, error) {
+	credit, user, err := manualCreditForReversal(DB, creditID, operatorRole, false)
+	if err != nil {
+		return ManualCreditReversalPreview{}, err
+	}
+	if err := fillOperationReversals([]*FinancialOperation{&credit}); err != nil {
+		return ManualCreditReversalPreview{}, err
+	}
+	if credit.ReversedById != 0 {
+		return ManualCreditReversalPreview{}, common.NewMessage("Manual credit already reversed")
+	}
+	preview := manualCreditDeductions(credit, user)
+	var rebate AffiliateRebate
+	err = DB.Where("source_key = ?", AffiliateRebateSourceManualCredit+":"+strconv.Itoa(creditID)).Find(&rebate).Error
+	if err != nil {
+		return ManualCreditReversalPreview{}, err
+	}
+	if rebate.Status != AffiliateRebateStatusReversed {
+		preview.RebateQuota = max(0, rebate.RebateQuota-rebate.ReversedQuota)
+	}
+	return preview, nil
+}
+
+func ReverseManualCreditByAdmin(creditID int, reason string, confirmedNegativeBalance *int, operatorID, operatorRole int) (FinancialOperation, bool, error) {
+	var reversal FinancialOperation
+	if operatorID <= 0 {
+		return reversal, false, common.NewMessage("Invalid parameters")
+	}
+	reason, err := validateFinancialReason(reason)
+	if err != nil {
+		return reversal, false, err
+	}
+	var inviterDelta QuotaAllocation
+	already := false
+	err = DB.Transaction(func(tx *gorm.DB) error {
+		credit, user, err := manualCreditForReversal(tx, creditID, operatorRole, true)
+		if err != nil {
+			return err
+		}
+		sourceID := strconv.Itoa(credit.Id)
+		key := FinancialOperationManualCreditReversal + ":" + sourceID
+		if err := tx.Where("operation_key = ?", key).First(&reversal).Error; err == nil {
+			already = true
+			return nil
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		debit := manualCreditDeductions(credit, user)
+		availableAfter, err := walletAfterDelta(debit.Balance, -credit.TargetMainDelta)
+		if err != nil {
+			return err
+		}
+		if availableAfter < 0 && (confirmedNegativeBalance == nil || *confirmedNegativeBalance != availableAfter) {
+			return common.NewMessage("Review and confirm the negative balance before reversing this credit")
+		}
+		after, err := walletAfterDelta(user.Quota, -credit.TargetMainDelta)
+		if err != nil {
+			return err
+		}
+		paidAfter, err := walletAfterDelta(user.PaidQuota, -debit.PaidDebit)
+		if err != nil {
+			return err
+		}
+		operatorName, err := operatorUsernameTx(tx, operatorID)
+		if err != nil {
+			return err
+		}
+		if err := tx.Unscoped().Model(&User{}).Where("id = ?", user.Id).Updates(map[string]any{
+			"quota": after, "paid_quota": paidAfter, "bonus_quota": user.BonusQuota - debit.BonusDebit,
+		}).Error; err != nil {
+			return err
+		}
+		reversal = FinancialOperation{
+			OperationType: FinancialOperationManualCreditReversal, OperationKey: key, ReversalOfId: credit.Id,
+			OperatorId: operatorID, OperatorUsername: operatorName,
+			TargetUserId: user.Id, TargetUsername: user.Username,
+			SourceType: AffiliateRebateSourceManualCredit, SourceId: sourceID, PaymentChannel: credit.PaymentChannel,
+			PrincipalQuota: credit.TargetMainDelta, TargetMainDelta: -credit.TargetMainDelta,
+			TargetMainBefore: user.Quota, TargetMainAfter: after,
+			TargetPaidDelta: -debit.PaidDebit, TargetBonusDelta: -debit.BonusDebit, Reason: reason,
+		}
+		inviterDelta, err = reversal.reverseSourceRebate(tx)
+		if err != nil {
+			return err
+		}
+		return tx.Create(&reversal).Error
+	})
+	if err != nil || already {
+		return reversal, already, err
+	}
+	delta := QuotaAllocation{Paid: reversal.TargetPaidDelta, Bonus: reversal.TargetBonusDelta}
+	if _, err := cacheApplyUserQuotaSourceDelta(reversal.TargetUserId, delta); err != nil {
+		common.SysError(common.LogText("failed to sync manual quota adjustment for user %d: %s", reversal.TargetUserId, err))
+	}
+	if inviterDelta.Total() < 0 {
+		if _, err := cacheApplyUserQuotaSourceDelta(reversal.RelatedUserId, inviterDelta); err != nil {
+			common.SysError(common.LogText("failed to sync manual quota adjustment for user %d: %s", reversal.RelatedUserId, err))
+		}
+	}
+	return reversal, false, nil
 }

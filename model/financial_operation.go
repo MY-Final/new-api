@@ -61,7 +61,9 @@ type FinancialOperation struct {
 	// ReversedById is filled by the list query with the reversal operation that
 	// undid this row (0 when it was never reversed). Not persisted: the reversal
 	// itself is a row of this table.
-	ReversedById int `json:"reversed_by_id" gorm:"-"`
+	ReversedById  int    `json:"reversed_by_id" gorm:"-"`
+	ReversedAt    int64  `json:"reversed_at,omitempty" gorm:"-"`
+	ReverseReason string `json:"reverse_reason,omitempty" gorm:"-"`
 }
 
 type FinanceQuery struct {
@@ -226,6 +228,36 @@ func reverseRebateForFinanceTx(tx *gorm.DB, rebate *AffiliateRebate, reason stri
 	return snapshot, nil
 }
 
+func (op *FinancialOperation) reverseSourceRebate(tx *gorm.DB) (QuotaAllocation, error) {
+	var rebate AffiliateRebate
+	err := tx.Where("source_key = ?", op.SourceType+":"+op.SourceId).First(&rebate).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return QuotaAllocation{}, nil
+	}
+	if err != nil {
+		return QuotaAllocation{}, err
+	}
+	reason := op.Reason
+	if op.OperationType == FinancialOperationManualCreditReversal {
+		// The inviter can read the rebate ledger but not the recipient's correction note.
+		reason = ""
+	}
+	reversal, err := reverseRebateForFinanceTx(tx, &rebate, reason, op.OperatorId)
+	if err != nil || !reversal.Changed {
+		return QuotaAllocation{}, err
+	}
+	op.RelatedUserId = reversal.InviterBefore.Id
+	op.RelatedUsername = reversal.InviterBefore.Username
+	op.RebateQuota = reversal.MainDebit + reversal.AffiliateDebit
+	op.RelatedMainDelta = -reversal.MainDebit
+	op.RelatedAffiliateDelta = -reversal.AffiliateDebit
+	op.RelatedMainBefore = reversal.InviterBefore.Quota
+	op.RelatedMainAfter = reversal.InviterAfter.Quota
+	op.RelatedAffiliateBefore = reversal.InviterBefore.AffQuota
+	op.RelatedAffiliateAfter = reversal.InviterAfter.AffQuota
+	return QuotaAllocation{Bonus: -reversal.BonusDebit, Paid: -reversal.PaidDebit}, nil
+}
+
 func RefundTopUpByAdmin(tradeNo string, reason string, operatorId int) (alreadyRefunded bool, err error) {
 	tradeNo = strings.TrimSpace(tradeNo)
 	if tradeNo == "" {
@@ -235,7 +267,7 @@ func RefundTopUpByAdmin(tradeNo string, reason string, operatorId int) (alreadyR
 	if err != nil {
 		return false, err
 	}
-	var targetId, relatedId, targetDebit, relatedMainDebit int
+	var targetId, relatedId, targetDebit int
 	var relatedAllocation QuotaAllocation
 	err = DB.Transaction(func(tx *gorm.DB) error {
 		var topUp TopUp
@@ -280,16 +312,6 @@ func RefundTopUpByAdmin(tradeNo string, reason string, operatorId int) (alreadyR
 			return err
 		}
 
-		var reversal rebateReversalSnapshot
-		var rebate AffiliateRebate
-		if err := tx.Where("source_key = ?", AffiliateRebateSourceTopUp+":"+topUp.TradeNo).First(&rebate).Error; err == nil {
-			reversal, err = reverseRebateForFinanceTx(tx, &rebate, reason, operatorId)
-			if err != nil {
-				return err
-			}
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
 		operatorUsername, err := operatorUsernameTx(tx, operatorId)
 		if err != nil {
 			return err
@@ -302,23 +324,15 @@ func RefundTopUpByAdmin(tradeNo string, reason string, operatorId int) (alreadyR
 			PrincipalQuota: topUp.CreditedQuota, TargetMainDelta: -topUp.CreditedQuota,
 			TargetMainBefore: target.Quota, TargetMainAfter: targetAfter, Reason: reason,
 		}
-		if reversal.Changed {
-			op.RelatedUserId = reversal.InviterBefore.Id
-			op.RelatedUsername = reversal.InviterBefore.Username
-			op.RebateQuota = reversal.MainDebit + reversal.AffiliateDebit
-			op.RelatedMainDelta = -reversal.MainDebit
-			op.RelatedAffiliateDelta = -reversal.AffiliateDebit
-			op.RelatedMainBefore = reversal.InviterBefore.Quota
-			op.RelatedMainAfter = reversal.InviterAfter.Quota
-			op.RelatedAffiliateBefore = reversal.InviterBefore.AffQuota
-			op.RelatedAffiliateAfter = reversal.InviterAfter.AffQuota
+		relatedAllocation, err = op.reverseSourceRebate(tx)
+		if err != nil {
+			return err
 		}
 		if err := tx.Create(&op).Error; err != nil {
 			return err
 		}
 		targetId, relatedId = target.Id, op.RelatedUserId
-		targetDebit, relatedMainDebit = topUp.CreditedQuota, reversal.MainDebit
-		relatedAllocation = QuotaAllocation{Bonus: reversal.BonusDebit, Paid: reversal.PaidDebit}
+		targetDebit = topUp.CreditedQuota
 		return nil
 	})
 	if err != nil || alreadyRefunded {
@@ -327,8 +341,8 @@ func RefundTopUpByAdmin(tradeNo string, reason string, operatorId int) (alreadyR
 	if targetDebit > 0 {
 		_, _ = cacheApplyUserQuotaSourceDelta(targetId, QuotaAllocation{Paid: -targetDebit})
 	}
-	if relatedMainDebit > 0 {
-		_, _ = cacheApplyUserQuotaSourceDelta(relatedId, QuotaAllocation{Bonus: -relatedAllocation.Bonus, Paid: -relatedAllocation.Paid})
+	if relatedAllocation.Total() < 0 {
+		_, _ = cacheApplyUserQuotaSourceDelta(relatedId, relatedAllocation)
 	}
 	return false, nil
 }
@@ -341,7 +355,7 @@ func RefundRedemptionByAdmin(redemptionId int, reason string, operatorId int) (a
 	if err != nil {
 		return false, err
 	}
-	var targetId, relatedId, targetDebit, relatedMainDebit int
+	var targetId, relatedId, targetDebit int
 	var targetRefundAllocation QuotaAllocation
 	var relatedAllocation QuotaAllocation
 	err = DB.Transaction(func(tx *gorm.DB) error {
@@ -403,16 +417,6 @@ func RefundRedemptionByAdmin(redemptionId int, reason string, operatorId int) (a
 			return err
 		}
 
-		var reversal rebateReversalSnapshot
-		var rebate AffiliateRebate
-		if err := tx.Where("source_key = ?", AffiliateRebateSourceRedemption+":"+strconv.Itoa(redemption.Id)).First(&rebate).Error; err == nil {
-			reversal, err = reverseRebateForFinanceTx(tx, &rebate, reason, operatorId)
-			if err != nil {
-				return err
-			}
-		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
 		operatorUsername, err := operatorUsernameTx(tx, operatorId)
 		if err != nil {
 			return err
@@ -426,24 +430,16 @@ func RefundRedemptionByAdmin(redemptionId int, reason string, operatorId int) (a
 			TargetMainBefore: target.Quota, TargetMainAfter: targetAfter,
 			TargetBonusDelta: -bonusRefund, TargetPaidDelta: -paidRefund, Reason: reason,
 		}
-		if reversal.Changed {
-			op.RelatedUserId = reversal.InviterBefore.Id
-			op.RelatedUsername = reversal.InviterBefore.Username
-			op.RebateQuota = reversal.MainDebit + reversal.AffiliateDebit
-			op.RelatedMainDelta = -reversal.MainDebit
-			op.RelatedAffiliateDelta = -reversal.AffiliateDebit
-			op.RelatedMainBefore = reversal.InviterBefore.Quota
-			op.RelatedMainAfter = reversal.InviterAfter.Quota
-			op.RelatedAffiliateBefore = reversal.InviterBefore.AffQuota
-			op.RelatedAffiliateAfter = reversal.InviterAfter.AffQuota
+		relatedAllocation, err = op.reverseSourceRebate(tx)
+		if err != nil {
+			return err
 		}
 		if err := tx.Create(&op).Error; err != nil {
 			return err
 		}
 		targetId, relatedId = target.Id, op.RelatedUserId
-		targetDebit, relatedMainDebit = redemption.Quota, reversal.MainDebit
+		targetDebit = redemption.Quota
 		targetRefundAllocation = QuotaAllocation{Bonus: bonusRefund, Paid: paidRefund}
-		relatedAllocation = QuotaAllocation{Bonus: reversal.BonusDebit, Paid: reversal.PaidDebit}
 		return nil
 	})
 	if err != nil || alreadyRefunded {
@@ -455,8 +451,8 @@ func RefundRedemptionByAdmin(redemptionId int, reason string, operatorId int) (a
 			Paid:  -targetRefundAllocation.Paid,
 		})
 	}
-	if relatedMainDebit > 0 {
-		_, _ = cacheApplyUserQuotaSourceDelta(relatedId, QuotaAllocation{Bonus: -relatedAllocation.Bonus, Paid: -relatedAllocation.Paid})
+	if relatedAllocation.Total() < 0 {
+		_, _ = cacheApplyUserQuotaSourceDelta(relatedId, relatedAllocation)
 	}
 	return false, nil
 }
@@ -848,13 +844,10 @@ func ListFinancialOperations(filters FinanceQuery, pageInfo *common.PageInfo) ([
 	return items, total, nil
 }
 
-// fillOperationReversals marks penalties on the page that a later reversal
-// undid, so the console shows "reversed by #id" instead of offering the action
-// again. Reversal rows themselves carry reversal_of_id and are skipped.
 func fillOperationReversals(items []*FinancialOperation) error {
 	ids := make([]int, 0, len(items))
 	for _, item := range items {
-		if item.OperationType == FinancialOperationPenalty {
+		if item.OperationType == FinancialOperationPenalty || item.OperationType == FinancialOperationManualCredit {
 			ids = append(ids, item.Id)
 		}
 	}
@@ -863,17 +856,21 @@ func fillOperationReversals(items []*FinancialOperation) error {
 	}
 
 	var reversals []FinancialOperation
-	if err := DB.Select("id", "reversal_of_id").
+	if err := DB.Select("id", "reversal_of_id", "target_user_id", "reason", "created_at").
 		Where("reversal_of_id IN ?", ids).
 		Find(&reversals).Error; err != nil {
 		return err
 	}
-	byOriginal := make(map[int]int, len(reversals))
+	byOriginal := make(map[int]FinancialOperation, len(reversals))
 	for _, reversal := range reversals {
-		byOriginal[reversal.ReversalOfId] = reversal.Id
+		byOriginal[reversal.ReversalOfId] = reversal
 	}
 	for _, item := range items {
-		item.ReversedById = byOriginal[item.Id]
+		if reversal, ok := byOriginal[item.Id]; ok && reversal.TargetUserId == item.TargetUserId {
+			item.ReversedById = reversal.Id
+			item.ReversedAt = reversal.CreatedAt
+			item.ReverseReason = reversal.Reason
+		}
 	}
 	return nil
 }

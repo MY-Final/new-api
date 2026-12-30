@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next'
 import { CopyButton } from '@/components/copy-button'
 import { StatusBadge } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
+import { CreditReversalDetails } from '@/features/finance/components/credit-reversal-details'
 import { paymentChannels } from '@/features/finance/lib/manual-credit'
 import { toIntlLocale } from '@/i18n/languages'
 import { formatCurrencyFromUSD } from '@/lib/currency'
@@ -167,6 +168,10 @@ export function useBillingHistoryColumns(
                   <span className='wrap-anywhere whitespace-pre-wrap'>
                     {record.reason || '—'}
                   </span>
+                  <CreditReversalDetails
+                    reversed_at={record.reversed_at}
+                    reverse_reason={record.reverse_reason}
+                  />
                 </div>
               )}
               {record.record_type === 'redemption' && (

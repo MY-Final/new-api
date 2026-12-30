@@ -145,6 +145,25 @@ export function FinanceRowActions(props: {
     }
   } else {
     const operation = item as FinancialOperation
+    if (
+      operation.operation_type === 'manual_credit' &&
+      !operation.reversed_by_id
+    ) {
+      items.push(
+        <DropdownMenuItem
+          key='reverse'
+          className='text-destructive focus:text-destructive'
+          onClick={() =>
+            props.onAction({ kind: 'credit-reverse', item: operation })
+          }
+        >
+          {t('Reverse manual credit')}
+          <DropdownMenuShortcut>
+            <RotateCcw size={16} />
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+      )
+    }
     // A reversed penalty keeps its reversal link, so the action is not offered
     // again; the backend would only answer "already reversed".
     if (operation.operation_type === 'penalty' && !operation.reversed_by_id) {

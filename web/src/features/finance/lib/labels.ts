@@ -99,6 +99,7 @@ export function getOperationTypeLabel(type: string, t: TFunction) {
   const labels: Record<string, string> = {
     request_refund: 'Refund request',
     manual_credit: 'Manual credit',
+    manual_credit_reversal: 'Reverse manual credit',
     topup_refund: 'Refund top-up',
     redemption_refund: 'Refund redemption',
     rebate_reversal: 'Reverse rebate',
@@ -161,6 +162,7 @@ export function getOperationTypeOptions(t: TFunction) {
   return [
     { value: 'all', label: t('All operation types') },
     { value: 'manual_credit', label: t('Manual credit') },
+    { value: 'manual_credit_reversal', label: t('Reverse manual credit') },
     { value: 'request_refund', label: t('Refund request') },
     { value: 'topup_refund', label: t('Refund top-up') },
     { value: 'redemption_refund', label: t('Refund redemption') },
@@ -202,6 +204,7 @@ export function getStatusVariant(
 
 const operationTypeVariants: Record<string, StatusVariant> = {
   manual_credit: 'success',
+  manual_credit_reversal: 'danger',
   request_refund: 'info',
   topup_refund: 'info',
   redemption_refund: 'info',
