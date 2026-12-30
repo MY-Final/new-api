@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { createElement, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -73,14 +74,14 @@ function resolveIconValue(value?: string): string {
 
 export function CustomPageIconField(props: CustomPageIconFieldProps) {
   const { t, i18n } = useTranslation()
+  const [open, setOpen] = useState(false)
   const value = resolveIconValue(props.value)
-  const SelectedIcon = customPageIcon(value)
   const isZh = i18n.resolvedLanguage?.startsWith('zh') ?? false
   const labelFor = (key: string) =>
     isZh ? (CUSTOM_PAGE_ICON_LABELS_ZH[key] ?? key) : key
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         id={props.id}
         aria-label={t('Menu icon')}
@@ -96,7 +97,7 @@ export function CustomPageIconField(props: CustomPageIconFieldProps) {
           />
         }
       >
-        <SelectedIcon aria-hidden='true' />
+        {createElement(customPageIcon(value), { 'aria-hidden': true })}
         <span className='truncate'>{labelFor(value)}</span>
       </PopoverTrigger>
       <PopoverContent align='start' className='w-80 p-0'>
@@ -105,33 +106,35 @@ export function CustomPageIconField(props: CustomPageIconFieldProps) {
           <CommandList className='max-h-80'>
             <CommandEmpty>{t('No icons found')}</CommandEmpty>
             <CommandGroup>
-              {CUSTOM_PAGE_ICON_OPTIONS.map((option) => {
-                const Icon = customPageIcon(option.value)
-                return (
-                  <CommandItem
-                    key={option.value}
-                    value={option.value}
-                    keywords={[
-                      option.name,
-                      CUSTOM_PAGE_ICON_LABELS_ZH[option.value],
-                    ].filter((keyword): keyword is string => Boolean(keyword))}
-                    onSelect={() => props.onChange(option.value)}
-                  >
-                    <Icon aria-hidden='true' />
-                    <span className='flex min-w-0 flex-col'>
-                      <span className='truncate'>{labelFor(option.value)}</span>
-                      {labelFor(option.value) !== option.value && (
-                        <span className='text-muted-foreground truncate text-[10px]'>
-                          {option.value}
-                        </span>
-                      )}
-                    </span>
-                    {value === option.value && (
-                      <span className='ml-auto text-xs'>✓</span>
+              {CUSTOM_PAGE_ICON_OPTIONS.map((option) => (
+                <CommandItem
+                  key={option.value}
+                  value={option.value}
+                  keywords={[
+                    option.name,
+                    CUSTOM_PAGE_ICON_LABELS_ZH[option.value],
+                  ].filter((keyword): keyword is string => Boolean(keyword))}
+                  onSelect={() => {
+                    props.onChange(option.value)
+                    setOpen(false)
+                  }}
+                >
+                  {createElement(customPageIcon(option.value), {
+                    'aria-hidden': true,
+                  })}
+                  <span className='flex min-w-0 flex-col'>
+                    <span className='truncate'>{labelFor(option.value)}</span>
+                    {labelFor(option.value) !== option.value && (
+                      <span className='text-muted-foreground truncate text-[10px]'>
+                        {option.value}
+                      </span>
                     )}
-                  </CommandItem>
-                )
-              })}
+                  </span>
+                  {value === option.value && (
+                    <span className='ml-auto text-xs'>✓</span>
+                  )}
+                </CommandItem>
+              ))}
             </CommandGroup>
           </CommandList>
         </Command>

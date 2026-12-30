@@ -77,7 +77,7 @@ it('lists the configured pages and appends an empty row', async () => {
   expect(screen.getByText('Embedded pages')).toBeInTheDocument()
   expect(
     screen.getByText(
-      'Menu names must be unique; the page URL stays on the server for admin-only entries.'
+      'Menu names and URLs must be unique; admin-only page URLs are sent only to administrators.'
     )
   ).toBeInTheDocument()
 

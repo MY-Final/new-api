@@ -2123,7 +2123,16 @@ const iconsByName = new Map<string, LucideIcon>(
   )
 )
 
+const LEGACY_CUSTOM_PAGE_ICONS: Record<string, string> = {
+  pages: 'panels-top-left',
+  chart: 'chart-no-axes-combined',
+  shopping: 'shopping-bag',
+}
+
 export function customPageIcon(value?: string): LucideIcon {
-  const option = CUSTOM_PAGE_ICON_OPTIONS.find((item) => item.value === value)
+  const resolved = (value && LEGACY_CUSTOM_PAGE_ICONS[value]) || value
+  const option = CUSTOM_PAGE_ICON_OPTIONS.find(
+    (item) => item.value === resolved
+  )
   return (option && iconsByName.get(option.name)) || Lucide.PanelsTopLeft
 }
