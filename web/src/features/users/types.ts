@@ -156,6 +156,7 @@ export interface UserUsage {
   user: UserUsageUser
   summary: UserUsageAggregate
   daily: UserUsageDaily[]
+  hourly?: Record<number, UserUsageAggregate>
   models: UserUsageModel[]
 }
 

@@ -72,7 +72,9 @@ export async function getUserUsageRequests(
   return response.data
 }
 
-export async function getMyUsage(params: PersonalUsageRange) {
+export async function getMyUsage(
+  params: PersonalUsageRange & { timezone?: string }
+) {
   const response = await api.get<{
     success: boolean
     message?: string

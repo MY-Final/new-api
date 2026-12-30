@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -105,6 +106,52 @@ func TestGetMyUsageIgnoresUserIDQueryParameter(t *testing.T) {
 	require.Equal(t, user.Id, response.Data.User.Id)
 	require.Equal(t, int64(1), response.Data.Summary.RequestCount)
 	require.Equal(t, int64(30), response.Data.Summary.UserCost)
+}
+
+func TestMyUsageLocalCalendar(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "local-day", Role: common.RoleCommonUser}
+	require.NoError(t, db.Create(&user).Error)
+	start := time.Date(2026, 12, 29, 16, 0, 0, 0, time.UTC).Unix()
+	for _, entry := range []model.Log{
+		{CreatedAt: start - 1, Type: model.LogTypeConsume, Quota: 100},
+		{CreatedAt: start, Type: model.LogTypeConsume, Quota: 40, PromptTokens: 7},
+		{CreatedAt: start + 100, Type: model.LogTypeRefund, Quota: 10},
+		{CreatedAt: start + 86399, Type: model.LogTypeConsume, Quota: 20, CompletionTokens: 3},
+		{CreatedAt: start + 86400, Type: model.LogTypeConsume, Quota: 200},
+	} {
+		entry.UserId = user.Id
+		require.NoError(t, model.LOG_DB.Create(&entry).Error)
+	}
+	query := func(zone string) userUsageResponse {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Set("id", user.Id)
+		url := fmt.Sprintf("/api/statistics/my/?start_timestamp=%d&end_timestamp=%d&timezone=%s", start, start+86399, zone)
+		ctx.Request = httptest.NewRequest(http.MethodGet, url, nil)
+		GetMyUsageStatistics(ctx)
+		var response userUsageResponse
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		return response
+	}
+	local := query("Asia/Shanghai")
+	require.True(t, local.Success, local.Message)
+	require.NotNil(t, local.Data)
+	require.Len(t, local.Data.Daily, 1)
+	assert.Equal(t, "2026-12-30", local.Data.Daily[0].Day)
+	assert.EqualValues(t, 50, local.Data.Summary.UserCost)
+	require.Len(t, local.Data.Hourly, 2)
+	assert.EqualValues(t, 30, local.Data.Hourly[0].UserCost)
+	assert.EqualValues(t, 1, local.Data.Hourly[0].RequestCount)
+	assert.EqualValues(t, 7, local.Data.Hourly[0].TotalTokens)
+	assert.EqualValues(t, 3, local.Data.Hourly[23].TotalTokens)
+	utc := query("")
+	require.True(t, utc.Success, utc.Message)
+	require.NotNil(t, utc.Data)
+	assert.Len(t, utc.Data.Daily, 2)
+	assert.Empty(t, utc.Data.Hourly)
+	assert.Equal(t, local.Data.Summary, utc.Data.Summary)
+	assert.False(t, query("Unknown/Zone").Success)
 }
 
 func TestMyUsageAllTime(t *testing.T) {

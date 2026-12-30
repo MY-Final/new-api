@@ -21,6 +21,7 @@ package controller
 import (
 	"strconv"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -184,6 +185,14 @@ func GetMyUsageStatistics(c *gin.Context) {
 	filter, ok := parseUsageStatisticsFilter(c, c.GetInt("id"), false)
 	if !ok {
 		return
+	}
+	if zone := c.Query("timezone"); zone != "" {
+		location, err := time.LoadLocation(zone)
+		if err != nil || location == time.Local {
+			common.ApiErrorI18n(c, i18n.MsgInvalidParams)
+			return
+		}
+		filter.Location = location
 	}
 	filter.IncludeGroupCosts = true
 	usage, err := model.GetUserUsageWithFilter(filter)

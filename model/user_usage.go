@@ -91,6 +91,7 @@ type UserUsage struct {
 	User            UserUsageUser               `json:"user"`
 	Summary         UserUsageAggregate          `json:"summary"`
 	Daily           []UserUsageDaily            `json:"daily"`
+	Hourly          map[int]UserUsageAggregate  `json:"hourly,omitempty"`
 	Models          []UserUsageModel            `json:"models"`
 	GroupModelQuota map[string]map[string]int64 `json:"group_model_quota,omitempty"`
 }
@@ -162,6 +163,7 @@ type UserUsageDailyActivity struct {
 }
 
 type UserUsageFilter struct {
+	Location          *time.Location
 	BillingSource     string
 	UserID            int
 	Start             int64
@@ -376,6 +378,17 @@ func GetUserUsageWithFilter(filter UserUsageFilter) (*UserUsage, error) {
 
 	var total usageMetrics
 	daily := make(map[string]usageMetrics)
+	location := filter.Location
+	var hourly map[int]usageMetrics
+	if location == nil {
+		location = time.UTC
+	} else if filter.Start > 0 {
+		start := time.Unix(filter.Start, 0).In(location)
+		end := time.Unix(filter.End, 0).In(location)
+		if start.Year() == end.Year() && start.YearDay() == end.YearDay() {
+			hourly = make(map[int]usageMetrics)
+		}
+	}
 	models := make(map[string]usageMetrics)
 	if filter.IncludeGroupCosts {
 		usage.GroupModelQuota = make(map[string]map[string]int64)
@@ -391,7 +404,14 @@ func GetUserUsageWithFilter(filter UserUsageFilter) (*UserUsage, error) {
 			}
 			group[log.ModelName] += metrics.ConsumedQuota - metrics.RefundedQuota
 		}
-		day := time.Unix(log.CreatedAt, 0).UTC().Format("2006-01-02")
+		created := time.Unix(log.CreatedAt, 0).In(location)
+		if hourly != nil {
+			hour := created.Hour()
+			hourMetrics := hourly[hour]
+			addUsageMetrics(&hourMetrics, metrics)
+			hourly[hour] = hourMetrics
+		}
+		day := created.Format(time.DateOnly)
 		dayMetrics := daily[day]
 		addUsageMetrics(&dayMetrics, metrics)
 		daily[day] = dayMetrics
@@ -404,6 +424,12 @@ func GetUserUsageWithFilter(filter UserUsageFilter) (*UserUsage, error) {
 	}
 
 	usage.Summary = usageAggregateFromMetrics(total)
+	if len(hourly) > 0 {
+		usage.Hourly = make(map[int]UserUsageAggregate, len(hourly))
+		for hour, metrics := range hourly {
+			usage.Hourly[hour] = usageAggregateFromMetrics(metrics)
+		}
+	}
 	for day, metrics := range daily {
 		aggregate := usageAggregateFromMetrics(metrics)
 		usage.Daily = append(usage.Daily, UserUsageDaily{

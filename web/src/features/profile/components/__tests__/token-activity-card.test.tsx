@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import traditionalChinese from '@/i18n/locales/zh-TW.json'
 import { api } from '@/lib/api'
+import { formatDate } from '@/lib/time'
 import { useAuthStore } from '@/stores/auth-store'
 import {
   DEFAULT_CURRENCY_CONFIG,
@@ -59,8 +60,6 @@ vi.mock('@/hooks/use-sidebar-config', () => ({
   useIsSidebarModuleVisible: () => true,
 }))
 
-const daySeconds = 86400
-const today = Date.parse('2026-11-11T00:00:00Z') / 1000
 const dailyUsage = [
   {
     day: '2025-11-12',
@@ -120,12 +119,8 @@ function mockUsage() {
         start_timestamp: number
         end_timestamp: number
       }
-      const start = new Date(params.start_timestamp * 1000)
-        .toISOString()
-        .slice(0, 10)
-      const end = new Date(params.end_timestamp * 1000)
-        .toISOString()
-        .slice(0, 10)
+      const start = formatDate(params.start_timestamp)
+      const end = formatDate(params.end_timestamp)
       return {
         data: {
           success: true,
@@ -142,7 +137,7 @@ function mockUsage() {
 }
 
 beforeEach(() => {
-  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-11T15:00:00Z'))
+  vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 10, 11, 15).getTime())
   queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -200,8 +195,22 @@ describe('token activity calendar', () => {
       )
       .sort((left, right) => left.start_timestamp - right.start_timestamp)
     expect(yearRanges).toHaveLength(12)
-    expect(yearRanges[0].start_timestamp).toBe(today - 364 * daySeconds)
-    expect(yearRanges.at(-1)?.end_timestamp).toBe(today + daySeconds - 1)
+    expect(yearRanges[0].start_timestamp).toBe(
+      new Date(2025, 10, 12).getTime() / 1000
+    )
+    expect(yearRanges.at(-1)?.end_timestamp).toBe(
+      new Date(2026, 10, 11, 23, 59, 59).getTime() / 1000
+    )
+    for (const [index, range] of yearRanges.entries()) {
+      expect(range.end_timestamp - range.start_timestamp).toBeLessThanOrEqual(
+        31 * 86400
+      )
+      if (index > 0) {
+        expect(range.start_timestamp).toBe(
+          yearRanges[index - 1].end_timestamp + 1
+        )
+      }
+    }
   })
 
   it('switches to tokens and supports pointer and keyboard navigation', async () => {
@@ -332,12 +341,14 @@ describe('token activity calendar', () => {
     await waitFor(() => expect(scroller.scrollLeft).toBe(1000))
   })
 
-  it('moves today forward after the UTC date changes', async () => {
+  it('moves today forward after local midnight', async () => {
     mockUsage()
     renderCard()
 
     await screen.findByRole('button', { name: 'Nov 11, 2026: 🥚 4' })
-    vi.mocked(Date.now).mockReturnValue(Date.parse('2026-11-12T00:00:01Z'))
+    vi.mocked(Date.now).mockReturnValue(
+      new Date(2026, 10, 12, 0, 0, 1).getTime()
+    )
     fireEvent(document, new Event('visibilitychange'))
 
     expect(
