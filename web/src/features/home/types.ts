@@ -38,16 +38,43 @@ export interface HomePageContentResult {
   isUrl: boolean
 }
 
+export interface FreeGroupRechargeTier {
+  min_recharge_quota: number
+  daily_limit: number
+  daily_token_limit?: number
+}
+
+export interface FreeGroupNextTier {
+  min_recharge_quota: number
+  daily_limit: number
+  daily_token_limit?: number
+  remaining_quota: number
+}
+
 export interface FreeGroupUsage {
   enabled: boolean
   group: string
   daily_limit: number
   used: number
   remaining: number
+  daily_token_limit?: number
+  tokens_used?: number
+  tokens_remaining?: number
+  recharge_window_days?: number
+  subscriber_daily_limit?: number
+  subscriber_daily_token_limit?: number
+  recharge_tiers?: FreeGroupRechargeTier[]
   user?: {
     limit: number
     used: number
     remaining: number
+    token_limit?: number
+    tokens_used?: number
+    tokens_remaining?: number
+    locked?: boolean
+    paid_recharge_quota?: number
+    has_active_subscription?: boolean
+    next_tier?: FreeGroupNextTier
   }
 }
 

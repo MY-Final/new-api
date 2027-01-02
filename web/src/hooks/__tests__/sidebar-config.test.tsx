@@ -152,6 +152,7 @@ describe('security sidebar visibility', () => {
       items: [
         { title: 'Daily Check-in', url: '/entertainment/checkin' },
         { title: 'Daily egg', url: '/entertainment' },
+        { title: 'Free Eggs', url: '/entertainment/free-eggs' },
       ],
     })
   })
@@ -445,7 +446,7 @@ describe('subscription plans sidebar entry', () => {
     expect(billing?.items.map((item) => item.title)).toEqual([
       'Subscription Plans',
       'Wallet',
-      'Top-up and redemption history',
+      'Top-up History',
       'Usage Statistics',
       'Affiliate Rebates',
     ])

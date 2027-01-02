@@ -30,6 +30,7 @@ import {
   FileText,
   FlaskConical,
   Egg,
+  Gift,
   HeartPulse,
   History,
   Image as ImageIcon,
@@ -178,6 +179,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           url: '/entertainment',
           icon: Egg,
         },
+        {
+          title: t('Free Eggs'),
+          url: '/entertainment/free-eggs',
+          icon: Gift,
+        },
       ],
     },
     {
@@ -196,7 +202,7 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
           highlight: true,
         },
         {
-          title: t('Top-up and redemption history'),
+          title: t('Top-up History'),
           url: '/billing-history',
           icon: ReceiptText,
         },

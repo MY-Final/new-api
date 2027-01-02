@@ -24,7 +24,7 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toIntlLocale } from '@/i18n/languages'
-import { formatNumber } from '@/lib/format'
+import { formatCompactTokens, formatNumber, formatQuota } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 import type { FreeGroupUsageState } from '../types'
@@ -37,14 +37,35 @@ export function FreeGroupUsage(props: FreeGroupUsageProps) {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const dailyLimit = props.usage?.daily_limit ?? 0
   const used = props.usage?.used ?? 0
+  const dailyTokenLimit = props.usage?.daily_token_limit ?? 0
+  const tokensUsed = props.usage?.tokens_used ?? 0
   const personal = props.usage?.user
-  const displayLimit = personal?.limit ?? dailyLimit
-  const displayUsed = personal?.used ?? used
-  const displayRemaining = personal?.remaining ?? props.usage?.remaining ?? 0
-  const progressLimit = displayLimit > 0 ? displayLimit : dailyLimit
-  const progressUsed = displayLimit > 0 ? displayUsed : used
+  const isLocked = Boolean(personal?.locked)
+  const tokenOnly =
+    dailyLimit === 0 && (personal?.limit ?? 0) === 0 && dailyTokenLimit > 0
+  const displayLimit = tokenOnly
+    ? (personal?.token_limit ?? dailyTokenLimit)
+    : (personal?.limit ?? dailyLimit)
+  const displayUsed = tokenOnly
+    ? (personal?.tokens_used ?? tokensUsed)
+    : (personal?.used ?? used)
+  const displayRemaining = isLocked
+    ? 0
+    : tokenOnly
+      ? (personal?.tokens_remaining ?? props.usage?.tokens_remaining ?? 0)
+      : (personal?.remaining ?? props.usage?.remaining ?? 0)
+  const progressLimit =
+    !isLocked && displayLimit > 0
+      ? displayLimit
+      : tokenOnly
+        ? dailyTokenLimit
+        : dailyLimit
+  const progressUsed =
+    !isLocked && displayLimit > 0 ? displayUsed : tokenOnly ? tokensUsed : used
   const progress =
     progressLimit > 0 ? Math.min((progressUsed / progressLimit) * 100, 100) : 0
+  const formatPrimary = (val: number) =>
+    tokenOnly ? formatCompactTokens(val, locale) : formatNumber(val, locale)
 
   if (props.usage?.enabled === false) {
     return null
@@ -63,32 +84,74 @@ export function FreeGroupUsage(props: FreeGroupUsageProps) {
     value = (
       <div className='text-right'>
         <div className='text-primary-foreground/70 mb-1 text-[10px] font-black tracking-[0.16em] uppercase'>
-          {personal ? t('Your calls today') : t('Free group calls today')}
+          {tokenOnly
+            ? personal
+              ? t('Your tokens today')
+              : t('Site tokens today')
+            : personal
+              ? t('Your calls today')
+              : t('Free group calls today')}
         </div>
         <div className='text-3xl font-black tracking-tight tabular-nums sm:text-4xl'>
-          {formatNumber(displayUsed, locale)}
+          {formatPrimary(displayUsed)}
           {displayLimit > 0 && (
             <span className='text-primary-foreground/70 text-lg font-medium sm:text-xl'>
               {' / '}
-              {formatNumber(displayLimit, locale)}
+              {formatPrimary(displayLimit)}
             </span>
           )}
         </div>
         <div className='text-primary-foreground/80 mt-1 text-xs tabular-nums'>
-          {displayLimit > 0
-            ? t('Remaining today: {{remaining}}', {
-                remaining: formatNumber(displayRemaining, locale),
-              })
-            : t('Unlimited')}
+          {isLocked
+            ? personal?.next_tier
+              ? t('Recharge {{remaining}} more to unlock {{benefit}}', {
+                  remaining: formatQuota(personal.next_tier.remaining_quota),
+                  benefit: [
+                    personal.next_tier.daily_limit > 0
+                      ? t('{{limit}} calls/day', {
+                          limit: formatNumber(
+                            personal.next_tier.daily_limit,
+                            locale
+                          ),
+                        })
+                      : null,
+                    (personal.next_tier.daily_token_limit ?? 0) > 0
+                      ? t('{{tokens}} tokens/day', {
+                          tokens: formatCompactTokens(
+                            personal.next_tier.daily_token_limit,
+                            locale
+                          ),
+                        })
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                })
+              : t('Locked')
+            : displayLimit > 0
+              ? t('Remaining today: {{remaining}}', {
+                  remaining: formatPrimary(displayRemaining),
+                })
+              : t('Unlimited')}
         </div>
         {personal && (
           <div className='border-primary-foreground/20 text-primary-foreground/70 mt-2 border-t pt-2 text-[11px] tabular-nums'>
-            {t('Site total')}: {formatNumber(used, locale)} /{' '}
-            {formatNumber(dailyLimit, locale)}
-            {' · '}
-            {t('Remaining today: {{remaining}}', {
-              remaining: formatNumber(props.usage?.remaining ?? 0, locale),
-            })}
+            {tokenOnly ? (
+              <>
+                {t('Site tokens today')}:{' '}
+                {formatCompactTokens(tokensUsed, locale)} /{' '}
+                {formatCompactTokens(dailyTokenLimit, locale)}
+              </>
+            ) : (
+              <>
+                {t('Site total')}: {formatNumber(used, locale)} /{' '}
+                {formatNumber(dailyLimit, locale)}
+                {' · '}
+                {t('Remaining today: {{remaining}}', {
+                  remaining: formatNumber(props.usage?.remaining ?? 0, locale),
+                })}
+              </>
+            )}
           </div>
         )}
       </div>

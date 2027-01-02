@@ -127,36 +127,8 @@ describe('KunCode home page', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('shows the public free group allowance before the hero content', async () => {
+  it('does not clutter the hero page with the free group banner', async () => {
     await renderHomePage()
-
-    const usage = screen.getByRole('region', {
-      name: 'Free group calls today',
-    })
-    const heading = screen.getByRole('heading', {
-      name: 'In the world of codeAll-round trainee',
-    })
-
-    expect(usage).toBeVisible()
-    expect(within(usage).getByText('free-eggs')).toBeVisible()
-    expect(within(usage).getByText('Remaining today: 8,766')).toBeVisible()
-    expect(
-      usage.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-  })
-
-  it('omits the free group allowance when the free group is off', async () => {
-    await renderHomePage(undefined, {
-      usage: {
-        enabled: false,
-        group: '',
-        daily_limit: 10000,
-        used: 0,
-        remaining: 10000,
-      },
-      isLoading: false,
-      isError: false,
-    })
 
     expect(
       screen.queryByRole('region', {

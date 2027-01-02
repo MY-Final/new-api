@@ -32,7 +32,7 @@ import { StatCard } from '@/features/dashboard/components/ui/stat-card'
 import { useDebounce } from '@/hooks/use-debounce'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
-import { formatNumber } from '@/lib/format'
+import { formatCompactTokens, formatNumber } from '@/lib/format'
 import {
   createServerError,
   requireServerSuccess,
@@ -42,6 +42,7 @@ type UserUsage = {
   user_id: number
   username: string
   count: number
+  tokens?: number
   rejected_count: number
   last_rejected_at: number
 }
@@ -52,7 +53,10 @@ type Usage = {
   group: string
   daily_limit: number
   user_limit: number
+  daily_token_limit?: number
+  user_token_limit?: number
   used: number
+  tokens_used?: number
   items: UserUsage[]
   total: number
 }
@@ -107,6 +111,16 @@ export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
       header: t('Calls used'),
       cell: (row: UserUsage) => number(row.count),
     },
+    ...(usage?.daily_token_limit || usage?.tokens_used
+      ? [
+          {
+            id: 'tokens',
+            header: t('Tokens used'),
+            cell: (row: UserUsage) =>
+              formatCompactTokens(row.tokens ?? 0, locale),
+          },
+        ]
+      : []),
     {
       id: 'rejected_count',
       header: t('Limit rejections'),
@@ -178,21 +192,27 @@ export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
             </p>
           )}
           <div className='grid gap-3 sm:grid-cols-3'>
-            <div className='bg-card rounded-xl border p-4'>
-              <StatCard
-                title={t('Calls used')}
-                value={number(usage.used)}
-                description=''
-                icon={Hash}
-                compact
-              />
-            </div>
-            {isToday && usage.enabled && (
+            {isToday &&
+            usage.enabled &&
+            usage.daily_limit === 0 &&
+            (usage.daily_token_limit ?? 0) > 0 ? (
               <>
                 <div className='bg-card rounded-xl border p-4'>
                   <StatCard
-                    title={t('Daily limit')}
-                    value={number(usage.daily_limit)}
+                    title={t('Tokens used')}
+                    value={formatCompactTokens(usage.tokens_used ?? 0, locale)}
+                    description=''
+                    icon={Hash}
+                    compact
+                  />
+                </div>
+                <div className='bg-card rounded-xl border p-4'>
+                  <StatCard
+                    title={t('Daily site token limit')}
+                    value={formatCompactTokens(
+                      usage.daily_token_limit ?? 0,
+                      locale
+                    )}
                     description=''
                     icon={CalendarDays}
                     compact
@@ -201,12 +221,66 @@ export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
                 <div className='bg-card rounded-xl border p-4'>
                   <StatCard
                     title={t('Remaining today')}
-                    value={number(Math.max(usage.daily_limit - usage.used, 0))}
+                    value={formatCompactTokens(
+                      Math.max(
+                        (usage.daily_token_limit ?? 0) -
+                          (usage.tokens_used ?? 0),
+                        0
+                      ),
+                      locale
+                    )}
                     description=''
                     icon={Hourglass}
                     compact
                   />
                 </div>
+              </>
+            ) : (
+              <>
+                <div className='bg-card rounded-xl border p-4'>
+                  <StatCard
+                    title={t('Calls used')}
+                    value={number(usage.used)}
+                    description=''
+                    icon={Hash}
+                    compact
+                  />
+                </div>
+                {isToday && usage.enabled && (
+                  <>
+                    <div className='bg-card rounded-xl border p-4'>
+                      <StatCard
+                        title={t('Daily limit')}
+                        value={number(usage.daily_limit)}
+                        description=''
+                        icon={CalendarDays}
+                        compact
+                      />
+                    </div>
+                    <div className='bg-card rounded-xl border p-4'>
+                      <StatCard
+                        title={t('Remaining today')}
+                        value={number(
+                          Math.max(usage.daily_limit - usage.used, 0)
+                        )}
+                        description=''
+                        icon={Hourglass}
+                        compact
+                      />
+                    </div>
+                    {(usage.daily_token_limit ?? 0) > 0 && (
+                      <div className='bg-card rounded-xl border p-4'>
+                        <StatCard
+                          title={t('Tokens used')}
+                          value={`${formatCompactTokens(usage.tokens_used ?? 0, locale)} / ${formatCompactTokens(usage.daily_token_limit ?? 0, locale)}`}
+                          description=''
+                          icon={Hash}
+                          compact
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
               </>
             )}
           </div>

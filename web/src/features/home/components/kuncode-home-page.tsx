@@ -25,11 +25,10 @@ import { KunCodeCourt, KunCodeMotif } from '@/components/kuncode-court'
 import { Button } from '@/components/ui/button'
 
 import type { FreeGroupUsageState } from '../types'
-import { FreeGroupUsage } from './free-group-usage'
 
 interface KunCodeHomePageProps {
   apiBaseUrl: string
-  freeGroupUsage: FreeGroupUsageState
+  freeGroupUsage?: FreeGroupUsageState
 }
 
 export function KunCodeHomePage(props: KunCodeHomePageProps) {
@@ -61,8 +60,6 @@ export function KunCodeHomePage(props: KunCodeHomePageProps) {
   return (
     <KunCodeCourt>
       <main className='mx-auto flex min-h-svh w-full max-w-[1680px] flex-col gap-10 px-6 pt-24 pb-16 md:px-10 md:pt-28 lg:pt-32 lg:pb-24'>
-        <FreeGroupUsage {...props.freeGroupUsage} />
-
         <div className='flex w-full flex-col items-center gap-14 xl:flex-row xl:items-start xl:gap-12'>
           <section className='w-full min-w-0 flex-1 text-center xl:text-left'>
             <div className='border-primary/20 bg-card text-card-foreground inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold shadow-[0_4px_15px_rgba(0,0,0,0.08)]'>

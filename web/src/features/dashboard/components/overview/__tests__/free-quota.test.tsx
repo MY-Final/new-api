@@ -101,4 +101,66 @@ describe('Free quota', () => {
       )
     }
   })
+
+  it('shows locked state and recharge progress when below the lowest tier', () => {
+    const start = freeQuotaDayStart(Date.now())
+    render(
+      <FreeQuotaDetails
+        start={start}
+        usage={{
+          ...usage,
+          recharge_window_days: 30,
+          user: {
+            used: 0,
+            limit: 0,
+            remaining: 0,
+            locked: true,
+            paid_recharge_quota: 1_000_000,
+            next_tier: {
+              min_recharge_quota: 5_000_000,
+              daily_limit: 20,
+              remaining_quota: 4_000_000,
+            },
+          },
+        }}
+      />
+    )
+    expect(screen.getByText('Locked')).toBeVisible()
+    expect(
+      screen.getByRole('progressbar', { name: 'Recharge progress' })
+    ).toHaveAttribute('aria-valuenow', '20')
+  })
+
+  it('renders token-only daily quota progress bars when daily_limit is 0', () => {
+    const start = freeQuotaDayStart(Date.now())
+    render(
+      <FreeQuotaDetails
+        start={start}
+        usage={{
+          enabled: true,
+          group: 'Free',
+          used: 4,
+          daily_limit: 0,
+          remaining: 0,
+          daily_token_limit: 100_000_000,
+          tokens_used: 25_000_000,
+          tokens_remaining: 75_000_000,
+          user: {
+            used: 2,
+            limit: 0,
+            remaining: 0,
+            token_limit: 10_000_000,
+            tokens_used: 5_000_000,
+            tokens_remaining: 5_000_000,
+          },
+        }}
+      />
+    )
+    expect(
+      screen.getByRole('progressbar', { name: 'Your tokens today' })
+    ).toHaveAttribute('aria-valuenow', '50')
+    expect(
+      screen.getByRole('progressbar', { name: 'Site tokens today' })
+    ).toHaveAttribute('aria-valuenow', '25')
+  })
 })

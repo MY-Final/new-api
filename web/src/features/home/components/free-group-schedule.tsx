@@ -70,31 +70,36 @@ export function FreeGroupScheduleDialog() {
 
   let summary: ReactNode
   if (schedule.isLoading) {
-    summary = <Skeleton className='h-20 w-full' />
+    summary = (
+      <div className='space-y-3'>
+        <Skeleton className='h-16 w-full' />
+        <Skeleton className='h-16 w-full' />
+      </div>
+    )
   } else if (schedule.isError || !schedule.data) {
     summary = (
       <p className='text-muted-foreground text-sm'>{t('Unavailable')}</p>
     )
   } else {
     summary = (
-      <div className='grid gap-3 sm:grid-cols-2'>
+      <div className='grid grid-cols-2 gap-3 sm:grid-cols-1'>
         <div
           role='group'
           aria-label={t('Today')}
-          className='rounded-lg border px-3 py-2'
+          className='bg-muted/25 rounded-lg border px-3.5 py-2.5'
         >
           <p className='text-muted-foreground text-xs'>{t('Today')}</p>
-          <p className='mt-1 font-semibold'>
+          <p className='mt-1 truncate font-semibold'>
             {schedule.data.today_group || t('Not scheduled')}
           </p>
         </div>
         <div
           role='group'
           aria-label={t('Tomorrow')}
-          className='rounded-lg border px-3 py-2'
+          className='bg-muted/25 rounded-lg border px-3.5 py-2.5'
         >
           <p className='text-muted-foreground text-xs'>{t('Tomorrow')}</p>
-          <p className='mt-1 font-semibold'>
+          <p className='mt-1 truncate font-semibold'>
             {schedule.data.tomorrow_group || t('Not scheduled')}
           </p>
         </div>
@@ -105,19 +110,23 @@ export function FreeGroupScheduleDialog() {
   let selectedDetail: ReactNode
   if (selectedDay) {
     selectedDetail = (
-      <>
-        <span className='tabular-nums'>{selectedDay.date}</span>
-        <Badge variant='outline'>{selectedDay.group}</Badge>
-        <span className='text-muted-foreground text-xs'>
-          {t(sourceLabelKeys[selectedDay.source])}
-        </span>
-      </>
+      <div className='space-y-1.5'>
+        <p className='text-muted-foreground text-xs tabular-nums'>
+          {selectedDay.date}
+        </p>
+        <div className='flex flex-wrap items-center gap-2'>
+          <Badge variant='outline'>{selectedDay.group}</Badge>
+          <span className='text-muted-foreground text-xs'>
+            {t(sourceLabelKeys[selectedDay.source])}
+          </span>
+        </div>
+      </div>
     )
   } else if (schedule.isLoading) {
-    selectedDetail = <Skeleton className='h-5 w-40' />
+    selectedDetail = <Skeleton className='h-10 w-full' />
   } else {
     selectedDetail = (
-      <span className='text-muted-foreground'>
+      <span className='text-muted-foreground text-xs'>
         {t('Select a day to see its group.')}
       </span>
     )
@@ -129,7 +138,7 @@ export function FreeGroupScheduleDialog() {
         <CalendarDays className='size-4' aria-hidden='true' />
         {t('View schedule')}
       </DialogTrigger>
-      <DialogContent className='sm:max-w-lg'>
+      <DialogContent className='sm:max-w-xl'>
         <DialogHeader>
           <DialogTitle>{t('Free group schedule')}</DialogTitle>
           <DialogDescription>
@@ -137,24 +146,28 @@ export function FreeGroupScheduleDialog() {
           </DialogDescription>
         </DialogHeader>
 
-        {summary}
+        <div className='grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start'>
+          <Calendar
+            mode='single'
+            month={month}
+            onMonthChange={setMonth}
+            selected={selected}
+            onSelect={setSelected}
+            locale={calendarLocale}
+            className='mx-auto rounded-lg border'
+            modifiers={{ scheduled: scheduledDates }}
+            modifiersClassNames={{
+              scheduled:
+                'font-bold text-orange-700 dark:text-orange-300 [&_button]:bg-orange-500/10',
+            }}
+          />
 
-        <Calendar
-          mode='single'
-          month={month}
-          onMonthChange={setMonth}
-          selected={selected}
-          onSelect={setSelected}
-          locale={calendarLocale}
-          modifiers={{ scheduled: scheduledDates }}
-          modifiersClassNames={{
-            scheduled:
-              'font-bold text-orange-700 dark:text-orange-300 [&_button]:bg-orange-500/10',
-          }}
-        />
-
-        <div className='flex min-h-10 flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm'>
-          {selectedDetail}
+          <div className='flex min-w-0 flex-col gap-3'>
+            {summary}
+            <div className='flex min-h-14 items-center rounded-lg border px-3.5 py-2.5 text-sm'>
+              {selectedDetail}
+            </div>
+          </div>
         </div>
 
         <p className='text-muted-foreground text-xs'>

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Lock, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -22,7 +22,7 @@ import type { FreeGroupUsage } from '@/features/home/types'
 import { useSidebarModuleVisibility } from '@/hooks/use-sidebar-config'
 import { toIntlLocale } from '@/i18n/languages'
 import { getUserModels } from '@/lib/api'
-import { formatNumber } from '@/lib/format'
+import { formatCompactTokens, formatNumber, formatQuota } from '@/lib/format'
 import { ROLE } from '@/lib/roles'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
@@ -62,23 +62,108 @@ export function FreeQuotaDetails(props: {
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const personal = props.usage.user
-  const remaining =
-    personal && personal.limit > 0
-      ? Math.min(personal.remaining, props.usage.remaining)
+  const isLocked = Boolean(personal?.locked)
+  const hasCallLimits =
+    props.usage.daily_limit > 0 || (personal?.limit ?? 0) > 0
+  const hasTokenLimits =
+    (props.usage.daily_token_limit ?? 0) > 0 || (personal?.token_limit ?? 0) > 0
+  const remainingCalls = isLocked
+    ? 0
+    : personal && personal.limit > 0
+      ? props.usage.daily_limit > 0
+        ? Math.min(personal.remaining, props.usage.remaining)
+        : personal.remaining
       : props.usage.remaining
-  const rows = []
-  if (personal) {
-    rows.push({
-      label: t('Your calls today'),
-      used: personal.used,
-      limit: personal.limit,
-    })
+  const remainingTokens = isLocked
+    ? 0
+    : personal && (personal.token_limit ?? 0) > 0
+      ? (props.usage.daily_token_limit ?? 0) > 0
+        ? Math.min(
+            personal.tokens_remaining ?? 0,
+            props.usage.tokens_remaining ?? 0
+          )
+        : (personal.tokens_remaining ?? 0)
+      : (props.usage.tokens_remaining ?? 0)
+  const callsExhausted = hasCallLimits && remainingCalls <= 0
+  const tokensExhausted = hasTokenLimits && remainingTokens <= 0
+  const isExhausted = callsExhausted || tokensExhausted
+
+  const rows: Array<{
+    label: string
+    usedText: string
+    limitText: string
+    used: number
+    limit: number
+  }> = []
+  if (hasCallLimits) {
+    if (personal && !isLocked) {
+      rows.push({
+        label: t('Your calls today'),
+        used: personal.used,
+        limit: personal.limit,
+        usedText: formatNumber(personal.used, locale),
+        limitText: personal.limit
+          ? formatNumber(personal.limit, locale)
+          : t('Unlimited'),
+      })
+    }
+    if (props.usage.daily_limit > 0) {
+      rows.push({
+        label: t('Site total'),
+        used: props.usage.used,
+        limit: props.usage.daily_limit,
+        usedText: formatNumber(props.usage.used, locale),
+        limitText: formatNumber(props.usage.daily_limit, locale),
+      })
+    }
   }
-  rows.push({
-    label: t('Site total'),
-    used: props.usage.used,
-    limit: props.usage.daily_limit,
-  })
+  if (hasTokenLimits) {
+    if (personal && !isLocked) {
+      const userTokLimit = personal.token_limit ?? 0
+      const userTokUsed = personal.tokens_used ?? 0
+      rows.push({
+        label: t('Your tokens today'),
+        used: userTokUsed,
+        limit: userTokLimit,
+        usedText: formatCompactTokens(userTokUsed, locale),
+        limitText: userTokLimit
+          ? formatCompactTokens(userTokLimit, locale)
+          : t('Unlimited'),
+      })
+    }
+    if ((props.usage.daily_token_limit ?? 0) > 0) {
+      const siteTokLimit = props.usage.daily_token_limit ?? 0
+      const siteTokUsed = props.usage.tokens_used ?? 0
+      rows.push({
+        label: t('Site tokens today'),
+        used: siteTokUsed,
+        limit: siteTokLimit,
+        usedText: formatCompactTokens(siteTokUsed, locale),
+        limitText: formatCompactTokens(siteTokLimit, locale),
+      })
+    }
+  }
+
+  const paidRecharge = personal?.paid_recharge_quota
+  const nextTier = personal?.next_tier
+  const windowDays = props.usage.recharge_window_days ?? 0
+  const nextTierBenefit = nextTier
+    ? [
+        nextTier.daily_limit > 0
+          ? t('{{limit}} calls/day', {
+              limit: formatNumber(nextTier.daily_limit, locale),
+            })
+          : null,
+        (nextTier.daily_token_limit ?? 0) > 0
+          ? t('{{tokens}} tokens/day', {
+              tokens: formatCompactTokens(nextTier.daily_token_limit, locale),
+            })
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+
   return (
     <div className='space-y-4'>
       <div className='flex flex-wrap items-center justify-between gap-2'>
@@ -94,25 +179,101 @@ export function FreeQuotaDetails(props: {
             className='size-6'
             tooltip={t('Copy group name')}
           />
+          {personal?.has_active_subscription && (
+            <Badge
+              variant='outline'
+              className='border-primary/30 bg-primary/10 text-primary'
+            >
+              <Sparkles className='mr-1 size-3' />
+              {t('Subscriber bonus')}
+            </Badge>
+          )}
           <span className='text-sm font-medium'>
-            {remaining > 0
-              ? t('Remaining today: {{remaining}}', {
-                  remaining: formatNumber(remaining, locale),
-                })
-              : t('Daily limit reached')}
+            {isLocked ? (
+              <span className='inline-flex items-center gap-1 text-amber-600 dark:text-amber-400'>
+                <Lock className='size-3.5' />
+                {t('Locked')}
+              </span>
+            ) : isExhausted ? (
+              t('Daily limit reached')
+            ) : hasCallLimits ? (
+              t('Remaining today: {{remaining}}', {
+                remaining: formatNumber(remainingCalls, locale),
+              })
+            ) : (
+              t('Remaining tokens today: {{remaining}}', {
+                remaining: formatCompactTokens(remainingTokens, locale),
+              })
+            )}
           </span>
         </div>
         <div className='text-muted-foreground text-xs'>
           <ResetTime resetAt={props.start + FREE_QUOTA_DAY_MS} />
         </div>
       </div>
+
+      {nextTier && paidRecharge !== undefined && nextTierBenefit && (
+        <div
+          className={
+            isLocked
+              ? 'space-y-1.5 rounded-lg border border-amber-500/35 bg-amber-500/[0.06] px-3 py-2.5 text-xs'
+              : 'bg-muted/30 space-y-1.5 rounded-lg border px-3 py-2 text-xs'
+          }
+        >
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <span className='text-muted-foreground'>
+              {isLocked
+                ? windowDays > 0
+                  ? t(
+                      'Recharge {{remaining}} more in {{days}} days to unlock {{benefit}}',
+                      {
+                        remaining: formatQuota(nextTier.remaining_quota),
+                        days: windowDays,
+                        benefit: nextTierBenefit,
+                      }
+                    )
+                  : t('Recharge {{remaining}} more to unlock {{benefit}}', {
+                      remaining: formatQuota(nextTier.remaining_quota),
+                      benefit: nextTierBenefit,
+                    })
+                : windowDays > 0
+                  ? t(
+                      'Recharge {{remaining}} more in {{days}} days to upgrade to {{benefit}}',
+                      {
+                        remaining: formatQuota(nextTier.remaining_quota),
+                        days: windowDays,
+                        benefit: nextTierBenefit,
+                      }
+                    )
+                  : t('Recharge {{remaining}} more to upgrade to {{benefit}}', {
+                      remaining: formatQuota(nextTier.remaining_quota),
+                      benefit: nextTierBenefit,
+                    })}
+            </span>
+            <span className='font-medium tabular-nums'>
+              {formatQuota(paidRecharge)} /{' '}
+              {formatQuota(nextTier.min_recharge_quota)}
+            </span>
+          </div>
+          {nextTier.min_recharge_quota > 0 && (
+            <Progress
+              aria-label={t('Recharge progress')}
+              value={Math.min(
+                100,
+                (100 * paidRecharge) / nextTier.min_recharge_quota
+              )}
+              className='[&_[data-slot=progress-track]]:h-1.5'
+            />
+          )}
+        </div>
+      )}
+
       {rows.map((row) => (
         <div key={row.label} className='space-y-1.5'>
           <div className='flex flex-wrap justify-between gap-2 text-xs'>
             <span className='text-muted-foreground'>{row.label}</span>
             <span className='font-medium tabular-nums'>
-              {formatNumber(row.used, locale)} /{' '}
-              {row.limit ? formatNumber(row.limit, locale) : t('Unlimited')}
+              {row.usedText} / {row.limitText}
             </span>
           </div>
           {row.limit > 0 && (
@@ -124,7 +285,7 @@ export function FreeQuotaDetails(props: {
           )}
         </div>
       ))}
-      {remaining <= 0 && (
+      {!isLocked && isExhausted && (
         <p className='text-muted-foreground text-xs' role='status'>
           {t(
             'Wait for the daily reset or select another group on the API Keys page. Other groups may charge for requests.'
@@ -181,7 +342,19 @@ export function FreeQuotaPanel(props: { userId: number }) {
       loading={query.isLoading}
       height='h-44'
       headerActions={
-        data && !query.isError ? <FreeGroupScheduleDialog /> : undefined
+        data && !query.isError ? (
+          <div className='flex items-center gap-1.5'>
+            <FreeGroupScheduleDialog />
+            <Button
+              variant='ghost'
+              size='sm'
+              className='h-7 px-2 text-xs'
+              render={<Link to='/entertainment/free-eggs' />}
+            >
+              {t('Free Eggs')}
+            </Button>
+          </div>
+        ) : undefined
       }
       className='min-w-0'
     >
@@ -230,6 +403,11 @@ export function FreeQuotaPanel(props: { userId: number }) {
                   ))}
               </PopoverContent>
             </Popover>
+            {data.usage.user?.locked && visible('/wallet') && (
+              <Button size='sm' render={<Link to='/wallet' />}>
+                {t('Recharge')}
+              </Button>
+            )}
             {visible('/keys') && (
               <Button variant='outline' size='sm' render={<Link to='/keys' />}>
                 {t('API Keys')}
