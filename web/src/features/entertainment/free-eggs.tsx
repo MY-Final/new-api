@@ -16,7 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useQuery } from '@tanstack/react-query'
+import {
+  useIsFetching,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import {
   Clock,
@@ -25,6 +29,7 @@ import {
   Key,
   Layers,
   Lock,
+  RefreshCw,
   Settings,
   Sparkles,
   Users,
@@ -107,20 +112,25 @@ function MyFreeEggsView(props: {
     (usage.daily_token_limit ?? 0) > 0 || (personal?.token_limit ?? 0) > 0
   const tokenPrimary = !hasCallLimits && hasTokenLimits
 
-  const remainingCalls = isLocked
-    ? 0
-    : personal && personal.limit > 0
-      ? usage.daily_limit > 0
+  let remainingCalls = usage.remaining
+  if (isLocked) {
+    remainingCalls = 0
+  } else if (personal && personal.limit > 0) {
+    remainingCalls =
+      usage.daily_limit > 0
         ? Math.min(personal.remaining, usage.remaining)
         : personal.remaining
-      : usage.remaining
-  const remainingTokens = isLocked
-    ? 0
-    : personal && (personal.token_limit ?? 0) > 0
-      ? (usage.daily_token_limit ?? 0) > 0
+  }
+
+  let remainingTokens = usage.tokens_remaining ?? 0
+  if (isLocked) {
+    remainingTokens = 0
+  } else if (personal && (personal.token_limit ?? 0) > 0) {
+    remainingTokens =
+      (usage.daily_token_limit ?? 0) > 0
         ? Math.min(personal.tokens_remaining ?? 0, usage.tokens_remaining ?? 0)
         : (personal.tokens_remaining ?? 0)
-      : (usage.tokens_remaining ?? 0)
+  }
 
   const models = useQuery({
     queryKey: ['free-group-models', props.userId, usage.group],
@@ -163,11 +173,14 @@ function MyFreeEggsView(props: {
     return best
   }, null)
 
-  const primaryPersonalRemaining = isLocked
-    ? t('Locked')
-    : tokenPrimary
-      ? formatCompactTokens(remainingTokens, locale)
-      : formatNumber(remainingCalls, locale)
+  let primaryPersonalRemaining: string
+  if (isLocked) {
+    primaryPersonalRemaining = t('Locked')
+  } else if (tokenPrimary) {
+    primaryPersonalRemaining = formatCompactTokens(remainingTokens, locale)
+  } else {
+    primaryPersonalRemaining = formatNumber(remainingCalls, locale)
+  }
   const primaryPersonalUsed = tokenPrimary
     ? formatCompactTokens(personal?.tokens_used ?? 0, locale)
     : formatNumber(personal?.used ?? 0, locale)
@@ -177,13 +190,16 @@ function MyFreeEggsView(props: {
   const primaryPersonalUsedNum = tokenPrimary
     ? (personal?.tokens_used ?? 0)
     : (personal?.used ?? 0)
-  const primaryPersonalLimit = isLocked
-    ? '0'
-    : primaryPersonalLimitNum > 0
-      ? tokenPrimary
-        ? formatCompactTokens(primaryPersonalLimitNum, locale)
-        : formatNumber(primaryPersonalLimitNum, locale)
-      : t('Unlimited')
+  let primaryPersonalLimit: string
+  if (isLocked) {
+    primaryPersonalLimit = '0'
+  } else if (primaryPersonalLimitNum > 0) {
+    primaryPersonalLimit = tokenPrimary
+      ? formatCompactTokens(primaryPersonalLimitNum, locale)
+      : formatNumber(primaryPersonalLimitNum, locale)
+  } else {
+    primaryPersonalLimit = t('Unlimited')
+  }
 
   const primarySiteRemaining = tokenPrimary
     ? formatCompactTokens(usage.tokens_remaining ?? 0, locale)
@@ -202,6 +218,33 @@ function MyFreeEggsView(props: {
   const nextTierBenefit = nextTier
     ? formatBenefit(nextTier.daily_limit, nextTier.daily_token_limit)
     : ''
+  let nextTierPrompt = ''
+  if (nextTier && nextTierBenefit) {
+    const remaining = formatQuota(nextTier.remaining_quota)
+    if (isLocked) {
+      nextTierPrompt =
+        windowDays > 0
+          ? t(
+              'Recharge {{remaining}} more in {{days}} days to unlock {{benefit}}',
+              { remaining, days: windowDays, benefit: nextTierBenefit }
+            )
+          : t('Recharge {{remaining}} more to unlock {{benefit}}', {
+              remaining,
+              benefit: nextTierBenefit,
+            })
+    } else {
+      nextTierPrompt =
+        windowDays > 0
+          ? t(
+              'Recharge {{remaining}} more in {{days}} days to upgrade to {{benefit}}',
+              { remaining, days: windowDays, benefit: nextTierBenefit }
+            )
+          : t('Recharge {{remaining}} more to upgrade to {{benefit}}', {
+              remaining,
+              benefit: nextTierBenefit,
+            })
+    }
+  }
 
   return (
     <div className='space-y-5'>
@@ -419,39 +462,7 @@ function MyFreeEggsView(props: {
                 >
                   <div className='flex flex-wrap items-center justify-between gap-2'>
                     <span className='text-muted-foreground'>
-                      {isLocked
-                        ? windowDays > 0
-                          ? t(
-                              'Recharge {{remaining}} more in {{days}} days to unlock {{benefit}}',
-                              {
-                                remaining: formatQuota(nextTier.remaining_quota),
-                                days: windowDays,
-                                benefit: nextTierBenefit,
-                              }
-                            )
-                          : t(
-                              'Recharge {{remaining}} more to unlock {{benefit}}',
-                              {
-                                remaining: formatQuota(nextTier.remaining_quota),
-                                benefit: nextTierBenefit,
-                              }
-                            )
-                        : windowDays > 0
-                          ? t(
-                              'Recharge {{remaining}} more in {{days}} days to upgrade to {{benefit}}',
-                              {
-                                remaining: formatQuota(nextTier.remaining_quota),
-                                days: windowDays,
-                                benefit: nextTierBenefit,
-                              }
-                            )
-                          : t(
-                              'Recharge {{remaining}} more to upgrade to {{benefit}}',
-                              {
-                                remaining: formatQuota(nextTier.remaining_quota),
-                                benefit: nextTierBenefit,
-                              }
-                            )}
+                      {nextTierPrompt}
                     </span>
                     <span className='font-medium tabular-nums'>
                       {formatQuota(paidRecharge)} /{' '}
@@ -622,10 +633,13 @@ function MyFreeEggsView(props: {
 
 export function FreeEggsPage() {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.auth.user)
   const isAdmin = (user?.role ?? 0) >= ROLE.ADMIN
   const isSuperAdmin = (user?.role ?? 0) >= ROLE.SUPER_ADMIN
   const [tab, setTab] = useState<'personal' | 'site'>('personal')
+  const siteFetching = useIsFetching({ queryKey: ['free-group', 'users'] })
+  const modelsFetching = useIsFetching({ queryKey: ['free-group-models'] })
 
   const query = useQuery({
     queryKey: ['free-eggs', 'usage', user?.id ?? 0],
@@ -641,6 +655,22 @@ export function FreeEggsPage() {
     staleTime: 0,
     retry: false,
   })
+
+  const isRefreshing =
+    tab === 'site' && isAdmin
+      ? siteFetching > 0
+      : query.isFetching || modelsFetching > 0
+
+  const handleRefresh = () => {
+    if (tab === 'site' && isAdmin) {
+      void queryClient.refetchQueries({ queryKey: ['free-group', 'users'] })
+      return
+    }
+    void query.refetch()
+    void queryClient.refetchQueries({
+      queryKey: ['free-group-models', user?.id ?? 0],
+    })
+  }
 
   return (
     <Main className='overflow-y-auto'>
@@ -662,6 +692,18 @@ export function FreeEggsPage() {
             </div>
           </div>
           <div className='flex flex-wrap items-center gap-2'>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              disabled={isRefreshing}
+              onClick={handleRefresh}
+            >
+              <RefreshCw
+                className={cn('mr-1.5 size-3.5', isRefreshing && 'animate-spin')}
+              />
+              {t('Refresh')}
+            </Button>
             {query.data?.usage.enabled && <FreeGroupScheduleDialog />}
             {isSuperAdmin && (
               <Button
@@ -735,7 +777,7 @@ export function FreeEggsPage() {
             </TabsContent>
 
             <TabsContent value='site' className='mt-0'>
-              <AdminFreeGroupUsage />
+              <AdminFreeGroupUsage showRefresh={false} />
             </TabsContent>
           </Tabs>
         ) : (

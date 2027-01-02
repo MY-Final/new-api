@@ -74,11 +74,43 @@ func GetFreeGroupUserUsage(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	hasTierRules := len(setting.RechargeTiers) > 0 || setting.SubscriberDailyLimit > 0 || setting.SubscriberDailyTokenLimit > 0
+	if day == today && setting.Enabled && len(items) > 0 {
+		userIDs := make([]int, len(items))
+		for i := range items {
+			userIDs[i] = items[i].UserID
+		}
+		entitlements, err := model.ResolveFreeGroupUserEntitlements(setting, userIDs, time.Now())
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		for i := range items {
+			ent := entitlements[items[i].UserID]
+			items[i].Limit = ent.EffectiveLimit
+			if !ent.Locked && ent.EffectiveLimit > 0 {
+				items[i].Remaining = max(ent.EffectiveLimit-items[i].Count, 0)
+			}
+			items[i].TokenLimit = ent.EffectiveTokenLimit
+			if !ent.Locked && ent.EffectiveTokenLimit > 0 {
+				items[i].TokensRemaining = max(ent.EffectiveTokenLimit-items[i].Tokens, 0)
+			}
+			items[i].Locked = ent.Locked
+			items[i].TierMinRechargeQuota = ent.MatchedTierThreshold
+			items[i].HasActiveSubscription = ent.HasActiveSubscription
+			items[i].SubscriberApplied = ent.SubscriberApplied
+			if len(setting.RechargeTiers) > 0 {
+				paid := ent.PaidRechargeQuota
+				items[i].PaidRechargeQuota = &paid
+			}
+		}
+	}
 	common.ApiSuccess(c, gin.H{
 		"day": day, "today": today, "enabled": setting.Enabled, "group": setting.Group,
 		"daily_limit": setting.DailyLimit, "user_limit": setting.UserLimit,
 		"daily_token_limit": setting.DailyTokenLimit, "user_token_limit": setting.UserTokenLimit,
-		"used": used, "tokens_used": tokensUsed, "items": items, "total": total,
+		"has_tier_rules": hasTierRules,
+		"used":           used, "tokens_used": tokensUsed, "items": items, "total": total,
 	})
 }
 

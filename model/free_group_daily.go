@@ -252,12 +252,21 @@ func freeGroupDailyStats(now time.Time, userID int) (int64, int64, error) {
 }
 
 type FreeGroupUserUsage struct {
-	UserID         int    `json:"user_id"`
-	Username       string `json:"username"`
-	Count          int64  `json:"count"`
-	Tokens         int64  `json:"tokens"`
-	RejectedCount  int64  `json:"rejected_count"`
-	LastRejectedAt int64  `json:"last_rejected_at"`
+	UserID                int    `json:"user_id"`
+	Username              string `json:"username"`
+	Count                 int64  `json:"count"`
+	Tokens                int64  `json:"tokens"`
+	RejectedCount         int64  `json:"rejected_count"`
+	LastRejectedAt        int64  `json:"last_rejected_at"`
+	Limit                 int64  `json:"limit,omitempty"`
+	Remaining             int64  `json:"remaining,omitempty"`
+	TokenLimit            int64  `json:"token_limit,omitempty"`
+	TokensRemaining       int64  `json:"tokens_remaining,omitempty"`
+	Locked                bool   `json:"locked,omitempty"`
+	PaidRechargeQuota     *int64 `json:"paid_recharge_quota,omitempty"`
+	TierMinRechargeQuota  *int64 `json:"tier_min_recharge_quota,omitempty"`
+	HasActiveSubscription bool   `json:"has_active_subscription,omitempty"`
+	SubscriberApplied     bool   `json:"subscriber_applied,omitempty"`
 }
 
 // ListFreeGroupUserUsage returns the same reserved calls used by the limiter.
@@ -307,8 +316,10 @@ type FreeGroupUserEntitlement struct {
 	EffectiveTokenLimit       int64
 	Locked                    bool
 	PaidRechargeQuota         int64
+	MatchedTierThreshold      *int64
 	RechargeWindowDays        int
 	HasActiveSubscription     bool
+	SubscriberApplied         bool
 	SubscriberDailyLimit      int64
 	SubscriberDailyTokenLimit int64
 	NextTier                  *FreeGroupNextTier
@@ -328,44 +339,42 @@ func UserHasActiveSubscription(userID int, nowUnix int64) (bool, error) {
 	return count > 0, err
 }
 
-// ResolveFreeGroupUserEntitlement computes a user's effective daily free-group
-// call and token limits from configured recharge tiers and optional
-// active-subscription entitlement. When neither recharge tiers nor subscriber
-// limits are configured, it falls back directly to setting.UserLimit /
-// setting.UserTokenLimit with no extra DB queries.
-func ResolveFreeGroupUserEntitlement(setting FreeGroupSetting, userID int, now time.Time) (FreeGroupUserEntitlement, error) {
+// UserHasActiveSubscriptionMap returns which users in userIDs currently hold
+// an active, unexpired subscription.
+func UserHasActiveSubscriptionMap(userIDs []int, nowUnix int64) (map[int]bool, error) {
+	active := make(map[int]bool, len(userIDs))
+	if DB == nil || len(userIDs) == 0 {
+		return active, nil
+	}
+	var ids []int
+	err := DB.Model(&UserSubscription{}).
+		Distinct("user_id").
+		Where("user_id IN ? AND status = ? AND (end_time = 0 OR end_time > ?)", userIDs, "active", nowUnix).
+		Pluck("user_id", &ids).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		active[id] = true
+	}
+	return active, nil
+}
+
+func computeFreeGroupUserEntitlement(setting FreeGroupSetting, paid int64, hasSub bool) FreeGroupUserEntitlement {
 	if len(setting.RechargeTiers) == 0 && setting.SubscriberDailyLimit <= 0 && setting.SubscriberDailyTokenLimit <= 0 {
 		return FreeGroupUserEntitlement{
 			EffectiveLimit:      setting.UserLimit,
 			EffectiveTokenLimit: setting.UserTokenLimit,
-		}, nil
+		}
 	}
 
 	entitlement := FreeGroupUserEntitlement{
 		HasTierRules:              true,
+		PaidRechargeQuota:         paid,
 		RechargeWindowDays:        setting.RechargeWindowDays,
+		HasActiveSubscription:     hasSub,
 		SubscriberDailyLimit:      setting.SubscriberDailyLimit,
 		SubscriberDailyTokenLimit: setting.SubscriberDailyTokenLimit,
-	}
-
-	if len(setting.RechargeTiers) > 0 {
-		var sinceUnix int64
-		if setting.RechargeWindowDays > 0 {
-			sinceUnix = now.Unix() - int64(setting.RechargeWindowDays)*86400
-		}
-		paid, err := UserPaidRechargeQuota(userID, sinceUnix)
-		if err != nil {
-			return entitlement, err
-		}
-		entitlement.PaidRechargeQuota = paid
-	}
-
-	if setting.SubscriberDailyLimit > 0 || setting.SubscriberDailyTokenLimit > 0 {
-		hasSub, err := UserHasActiveSubscription(userID, now.Unix())
-		if err != nil {
-			return entitlement, err
-		}
-		entitlement.HasActiveSubscription = hasSub
 	}
 
 	if len(setting.RechargeTiers) > 0 {
@@ -378,14 +387,20 @@ func ResolveFreeGroupUserEntitlement(setting FreeGroupSetting, userID int, now t
 				tierTokenLimit = tier.DailyTokenLimit
 			}
 		}
+		if bestThreshold >= 0 {
+			threshold := bestThreshold
+			entitlement.MatchedTierThreshold = &threshold
+		}
 		entitlement.EffectiveLimit = tierLimit
 		entitlement.EffectiveTokenLimit = tierTokenLimit
 		if entitlement.HasActiveSubscription {
 			if setting.SubscriberDailyLimit > entitlement.EffectiveLimit {
 				entitlement.EffectiveLimit = setting.SubscriberDailyLimit
+				entitlement.SubscriberApplied = true
 			}
 			if setting.SubscriberDailyTokenLimit > entitlement.EffectiveTokenLimit {
 				entitlement.EffectiveTokenLimit = setting.SubscriberDailyTokenLimit
+				entitlement.SubscriberApplied = true
 			}
 		}
 		entitlement.Locked = entitlement.EffectiveLimit == 0 && entitlement.EffectiveTokenLimit == 0
@@ -395,9 +410,11 @@ func ResolveFreeGroupUserEntitlement(setting FreeGroupSetting, userID int, now t
 		if entitlement.HasActiveSubscription {
 			if entitlement.EffectiveLimit > 0 && setting.SubscriberDailyLimit > entitlement.EffectiveLimit {
 				entitlement.EffectiveLimit = setting.SubscriberDailyLimit
+				entitlement.SubscriberApplied = true
 			}
 			if entitlement.EffectiveTokenLimit > 0 && setting.SubscriberDailyTokenLimit > entitlement.EffectiveTokenLimit {
 				entitlement.EffectiveTokenLimit = setting.SubscriberDailyTokenLimit
+				entitlement.SubscriberApplied = true
 			}
 		}
 	}
@@ -417,7 +434,85 @@ func ResolveFreeGroupUserEntitlement(setting FreeGroupSetting, userID int, now t
 		}
 	}
 
-	return entitlement, nil
+	return entitlement
+}
+
+// ResolveFreeGroupUserEntitlement computes a user's effective daily free-group
+// call and token limits from configured recharge tiers and optional
+// active-subscription entitlement. When neither recharge tiers nor subscriber
+// limits are configured, it falls back directly to setting.UserLimit /
+// setting.UserTokenLimit with no extra DB queries.
+func ResolveFreeGroupUserEntitlement(setting FreeGroupSetting, userID int, now time.Time) (FreeGroupUserEntitlement, error) {
+	if len(setting.RechargeTiers) == 0 && setting.SubscriberDailyLimit <= 0 && setting.SubscriberDailyTokenLimit <= 0 {
+		return computeFreeGroupUserEntitlement(setting, 0, false), nil
+	}
+
+	var paid int64
+	if len(setting.RechargeTiers) > 0 {
+		var sinceUnix int64
+		if setting.RechargeWindowDays > 0 {
+			sinceUnix = now.Unix() - int64(setting.RechargeWindowDays)*86400
+		}
+		var err error
+		paid, err = UserPaidRechargeQuota(userID, sinceUnix)
+		if err != nil {
+			return FreeGroupUserEntitlement{}, err
+		}
+	}
+
+	var hasSub bool
+	if setting.SubscriberDailyLimit > 0 || setting.SubscriberDailyTokenLimit > 0 {
+		var err error
+		hasSub, err = UserHasActiveSubscription(userID, now.Unix())
+		if err != nil {
+			return FreeGroupUserEntitlement{}, err
+		}
+	}
+
+	return computeFreeGroupUserEntitlement(setting, paid, hasSub), nil
+}
+
+// ResolveFreeGroupUserEntitlements resolves effective daily entitlements for a
+// batch of users using constant-count database queries.
+func ResolveFreeGroupUserEntitlements(setting FreeGroupSetting, userIDs []int, now time.Time) (map[int]FreeGroupUserEntitlement, error) {
+	result := make(map[int]FreeGroupUserEntitlement, len(userIDs))
+	if len(userIDs) == 0 {
+		return result, nil
+	}
+	if len(setting.RechargeTiers) == 0 && setting.SubscriberDailyLimit <= 0 && setting.SubscriberDailyTokenLimit <= 0 {
+		base := computeFreeGroupUserEntitlement(setting, 0, false)
+		for _, id := range userIDs {
+			result[id] = base
+		}
+		return result, nil
+	}
+
+	var paidMap map[int]int64
+	if len(setting.RechargeTiers) > 0 {
+		var sinceUnix int64
+		if setting.RechargeWindowDays > 0 {
+			sinceUnix = now.Unix() - int64(setting.RechargeWindowDays)*86400
+		}
+		var err error
+		paidMap, err = UserPaidRechargeQuotaMap(userIDs, sinceUnix)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	var subMap map[int]bool
+	if setting.SubscriberDailyLimit > 0 || setting.SubscriberDailyTokenLimit > 0 {
+		var err error
+		subMap, err = UserHasActiveSubscriptionMap(userIDs, now.Unix())
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	for _, id := range userIDs {
+		result[id] = computeFreeGroupUserEntitlement(setting, paidMap[id], subMap[id])
+	}
+	return result, nil
 }
 
 // ReserveFreeGroupDailyCall atomically reserves one call from both call limits.

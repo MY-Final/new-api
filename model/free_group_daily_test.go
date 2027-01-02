@@ -276,4 +276,18 @@ func TestResolveFreeGroupUserEntitlementTiersWindowAndSubscription(t *testing.T)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, siteCount)
 	assert.EqualValues(t, 1_000_000, siteTokens)
+
+	// 6. Batch resolution matches single-user resolution across locked, tiered, and subscriber users.
+	setting.RechargeWindowDays = 30
+	batch, err := ResolveFreeGroupUserEntitlements(setting, []int{10, 99}, now)
+	require.NoError(t, err)
+	require.Len(t, batch, 2)
+	assert.False(t, batch[10].Locked)
+	assert.True(t, batch[10].SubscriberApplied)
+	require.NotNil(t, batch[10].MatchedTierThreshold)
+	assert.Equal(t, int64(5_000_000), *batch[10].MatchedTierThreshold)
+	assert.Equal(t, int64(50), batch[10].EffectiveLimit)
+	assert.True(t, batch[99].Locked)
+	assert.Nil(t, batch[99].MatchedTierThreshold)
+	assert.Zero(t, batch[99].EffectiveLimit)
 }

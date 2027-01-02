@@ -80,9 +80,17 @@ describe('free group usage', () => {
       }))
     const client = renderUsage()
     expect(await screen.findByText('alice')).toBeVisible()
-    expect(screen.getByText('Remaining today')).toBeVisible()
+    expect(screen.getAllByText('Remaining today').length).toBeGreaterThanOrEqual(
+      1
+    )
+    expect(
+      screen.getByRole('columnheader', { name: 'Remaining today' })
+    ).toBeVisible()
     expect(
       within(screen.getByRole('row', { name: /alice/ })).getByText('4')
+    ).toBeVisible()
+    expect(
+      within(screen.getByRole('row', { name: /alice/ })).getByText('1')
     ).toBeVisible()
     expect(
       within(screen.getByRole('row', { name: /alice/ })).getByText('3')
@@ -137,6 +145,64 @@ describe('free group usage', () => {
     ).toBeVisible()
     expect(screen.queryByText('Daily limit')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Date')).toHaveValue('2026-11-06')
+    client.clear()
+  })
+
+  it('refetches when clicking Refresh and shows per-user tier, remaining, and token limits', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          day: '2026-11-07',
+          today: '2026-11-07',
+          enabled: true,
+          group: 'free',
+          daily_limit: 0,
+          user_limit: 0,
+          daily_token_limit: 100_000_000,
+          user_token_limit: 0,
+          has_tier_rules: true,
+          used: 2,
+          tokens_used: 500_000,
+          total: 2,
+          items: [
+            {
+              user_id: 9,
+              username: 'carol',
+              count: 2,
+              tokens: 500_000,
+              rejected_count: 1,
+              last_rejected_at: 1794009600,
+              token_limit: 10_000_000,
+              tokens_remaining: 9_500_000,
+              paid_recharge_quota: 5_000_000,
+              tier_min_recharge_quota: 5_000_000,
+            },
+            {
+              user_id: 10,
+              username: 'dave',
+              count: 0,
+              tokens: 0,
+              rejected_count: 5,
+              last_rejected_at: 1794009600,
+              locked: true,
+              paid_recharge_quota: 0,
+            },
+          ],
+        },
+      },
+    })
+    const client = renderUsage()
+    expect(await screen.findByText('carol')).toBeVisible()
+    expect(screen.getByText('Current tier')).toBeVisible()
+    const carolRow = screen.getByRole('row', { name: /carol/ })
+    expect(within(carolRow).getByText(/9\.5M/)).toBeVisible()
+    expect(within(carolRow).getByText(/10M/)).toBeVisible()
+    const daveRow = screen.getByRole('row', { name: /dave/ })
+    expect(within(daveRow).getAllByText('Locked')).toHaveLength(2)
+    const callsBefore = get.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(callsBefore))
     client.clear()
   })
 })

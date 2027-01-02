@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { CalendarDays, Hash, Hourglass } from 'lucide-react'
+import { CalendarDays, Hash, Hourglass, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,17 +26,20 @@ import {
   StaticDataTable,
 } from '@/components/data-table'
 import { ErrorState } from '@/components/error-state'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { StatCard } from '@/features/dashboard/components/ui/stat-card'
 import { useDebounce } from '@/hooks/use-debounce'
 import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
-import { formatCompactTokens, formatNumber } from '@/lib/format'
+import { formatCompactTokens, formatNumber, formatQuota } from '@/lib/format'
 import {
   createServerError,
   requireServerSuccess,
 } from '@/lib/server-error-message'
+import { cn } from '@/lib/utils'
 
 type UserUsage = {
   user_id: number
@@ -45,6 +48,15 @@ type UserUsage = {
   tokens?: number
   rejected_count: number
   last_rejected_at: number
+  limit?: number
+  remaining?: number
+  token_limit?: number
+  tokens_remaining?: number
+  locked?: boolean
+  paid_recharge_quota?: number
+  tier_min_recharge_quota?: number
+  has_active_subscription?: boolean
+  subscriber_applied?: boolean
 }
 type Usage = {
   day: string
@@ -55,13 +67,18 @@ type Usage = {
   user_limit: number
   daily_token_limit?: number
   user_token_limit?: number
+  has_tier_rules?: boolean
   used: number
   tokens_used?: number
   items: UserUsage[]
   total: number
 }
 
-export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
+export function FreeGroupUsage(props: {
+  refetchInterval?: number | false
+  showRefresh?: boolean
+}) {
+  const { showRefresh = true } = props
   const { t, i18n } = useTranslation()
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const [day, setDay] = useState('')
@@ -94,7 +111,170 @@ export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
   })
   const usage = query.data
   const isToday = usage?.day === usage?.today
+  const tokenOnly = Boolean(
+    usage && usage.daily_limit === 0 && (usage.daily_token_limit ?? 0) > 0
+  )
   const number = (value: number) => formatNumber(value, locale)
+
+  const resolveRowAllowance = (row: UserUsage) => {
+    const hasRowEntitlement =
+      row.locked !== undefined ||
+      row.limit !== undefined ||
+      row.token_limit !== undefined ||
+      row.paid_recharge_quota !== undefined ||
+      row.tier_min_recharge_quota !== undefined
+    const callLimit = hasRowEntitlement
+      ? (row.limit ?? 0)
+      : (usage?.user_limit ?? 0)
+    const tokenLimit = hasRowEntitlement
+      ? (row.token_limit ?? 0)
+      : (usage?.user_token_limit ?? 0)
+    const remainingCalls =
+      row.remaining ?? Math.max(callLimit - row.count, 0)
+    const remainingTokens =
+      row.tokens_remaining ?? Math.max(tokenLimit - (row.tokens ?? 0), 0)
+    return { callLimit, tokenLimit, remainingCalls, remainingTokens }
+  }
+
+  const renderTierCell = (row: UserUsage) => {
+    const paidHint =
+      row.paid_recharge_quota !== undefined ? (
+        <div className='text-muted-foreground mt-0.5 text-[11px] tabular-nums'>
+          {t('Paid')}: {formatQuota(row.paid_recharge_quota)}
+        </div>
+      ) : null
+
+    if (row.locked) {
+      return (
+        <div>
+          <Badge
+            variant='outline'
+            className='border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+          >
+            {t('Locked')}
+          </Badge>
+          {paidHint}
+        </div>
+      )
+    }
+    if (row.subscriber_applied) {
+      return (
+        <div>
+          <Badge
+            variant='outline'
+            className='border-primary/30 bg-primary/10 text-primary'
+          >
+            {t('Subscriber bonus')}
+          </Badge>
+          {paidHint}
+        </div>
+      )
+    }
+    if (row.tier_min_recharge_quota !== undefined) {
+      return (
+        <div>
+          <Badge variant='secondary'>
+            {row.tier_min_recharge_quota === 0
+              ? t('No recharge required')
+              : t('Paid ≥ {{amount}}', {
+                  amount: formatQuota(row.tier_min_recharge_quota),
+                })}
+          </Badge>
+          {paidHint}
+        </div>
+      )
+    }
+    return <Badge variant='outline'>{t('Default')}</Badge>
+  }
+
+  const renderRemainingCell = (row: UserUsage) => {
+    if (row.locked) {
+      return (
+        <span className='font-medium text-amber-600 dark:text-amber-400'>
+          {t('Locked')}
+        </span>
+      )
+    }
+    const { callLimit, tokenLimit, remainingCalls, remainingTokens } =
+      resolveRowAllowance(row)
+    if (tokenOnly) {
+      if (tokenLimit <= 0) {
+        return <span className='text-muted-foreground'>{t('Unlimited')}</span>
+      }
+      return (
+        <span
+          className={cn(
+            'font-medium tabular-nums',
+            remainingTokens === 0 && 'text-destructive'
+          )}
+        >
+          {formatCompactTokens(remainingTokens, locale)}
+        </span>
+      )
+    }
+    if (callLimit > 0 && tokenLimit > 0) {
+      return (
+        <span
+          className={cn(
+            'font-medium tabular-nums',
+            (remainingCalls === 0 || remainingTokens === 0) &&
+              'text-destructive'
+          )}
+        >
+          {number(remainingCalls)} ·{' '}
+          {formatCompactTokens(remainingTokens, locale)}
+        </span>
+      )
+    }
+    if (callLimit > 0) {
+      return (
+        <span
+          className={cn(
+            'font-medium tabular-nums',
+            remainingCalls === 0 && 'text-destructive'
+          )}
+        >
+          {number(remainingCalls)}
+        </span>
+      )
+    }
+    if (tokenLimit > 0) {
+      return (
+        <span
+          className={cn(
+            'font-medium tabular-nums',
+            remainingTokens === 0 && 'text-destructive'
+          )}
+        >
+          {formatCompactTokens(remainingTokens, locale)}
+        </span>
+      )
+    }
+    return <span className='text-muted-foreground'>{t('Unlimited')}</span>
+  }
+
+  const renderLimitCell = (row: UserUsage) => {
+    if (row.locked) {
+      return '0'
+    }
+    const { callLimit, tokenLimit } = resolveRowAllowance(row)
+    if (tokenOnly) {
+      return tokenLimit > 0
+        ? formatCompactTokens(tokenLimit, locale)
+        : t('Unlimited')
+    }
+    if (callLimit > 0 && tokenLimit > 0) {
+      return `${number(callLimit)} · ${formatCompactTokens(tokenLimit, locale)}`
+    }
+    if (callLimit > 0) {
+      return number(callLimit)
+    }
+    if (tokenLimit > 0) {
+      return formatCompactTokens(tokenLimit, locale)
+    }
+    return t('Unlimited')
+  }
+
   const columns = [
     {
       id: 'user_id',
@@ -106,6 +286,15 @@ export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
       header: t('Username'),
       cell: (row: UserUsage) => row.username || `#${row.user_id}`,
     },
+    ...(isToday && usage?.enabled && usage.has_tier_rules
+      ? [
+          {
+            id: 'tier',
+            header: t('Current tier'),
+            cell: renderTierCell,
+          },
+        ]
+      : []),
     {
       id: 'count',
       header: t('Calls used'),
@@ -118,6 +307,20 @@ export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
             header: t('Tokens used'),
             cell: (row: UserUsage) =>
               formatCompactTokens(row.tokens ?? 0, locale),
+          },
+        ]
+      : []),
+    ...(isToday && usage?.enabled
+      ? [
+          {
+            id: 'remaining',
+            header: t('Remaining today'),
+            cell: renderRemainingCell,
+          },
+          {
+            id: 'limit',
+            header: t('Daily limit per user'),
+            cell: renderLimitCell,
           },
         ]
       : []),
@@ -138,16 +341,6 @@ export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
             }).format(row.last_rejected_at * 1000)
           : '—',
     },
-    ...(isToday && usage?.enabled
-      ? [
-          {
-            id: 'limit',
-            header: t('Daily limit per user'),
-            cell: () =>
-              usage.user_limit > 0 ? number(usage.user_limit) : t('Unlimited'),
-          },
-        ]
-      : []),
   ]
 
   return (
@@ -176,6 +369,20 @@ export function FreeGroupUsage(props: { refetchInterval?: number | false }) {
           }}
           className='w-full sm:w-64'
         />
+        {showRefresh && (
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            <RefreshCw
+              className={cn('mr-1.5 size-3.5', query.isFetching && 'animate-spin')}
+            />
+            {t('Refresh')}
+          </Button>
+        )}
       </div>
       <p className='text-muted-foreground text-sm'>
         {t(

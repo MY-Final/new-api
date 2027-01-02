@@ -373,9 +373,13 @@ func userPaidRechargeQuotaTx(tx *gorm.DB, userID int, sinceUnix int64) (int64, e
 	return topUpPaid + redemptionPaid + manualPaid, nil
 }
 
-func inviteePaidRechargeQuotaMap(inviteeIDs []int) (map[int]int64, error) {
-	totals := make(map[int]int64, len(inviteeIDs))
-	if len(inviteeIDs) == 0 {
+// UserPaidRechargeQuotaMap returns each user's cumulative net paid recharge
+// quota across successful online top-ups, used paid redemption codes, and
+// non-reversed admin paid manual credits. When sinceUnix > 0, only events on
+// or after sinceUnix are counted.
+func UserPaidRechargeQuotaMap(userIDs []int, sinceUnix int64) (map[int]int64, error) {
+	totals := make(map[int]int64, len(userIDs))
+	if DB == nil || len(userIDs) == 0 {
 		return totals, nil
 	}
 	type userQuotaSum struct {
@@ -383,11 +387,13 @@ func inviteePaidRechargeQuotaMap(inviteeIDs []int) (map[int]int64, error) {
 		Total  int64 `gorm:"column:total"`
 	}
 	var topUpRows []userQuotaSum
-	if err := DB.Model(&TopUp{}).
+	topUpQuery := DB.Model(&TopUp{}).
 		Select("user_id AS user_id, COALESCE(SUM(credited_quota), 0) AS total").
-		Where("user_id IN ? AND source = ? AND status = ?", inviteeIDs, TopUpSourceTopup, common.TopUpStatusSuccess).
-		Group("user_id").
-		Scan(&topUpRows).Error; err != nil {
+		Where("user_id IN ? AND source = ? AND status = ?", userIDs, TopUpSourceTopup, common.TopUpStatusSuccess)
+	if sinceUnix > 0 {
+		topUpQuery = topUpQuery.Where("CASE WHEN complete_time > 0 THEN complete_time ELSE create_time END >= ?", sinceUnix)
+	}
+	if err := topUpQuery.Group("user_id").Scan(&topUpRows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range topUpRows {
@@ -395,11 +401,13 @@ func inviteePaidRechargeQuotaMap(inviteeIDs []int) (map[int]int64, error) {
 	}
 
 	var redemptionRows []userQuotaSum
-	if err := DB.Model(&Redemption{}).
+	redemptionQuery := DB.Model(&Redemption{}).
 		Select("used_user_id AS user_id, COALESCE(SUM(CASE WHEN paid_quota > 0 OR bonus_quota > 0 THEN paid_quota ELSE quota END), 0) AS total").
-		Where("used_user_id IN ? AND type = ? AND status = ?", inviteeIDs, RedemptionTypePaid, common.RedemptionCodeStatusUsed).
-		Group("used_user_id").
-		Scan(&redemptionRows).Error; err != nil {
+		Where("used_user_id IN ? AND type = ? AND status = ?", userIDs, RedemptionTypePaid, common.RedemptionCodeStatusUsed)
+	if sinceUnix > 0 {
+		redemptionQuery = redemptionQuery.Where("CASE WHEN redeemed_time > 0 THEN redeemed_time ELSE created_time END >= ?", sinceUnix)
+	}
+	if err := redemptionQuery.Group("used_user_id").Scan(&redemptionRows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range redemptionRows {
@@ -407,12 +415,14 @@ func inviteePaidRechargeQuotaMap(inviteeIDs []int) (map[int]int64, error) {
 	}
 
 	var manualRows []userQuotaSum
-	if err := DB.Table("financial_operations AS fo").
+	manualQuery := DB.Table("financial_operations AS fo").
 		Select("fo.target_user_id AS user_id, COALESCE(SUM(fo.target_paid_delta), 0) AS total").
 		Where("fo.target_user_id IN ? AND fo.operation_type = ? AND fo.target_paid_delta > 0 AND NOT EXISTS (SELECT 1 FROM financial_operations AS rev WHERE rev.operation_type = ? AND rev.reversal_of_id = fo.id)",
-			inviteeIDs, FinancialOperationManualCredit, FinancialOperationManualCreditReversal).
-		Group("fo.target_user_id").
-		Scan(&manualRows).Error; err != nil {
+			userIDs, FinancialOperationManualCredit, FinancialOperationManualCreditReversal)
+	if sinceUnix > 0 {
+		manualQuery = manualQuery.Where("fo.created_at >= ?", sinceUnix)
+	}
+	if err := manualQuery.Group("fo.target_user_id").Scan(&manualRows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range manualRows {
@@ -604,7 +614,7 @@ func populateFrozenSignupRebates(items []*AffiliateRebate) error {
 	if len(inviteeIDs) == 0 {
 		return nil
 	}
-	totals, err := inviteePaidRechargeQuotaMap(inviteeIDs)
+	totals, err := UserPaidRechargeQuotaMap(inviteeIDs, 0)
 	if err != nil {
 		return err
 	}
@@ -823,7 +833,7 @@ func GetUserAffiliateInvitees(userId int, pageInfo *common.PageInfo) ([]*Affilia
 		invitee.ReversedQuota += rebate.ReversedQuota
 	}
 	if len(frozenRechargeIDs) > 0 {
-		totals, err := inviteePaidRechargeQuotaMap(frozenRechargeIDs)
+		totals, err := UserPaidRechargeQuotaMap(frozenRechargeIDs, 0)
 		if err != nil {
 			return nil, 0, err
 		}
