@@ -262,36 +262,52 @@ export function CheckinCalendarCard({
       <CheckinTurnstileDialog siteKey={turnstileSiteKey} state={turnstile} />
 
       <div className='space-y-5 sm:space-y-6'>
-        <header className='flex flex-wrap items-end justify-between gap-3'>
-          <div className='space-y-1'>
-            <p className='text-primary text-xs font-semibold tracking-wider uppercase'>
-              {t('Entertainment')}
-            </p>
-            <h1 className='text-lg font-bold tracking-tight sm:text-xl'>
-              {t('Daily Check-in')}
-            </h1>
-            <p className='text-muted-foreground text-xs sm:text-sm'>
-              {t('Check in daily to receive random quota rewards')}
-            </p>
+        <header className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
+          <div className='flex items-center gap-3'>
+            <IconBadge size='title' tone='info'>
+              <CalendarCheck />
+            </IconBadge>
+            <div>
+              <h1 className='text-xl font-bold tracking-tight sm:text-2xl'>
+                {t('Daily Check-in')}
+              </h1>
+              <p className='text-muted-foreground text-xs sm:text-sm'>
+                {t('Check in daily to receive random quota rewards')}
+              </p>
+            </div>
           </div>
           <Badge
             variant='outline'
-            className='text-muted-foreground gap-1.5 font-mono text-xs font-normal tabular-nums'
+            className='text-muted-foreground w-fit gap-1.5 px-2.5 py-1 font-mono text-xs font-normal tabular-nums'
           >
             <CalendarDays className='size-3.5' aria-hidden='true' />
             {todayString}
           </Badge>
         </header>
 
-        <section className='from-primary/10 via-card to-card text-card-foreground overflow-hidden rounded-xl border bg-gradient-to-br shadow-xs'>
-          <div className='grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-center'>
+        <section
+          className={cn(
+            'text-card-foreground overflow-hidden rounded-xl border bg-gradient-to-br shadow-xs',
+            checkedToday
+              ? 'border-emerald-500/25 from-emerald-500/[0.06] via-card to-card'
+              : 'border-primary/20 from-primary/[0.07] via-card to-card'
+          )}
+        >
+          <div className='grid gap-5 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-center lg:gap-8'>
             <div className='min-w-0 space-y-4'>
               <div className='space-y-1.5'>
-                <span className='border-primary/20 bg-primary/10 text-primary inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium'>
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                    checkedToday
+                      ? 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                      : 'border-primary/25 bg-primary/10 text-primary'
+                  )}
+                >
                   <Sparkles className='size-3' aria-hidden='true' />
                   {checkedToday ? t('Checked in') : t('Daily Check-in')}
                 </span>
-                <h2 className='text-lg font-bold tracking-tight sm:text-xl'>
+                <h2 className='text-xl font-bold tracking-tight sm:text-2xl'>
                   {checkedToday
                     ? t('See you tomorrow')
                     : t('Your daily reward awaits')}
@@ -300,7 +316,7 @@ export function CheckinCalendarCard({
                   {t('Rewards will be added directly to your balance')}
                 </p>
               </div>
-              <div className='max-w-lg space-y-2'>
+              <div className='space-y-2'>
                 <CheckinAction
                   compact
                   onCheckin={startCheckin}
@@ -312,12 +328,12 @@ export function CheckinCalendarCard({
                 </p>
               </div>
             </div>
-            <div className='bg-background/80 flex flex-col justify-between gap-4 rounded-xl border p-4 sm:p-5'>
+            <div className='bg-background/90 flex flex-col justify-between gap-4 rounded-xl border p-4 shadow-2xs sm:p-5'>
               <div>
                 <p className='text-muted-foreground text-xs font-medium'>
                   {t('Reward range')}
                 </p>
-                <p className='mt-1.5 text-lg font-semibold tracking-tight tabular-nums'>
+                <p className='mt-1.5 font-mono text-lg font-bold tracking-tight text-amber-700 tabular-nums dark:text-amber-300'>
                   {current.data?.min_quota === undefined ||
                   current.data?.max_quota === undefined
                     ? '—'
@@ -330,9 +346,10 @@ export function CheckinCalendarCard({
                 </p>
                 <p
                   className={cn(
-                    'mt-1.5 text-lg font-semibold tracking-tight tabular-nums',
-                    todayAward !== undefined &&
-                      'text-emerald-600 dark:text-emerald-400'
+                    'mt-1.5 font-mono text-lg font-bold tracking-tight tabular-nums',
+                    todayAward !== undefined
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-muted-foreground'
                   )}
                 >
                   {todayAward === undefined
@@ -348,7 +365,7 @@ export function CheckinCalendarCard({
           {statCells.map((stat) => (
             <div
               key={stat.key}
-              className='bg-card flex min-w-0 items-center gap-3 rounded-xl border p-3.5 shadow-xs sm:p-4'
+              className='bg-card flex min-w-0 items-center gap-3.5 rounded-xl border p-4 shadow-xs'
             >
               <IconBadge tone={stat.tone} size='md'>
                 <stat.icon />
@@ -356,7 +373,7 @@ export function CheckinCalendarCard({
               <div className='min-w-0'>
                 <div
                   data-slot='checkin-stat-label'
-                  className='text-muted-foreground flex min-w-0 items-center gap-1 text-xs'
+                  className='text-muted-foreground flex min-w-0 items-center gap-1 text-xs font-medium'
                 >
                   <span className='truncate'>{stat.label}</span>
                   {stat.unit ? (
@@ -365,7 +382,7 @@ export function CheckinCalendarCard({
                 </div>
                 <div
                   data-slot='checkin-stat-value'
-                  className='mt-1 text-lg font-semibold tracking-tight tabular-nums'
+                  className='mt-1 text-xl font-bold tracking-tight tabular-nums sm:text-2xl'
                 >
                   {stat.value}
                 </div>
@@ -376,17 +393,25 @@ export function CheckinCalendarCard({
 
         <Card
           data-card-hover='false'
-          className='gap-0 overflow-hidden rounded-xl py-0'
+          className='gap-0 overflow-hidden rounded-xl py-0 shadow-xs'
         >
-          <div className='flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5'>
-            <h2 className='text-sm font-semibold'>{t('This week')}</h2>
-            <span className='text-muted-foreground font-mono text-xs tabular-nums'>
+          <div className='flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3.5 sm:px-5'>
+            <div className='flex items-center gap-2.5'>
+              <IconBadge tone='info' size='sm'>
+                <CalendarDays />
+              </IconBadge>
+              <h2 className='text-sm font-semibold'>{t('This week')}</h2>
+            </div>
+            <Badge
+              variant='secondary'
+              className='font-mono text-xs font-normal tabular-nums'
+            >
               {weekDates[0].toISOString().slice(5, 10)} –{' '}
               {weekDates[6].toISOString().slice(5, 10)}
-            </span>
+            </Badge>
           </div>
           <div className='space-y-3 p-4 sm:p-5'>
-            <div className='grid grid-cols-7 gap-1.5 sm:gap-3'>
+            <div className='grid grid-cols-7 gap-2 sm:gap-3'>
               {weekDates.map((date, index) => {
                 const key = date.toISOString().slice(0, 10)
                 const award = weekRecords[key]
@@ -406,11 +431,12 @@ export function CheckinCalendarCard({
                   <div
                     key={key}
                     className={cn(
-                      'flex min-w-0 flex-col items-center gap-2 rounded-xl border px-1.5 py-2.5 text-center transition-colors sm:px-2 sm:py-3',
+                      'flex min-w-0 flex-col items-center gap-2 rounded-xl border px-1.5 py-3 text-center transition-colors sm:px-2 sm:py-3.5',
                       award !== undefined
-                        ? 'border-emerald-500/30 bg-emerald-500/5'
-                        : 'bg-muted/20',
-                      isToday && 'border-primary/40 ring-primary/20 ring-1'
+                        ? 'border-emerald-500/35 bg-emerald-500/[0.06]'
+                        : isToday
+                          ? 'border-primary/45 bg-primary/[0.04] ring-primary/15 ring-1'
+                          : 'bg-muted/20'
                     )}
                   >
                     <span className='text-muted-foreground text-[11px] font-medium'>
@@ -418,13 +444,12 @@ export function CheckinCalendarCard({
                     </span>
                     <span
                       className={cn(
-                        'flex size-8 items-center justify-center rounded-lg border text-xs font-medium tabular-nums sm:size-9',
+                        'flex size-8 items-center justify-center rounded-full border text-xs font-semibold tabular-nums sm:size-9',
                         award !== undefined
                           ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-background',
-                        isToday &&
-                          award === undefined &&
-                          'bg-primary text-primary-foreground border-primary'
+                          : isToday
+                            ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                            : 'bg-background text-foreground'
                       )}
                     >
                       {award !== undefined ? (
@@ -437,7 +462,7 @@ export function CheckinCalendarCard({
                       className={cn(
                         'max-w-full truncate font-mono text-[10px] tabular-nums sm:text-xs',
                         award !== undefined
-                          ? 'font-medium text-emerald-600 dark:text-emerald-400'
+                          ? 'font-semibold text-emerald-600 dark:text-emerald-400'
                           : 'text-muted-foreground'
                       )}
                     >
@@ -462,16 +487,24 @@ export function CheckinCalendarCard({
         <div className='grid gap-4 lg:grid-cols-2 lg:gap-5'>
           <Card
             data-card-hover='false'
-            className='flex flex-col gap-0 overflow-hidden rounded-xl py-0'
+            className='flex flex-col gap-0 overflow-hidden rounded-xl py-0 shadow-xs'
           >
-            <div className='flex items-center justify-between border-b px-4 py-3 sm:px-5'>
-              <div>
-                <h2 className='text-sm font-semibold'>
-                  {t('Check-in calendar')}
-                </h2>
-                <p className='text-muted-foreground mt-0.5 font-mono text-xs tabular-nums'>
-                  {currentMonthStr}
-                </p>
+            <div className='flex items-center justify-between border-b px-4 py-3.5 sm:px-5'>
+              <div className='flex items-center gap-2.5'>
+                <IconBadge tone='info' size='sm'>
+                  <CalendarDays />
+                </IconBadge>
+                <div className='flex items-center gap-2'>
+                  <h2 className='text-sm font-semibold'>
+                    {t('Check-in calendar')}
+                  </h2>
+                  <Badge
+                    variant='secondary'
+                    className='font-mono text-xs font-normal tabular-nums'
+                  >
+                    {currentMonthStr}
+                  </Badge>
+                </div>
               </div>
               <div className='flex items-center gap-0.5 sm:gap-1'>
                 <Button
@@ -504,12 +537,12 @@ export function CheckinCalendarCard({
                 />
               )}
               {!monthLoading && !monthError && (
-                <div className='grid grid-cols-7 gap-0.5 sm:gap-1'>
+                <div className='grid grid-cols-7 gap-1 sm:gap-1.5'>
                   {/* Week day headers */}
                   {weekDays.map((day) => (
                     <div
                       key={day}
-                      className='text-muted-foreground flex h-7 items-center justify-center text-[10px] font-medium sm:h-8 sm:text-xs'
+                      className='text-muted-foreground flex h-7 items-center justify-center text-[11px] font-medium sm:h-8 sm:text-xs'
                     >
                       {day}
                     </div>
@@ -525,6 +558,7 @@ export function CheckinCalendarCard({
                     const isToday = dateStr === todayString
                     const quotaAwarded = checkinRecordsMap[dateStr]
                     const isCheckedIn = quotaAwarded !== undefined
+                    const isSelected = selectedDate === dateStr
                     const dayNum = dayObj.date.getDate()
 
                     const dayButton = (
@@ -541,13 +575,19 @@ export function CheckinCalendarCard({
                         className={cn(
                           'relative flex h-9 w-full flex-col items-center justify-center rounded-lg px-0 text-xs font-medium sm:h-10 sm:text-sm',
                           !dayObj.isCurrentMonth &&
-                            'text-muted-foreground/40 cursor-default',
-                          !isToday && isCheckedIn && 'font-semibold'
+                            'text-muted-foreground/35 cursor-default',
+                          !isToday &&
+                            isCheckedIn &&
+                            dayObj.isCurrentMonth &&
+                            'bg-emerald-500/12 font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300',
+                          isSelected &&
+                            !isToday &&
+                            'ring-primary/35 ring-2'
                         )}
                       >
                         <span className='tabular-nums'>{dayNum}</span>
                         {isCheckedIn && !isToday && (
-                          <span className='bg-success absolute bottom-0.5 size-1 rounded-full sm:bottom-1' />
+                          <span className='absolute bottom-1 size-1 rounded-full bg-emerald-500' />
                         )}
                       </Button>
                     )
@@ -578,7 +618,7 @@ export function CheckinCalendarCard({
               {selectedDate &&
                 checkinRecordsMap[selectedDate] !== undefined && (
                   <p
-                    className='bg-muted/40 text-muted-foreground rounded-lg px-3 py-2 font-mono text-xs tabular-nums'
+                    className='rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 font-mono text-xs font-medium text-emerald-700 tabular-nums dark:text-emerald-300'
                     aria-live='polite'
                   >
                     {selectedDate}: +
@@ -590,21 +630,33 @@ export function CheckinCalendarCard({
 
           <Card
             data-card-hover='false'
-            className='flex flex-col gap-0 overflow-hidden rounded-xl py-0'
+            className='flex flex-col gap-0 overflow-hidden rounded-xl py-0 shadow-xs'
           >
-            <div className='flex items-center justify-between gap-4 border-b px-4 py-3 sm:px-5'>
-              <div>
-                <h2 className='text-sm font-semibold'>
-                  {t('Check-in records')}
-                </h2>
-                <p className='text-muted-foreground mt-0.5 font-mono text-xs tabular-nums'>
-                  {currentMonthStr}
-                </p>
+            <div className='flex items-center justify-between gap-4 border-b px-4 py-3.5 sm:px-5'>
+              <div className='flex items-center gap-2.5'>
+                <IconBadge tone='neutral' size='sm'>
+                  <History />
+                </IconBadge>
+                <div className='flex items-center gap-2'>
+                  <h2 className='text-sm font-semibold'>
+                    {t('Check-in records')}
+                  </h2>
+                  <Badge
+                    variant='secondary'
+                    className='font-mono text-xs font-normal tabular-nums'
+                  >
+                    {currentMonthStr}
+                  </Badge>
+                </div>
               </div>
-              <History
-                className='text-muted-foreground size-4'
-                aria-hidden='true'
-              />
+              {!!checkinData?.stats?.records?.length && (
+                <Badge
+                  variant='outline'
+                  className='font-mono text-xs tabular-nums'
+                >
+                  {formatNumber(checkinData.stats.records.length, locale)}
+                </Badge>
+              )}
             </div>
             <div className='flex flex-1 flex-col p-4 sm:p-5'>
               {monthLoading && <Skeleton className='h-32 w-full' />}
@@ -617,11 +669,11 @@ export function CheckinCalendarCard({
               {!monthLoading &&
                 !monthError &&
                 !!checkinData?.stats?.records?.length && (
-                  <ul className='max-h-72 divide-y overflow-y-auto pr-1'>
+                  <ul className='max-h-72 space-y-2 overflow-y-auto pr-1'>
                     {checkinData.stats.records.map((record) => (
                       <li
                         key={record.checkin_date}
-                        className='flex items-center justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0'
+                        className='bg-muted/25 flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-sm'
                       >
                         <span className='flex items-center gap-3'>
                           <IconBadge tone='success' size='sm'>

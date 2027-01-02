@@ -15,7 +15,7 @@ export function EntertainmentCheckin() {
 
   return (
     <Main className='overflow-y-auto'>
-      <div className='mx-auto w-full max-w-7xl px-3 py-4 sm:px-4 sm:py-6'>
+      <div className='mx-auto w-full max-w-6xl px-3 py-4 sm:px-4 sm:py-6'>
         {status?.checkin_enabled ? (
           <CheckinCalendarCard
             checkinEnabled
