@@ -576,6 +576,14 @@ export type SecuritySettings = {
   'token_setting.max_user_tokens': number
 }
 
+export type CustomSettings = {
+  FreeGroupSetting: string
+  FreeGroupDailyUsed: number
+  FreeGroupDailyTokensUsed: number
+  GroupRatio: string
+  DailyEggSetting: string
+}
+
 export type UpstreamChannel = {
   id: number
   name: string

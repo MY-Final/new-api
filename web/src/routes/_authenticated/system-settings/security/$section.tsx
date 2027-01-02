@@ -32,6 +32,13 @@ export const Route = createFileRoute(
     if (params.section === 'sensitive-words') {
       throw redirect({ to: '/request-processing', replace: true })
     }
+    if (params.section === 'free-group') {
+      throw redirect({
+        to: '/system-settings/custom/$section',
+        params: { section: 'free-group' },
+        replace: true,
+      })
+    }
     const validSections = SECURITY_SECTION_IDS as unknown as string[]
     if (!validSections.includes(params.section)) {
       throw redirect({

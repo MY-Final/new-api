@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
@@ -248,6 +248,92 @@ test('saves weekly group assignments and date overrides', async () => {
         user_limit: 0,
         weekly: [{ weekday: 1, group: 'premium' }],
         schedule: [{ date: dayjs().format('YYYY-MM-DD'), group: 'free' }],
+      }),
+    })
+  )
+})
+
+test('saves recharge tiers, window days, and subscriber daily limit', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: false } },
+  })
+  render(
+    <QueryClientProvider client={client}>
+      <Fixture
+        setting='{"enabled":true,"group":"free","daily_limit":10000,"user_limit":0}'
+        groupRatio='{"free":1}'
+      />
+    </QueryClientProvider>
+  )
+  const user = userEvent.setup()
+  await user.clear(
+    screen.getByRole('spinbutton', { name: 'Recharge counting window (days)' })
+  )
+  await user.type(
+    screen.getByRole('spinbutton', { name: 'Recharge counting window (days)' }),
+    '30'
+  )
+  await user.clear(
+    screen.getByRole('spinbutton', { name: 'Active subscriber daily limit' })
+  )
+  await user.type(
+    screen.getByRole('spinbutton', { name: 'Active subscriber daily limit' }),
+    '50'
+  )
+  await user.click(screen.getByRole('button', { name: 'Add recharge tier' }))
+  await user.click(
+    screen.getByRole('button', { name: 'Save free group settings' })
+  )
+
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/api/option/', {
+      key: 'FreeGroupSetting',
+      value: JSON.stringify({
+        enabled: true,
+        group: 'free',
+        daily_limit: 10000,
+        user_limit: 0,
+        recharge_window_days: 30,
+        subscriber_daily_limit: 50,
+        recharge_tiers: [{ min_recharge_quota: 5000000, daily_limit: 20 }],
+      }),
+    })
+  )
+
+  // Switch to By tokens mode (either-or) and save token-only tiers.
+  await user.click(screen.getByRole('tab', { name: 'By tokens' }))
+  fireEvent.change(
+    screen.getByRole('spinbutton', { name: 'Daily site token limit' }),
+    { target: { value: '100000000' } }
+  )
+  fireEvent.change(
+    screen.getByRole('spinbutton', { name: 'Daily tokens limit' }),
+    { target: { value: '20000000' } }
+  )
+  await user.click(
+    screen.getByRole('button', { name: 'Save free group settings' })
+  )
+
+  await waitFor(() =>
+    expect(put).toHaveBeenLastCalledWith('/api/option/', {
+      key: 'FreeGroupSetting',
+      value: JSON.stringify({
+        enabled: true,
+        group: 'free',
+        daily_limit: 0,
+        user_limit: 0,
+        daily_token_limit: 100000000,
+        recharge_window_days: 30,
+        recharge_tiers: [
+          {
+            min_recharge_quota: 5000000,
+            daily_limit: 0,
+            daily_token_limit: 20000000,
+          },
+        ],
       }),
     })
   )

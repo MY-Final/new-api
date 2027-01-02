@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Plus, Trash2 } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import * as z from 'zod'
@@ -37,11 +37,13 @@ import {
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { toIntlLocale } from '@/i18n/languages'
 import dayjs from '@/lib/dayjs'
-import { formatNumber } from '@/lib/format'
+import { formatCompactTokens, formatNumber, formatQuota } from '@/lib/format'
 
 import {
+  SettingsControlGroup,
   SettingsForm,
   SettingsFormGrid,
   SettingsSwitchContent,
@@ -54,13 +56,29 @@ import { safeJsonParse } from '../utils/json-parser'
 import { safeNumberFieldProps } from '../utils/numeric-field'
 
 const MAX_SCHEDULE_DAYS = 366
+const MAX_RECHARGE_TIERS = 20
+const MAX_DAILY_TOKENS = 1_000_000_000_000
 
 const schema = z
   .object({
     enabled: z.boolean(),
     group: z.string().trim(),
-    daily_limit: z.number().int().min(1).max(1_000_000_000),
+    daily_limit: z.number().int().min(0).max(1_000_000_000),
     user_limit: z.number().int().min(0).max(1_000_000_000),
+    daily_token_limit: z.number().int().min(0).max(MAX_DAILY_TOKENS),
+    user_token_limit: z.number().int().min(0).max(MAX_DAILY_TOKENS),
+    recharge_window_days: z.number().int().min(0).max(3650),
+    subscriber_daily_limit: z.number().int().min(0).max(1_000_000_000),
+    subscriber_daily_token_limit: z.number().int().min(0).max(MAX_DAILY_TOKENS),
+    recharge_tiers: z
+      .array(
+        z.object({
+          min_recharge_quota: z.number().int().min(0),
+          daily_limit: z.number().int().min(0).max(1_000_000_000),
+          daily_token_limit: z.number().int().min(0).max(MAX_DAILY_TOKENS),
+        })
+      )
+      .max(MAX_RECHARGE_TIERS),
     weekly: z
       .array(
         z.object({
@@ -85,12 +103,21 @@ const schema = z
       message: 'Choose an existing group',
     }
   )
+  .refine(
+    (value) =>
+      !value.enabled || value.daily_limit > 0 || value.daily_token_limit > 0,
+    {
+      path: ['daily_limit'],
+      message: 'Set a daily site call limit or daily site token limit',
+    }
+  )
 
 type FreeGroupValues = z.infer<typeof schema>
 
 export function FreeGroupSection(props: {
   setting: string
   used: number
+  tokensUsed?: number
   groupRatio: string
 }) {
   const { t, i18n } = useTranslation()
@@ -116,6 +143,12 @@ export function FreeGroupSection(props: {
       group: '',
       daily_limit: 10000,
       user_limit: 0,
+      daily_token_limit: 0,
+      user_token_limit: 0,
+      recharge_window_days: 0,
+      subscriber_daily_limit: 0,
+      subscriber_daily_token_limit: 0,
+      recharge_tiers: [],
       weekly: [],
       schedule: [],
     }
@@ -123,6 +156,35 @@ export function FreeGroupSection(props: {
       const raw = JSON.parse(props.setting)
       const parsed = schema.safeParse({
         ...raw,
+        daily_token_limit:
+          typeof raw.daily_token_limit === 'number' ? raw.daily_token_limit : 0,
+        user_token_limit:
+          typeof raw.user_token_limit === 'number' ? raw.user_token_limit : 0,
+        recharge_window_days:
+          typeof raw.recharge_window_days === 'number'
+            ? raw.recharge_window_days
+            : 0,
+        subscriber_daily_limit:
+          typeof raw.subscriber_daily_limit === 'number'
+            ? raw.subscriber_daily_limit
+            : 0,
+        subscriber_daily_token_limit:
+          typeof raw.subscriber_daily_token_limit === 'number'
+            ? raw.subscriber_daily_token_limit
+            : 0,
+        recharge_tiers: Array.isArray(raw.recharge_tiers)
+          ? raw.recharge_tiers.map(
+              (tier: {
+                min_recharge_quota?: number
+                daily_limit?: number
+                daily_token_limit?: number
+              }) => ({
+                min_recharge_quota: tier.min_recharge_quota ?? 0,
+                daily_limit: tier.daily_limit ?? 0,
+                daily_token_limit: tier.daily_token_limit ?? 0,
+              })
+            )
+          : [],
         weekly: Array.isArray(raw.weekly) ? raw.weekly : [],
         schedule: Array.isArray(raw.schedule) ? raw.schedule : [],
       })
@@ -132,6 +194,9 @@ export function FreeGroupSection(props: {
     }
     return {
       ...base,
+      recharge_tiers: [...base.recharge_tiers].sort(
+        (left, right) => left.min_recharge_quota - right.min_recharge_quota
+      ),
       weekly: Array.from({ length: 7 }, (_, weekday) => ({
         weekday,
         group:
@@ -142,9 +207,20 @@ export function FreeGroupSection(props: {
       ),
     }
   }, [props.setting])
+  const defaultLimitMode: 'calls' | 'tokens' =
+    defaults.daily_limit === 0 && defaults.daily_token_limit > 0
+      ? 'tokens'
+      : 'calls'
+  const [limitMode, setLimitMode] = useState<'calls' | 'tokens'>(
+    defaultLimitMode
+  )
   const form = useForm<FreeGroupValues>({
     resolver: zodResolver(schema),
     defaultValues: defaults,
+  })
+  const tierFields = useFieldArray({
+    control: form.control,
+    name: 'recharge_tiers',
   })
   const scheduleFields = useFieldArray({
     control: form.control,
@@ -152,7 +228,19 @@ export function FreeGroupSection(props: {
   })
   useEffect(() => {
     form.reset(defaults)
-  }, [defaults, form])
+    setLimitMode(defaultLimitMode)
+  }, [defaults, defaultLimitMode, form])
+
+  const handleLimitModeChange = (nextMode: string) => {
+    if (nextMode !== 'calls' && nextMode !== 'tokens') return
+    setLimitMode(nextMode)
+    if (nextMode === 'tokens' && form.getValues('daily_token_limit') <= 0) {
+      form.setValue('daily_token_limit', 100_000_000, { shouldValidate: true })
+    }
+    if (nextMode === 'calls' && form.getValues('daily_limit') <= 0) {
+      form.setValue('daily_limit', 10000, { shouldValidate: true })
+    }
+  }
 
   const groupOptions = [
     { value: '', label: t('Default group') },
@@ -189,8 +277,47 @@ export function FreeGroupSection(props: {
       }
       dates.add(slot.date)
     })
+    const isTokenMode = limitMode === 'tokens'
+    if (values.enabled && !isTokenMode && values.daily_limit <= 0) {
+      form.setError('daily_limit', {
+        message: t('Set a daily site call limit or daily site token limit'),
+      })
+      invalid = true
+    }
+    if (values.enabled && isTokenMode && values.daily_token_limit <= 0) {
+      form.setError('daily_token_limit', {
+        message: t('Set a daily site call limit or daily site token limit'),
+      })
+      invalid = true
+    }
+    const tierThresholds = new Set<number>()
+    values.recharge_tiers.forEach((tier, index) => {
+      if (tierThresholds.has(tier.min_recharge_quota)) {
+        form.setError(`recharge_tiers.${index}.min_recharge_quota`, {
+          message: t('This recharge threshold already exists'),
+        })
+        invalid = true
+      }
+      tierThresholds.add(tier.min_recharge_quota)
+    })
     if (invalid) return
 
+    const rechargeTiers = [...values.recharge_tiers]
+      .sort((left, right) => left.min_recharge_quota - right.min_recharge_quota)
+      .map((tier) =>
+        isTokenMode
+          ? {
+              min_recharge_quota: tier.min_recharge_quota,
+              daily_limit: 0,
+              ...(tier.daily_token_limit > 0
+                ? { daily_token_limit: tier.daily_token_limit }
+                : {}),
+            }
+          : {
+              min_recharge_quota: tier.min_recharge_quota,
+              daily_limit: tier.daily_limit,
+            }
+      )
     const weekly = values.weekly.filter((slot) => slot.group)
     const schedule = [...values.schedule].sort((left, right) =>
       left.date.localeCompare(right.date)
@@ -200,8 +327,24 @@ export function FreeGroupSection(props: {
       value: JSON.stringify({
         enabled: values.enabled,
         group: values.group,
-        daily_limit: values.daily_limit,
-        user_limit: values.user_limit,
+        daily_limit: isTokenMode ? 0 : values.daily_limit,
+        user_limit: isTokenMode ? 0 : values.user_limit,
+        ...(isTokenMode && values.daily_token_limit > 0
+          ? { daily_token_limit: values.daily_token_limit }
+          : {}),
+        ...(isTokenMode && values.user_token_limit > 0
+          ? { user_token_limit: values.user_token_limit }
+          : {}),
+        ...(values.recharge_window_days > 0
+          ? { recharge_window_days: values.recharge_window_days }
+          : {}),
+        ...(!isTokenMode && values.subscriber_daily_limit > 0
+          ? { subscriber_daily_limit: values.subscriber_daily_limit }
+          : {}),
+        ...(isTokenMode && values.subscriber_daily_token_limit > 0
+          ? { subscriber_daily_token_limit: values.subscriber_daily_token_limit }
+          : {}),
+        ...(rechargeTiers.length > 0 ? { recharge_tiers: rechargeTiers } : {}),
         ...(weekly.length > 0 ? { weekly } : {}),
         ...(schedule.length > 0 ? { schedule } : {}),
       }),
@@ -274,46 +417,372 @@ export function FreeGroupSection(props: {
                 </FormItem>
               )}
             />
-            <FormField
-              control={form.control}
-              name='daily_limit'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('Daily site limit')}</FormLabel>
-                  <FormControl>
-                    <Input
-                      type='number'
-                      min={1}
-                      max={1000000000}
-                      {...safeNumberFieldProps(field)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name='user_limit'
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t('Daily limit per user')}</FormLabel>
-                  <FormControl>
-                    <Input
-                      type='number'
-                      min={0}
-                      max={1000000000}
-                      {...safeNumberFieldProps(field)}
-                    />
-                  </FormControl>
-                  <FormDescription>
-                    {t('Set to 0 for no per-user limit.')}
-                  </FormDescription>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+            <FormItem>
+              <FormLabel>{t('Limit mode')}</FormLabel>
+              <Tabs value={limitMode} onValueChange={handleLimitModeChange}>
+                <TabsList>
+                  <TabsTrigger value='calls'>{t('By calls')}</TabsTrigger>
+                  <TabsTrigger value='tokens'>{t('By tokens')}</TabsTrigger>
+                </TabsList>
+              </Tabs>
+              <FormDescription>
+                {t(
+                  'Choose whether daily quotas are counted by request count or total tokens.'
+                )}
+              </FormDescription>
+            </FormItem>
+
+            {limitMode === 'calls' ? (
+              <>
+                <FormField
+                  control={form.control}
+                  name='daily_limit'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Daily site limit')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min={1}
+                          max={1000000000}
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name='user_limit'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Daily limit per user')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min={0}
+                          max={1000000000}
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {tierFields.fields.length > 0
+                          ? t(
+                              'Overridden by recharge tiers below when tiers are configured.'
+                            )
+                          : t('Set to 0 for no per-user limit.')}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
+            ) : (
+              <>
+                <FormField
+                  control={form.control}
+                  name='daily_token_limit'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Daily site token limit')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min={1}
+                          max={MAX_DAILY_TOKENS}
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {field.value > 0
+                          ? t('≈ {{tokens}} tokens/day (prompt + completion)', {
+                              tokens: formatCompactTokens(field.value, locale),
+                            })
+                          : t(
+                              'Set to 0 for no site token cap (e.g. 100000000 = 100M tokens/day).'
+                            )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name='user_token_limit'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Daily token limit per user')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min={0}
+                          max={MAX_DAILY_TOKENS}
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {tierFields.fields.length > 0
+                          ? t(
+                              'Overridden by recharge tiers below when tiers are configured.'
+                            )
+                          : field.value > 0
+                            ? t('≈ {{tokens}} tokens/day per user', {
+                                tokens: formatCompactTokens(
+                                  field.value,
+                                  locale
+                                ),
+                              })
+                            : t('Set to 0 for no per-user token limit.')}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </>
+            )}
           </SettingsFormGrid>
+
+          <SettingsControlGroup className='space-y-4 p-4'>
+            <div className='space-y-0.5'>
+              <h4 className='text-sm font-medium'>
+                {t('Recharge Tiers & Subscriber Allowance')}
+              </h4>
+              <p className='text-muted-foreground text-xs'>
+                {t(
+                  'Grant tiered daily calls and/or token budgets based on cumulative paid recharge. When tiers are configured, users below the lowest tier are locked unless a 0-threshold tier is added.'
+                )}
+              </p>
+            </div>
+            <SettingsFormGrid className='items-start'>
+              <FormField
+                control={form.control}
+                name='recharge_window_days'
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t('Recharge counting window (days)')}</FormLabel>
+                    <FormControl>
+                      <Input
+                        type='number'
+                        min={0}
+                        max={3650}
+                        {...safeNumberFieldProps(field)}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        '0 counts all-time cumulative paid recharge; set e.g. 30 to count only the last 30 days.'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              {limitMode === 'calls' ? (
+                <FormField
+                  control={form.control}
+                  name='subscriber_daily_limit'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t('Active subscriber daily limit')}
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min={0}
+                          max={1000000000}
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t(
+                          'Daily free calls guaranteed for users with an active subscription (takes the higher of this value and the matched recharge tier; 0 disables).'
+                        )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ) : (
+                <FormField
+                  control={form.control}
+                  name='subscriber_daily_token_limit'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t('Active subscriber daily token limit')}
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          type='number'
+                          min={0}
+                          max={MAX_DAILY_TOKENS}
+                          {...safeNumberFieldProps(field)}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {field.value > 0
+                          ? t(
+                              '≈ {{tokens}} tokens/day for active subscribers',
+                              {
+                                tokens: formatCompactTokens(
+                                  field.value,
+                                  locale
+                                ),
+                              }
+                            )
+                          : t(
+                              'Daily free tokens guaranteed for active subscribers (takes the higher with matched tier; 0 disables).'
+                            )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
+            </SettingsFormGrid>
+
+            <div className='space-y-3 border-t pt-3'>
+              {tierFields.fields.length === 0 && (
+                <p className='text-muted-foreground rounded-lg border border-dashed px-3 py-5 text-center text-sm'>
+                  {t(
+                    'No recharge tiers configured. All users share the flat per-user daily limit above.'
+                  )}
+                </p>
+              )}
+              {tierFields.fields.map((field, index) => (
+                <div
+                  key={field.id}
+                  className='bg-background/60 grid gap-3 rounded-lg border p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'
+                >
+                  <FormField
+                    control={form.control}
+                    name={`recharge_tiers.${index}.min_recharge_quota`}
+                    render={({ field: minField }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {t('Min paid recharge (quota)')}
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            type='number'
+                            min={0}
+                            {...safeNumberFieldProps(minField)}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t('Equivalent to {{formattedQuota}}', {
+                            formattedQuota: formatQuota(
+                              Number.isFinite(minField.value)
+                                ? minField.value
+                                : 0
+                            ),
+                          })}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {limitMode === 'calls' ? (
+                    <FormField
+                      control={form.control}
+                      name={`recharge_tiers.${index}.daily_limit`}
+                      render={({ field: limitField }) => (
+                        <FormItem>
+                          <FormLabel>{t('Daily calls limit')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              type='number'
+                              min={0}
+                              max={1000000000}
+                              {...safeNumberFieldProps(limitField)}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            {t('Set to 0 to lock access at this tier.')}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  ) : (
+                    <FormField
+                      control={form.control}
+                      name={`recharge_tiers.${index}.daily_token_limit`}
+                      render={({ field: tokenField }) => (
+                        <FormItem>
+                          <FormLabel>{t('Daily tokens limit')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              type='number'
+                              min={0}
+                              max={MAX_DAILY_TOKENS}
+                              {...safeNumberFieldProps(tokenField)}
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            {tokenField.value > 0
+                              ? t('≈ {{tokens}} tokens/day', {
+                                  tokens: formatCompactTokens(
+                                    tokenField.value,
+                                    locale
+                                  ),
+                                })
+                              : t('Set to 0 to lock access at this tier.')}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                  <div className='flex items-start pt-6'>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon'
+                      aria-label={t('Remove recharge tier')}
+                      onClick={() => tierFields.remove(index)}
+                    >
+                      <Trash2 className='size-4' aria-hidden='true' />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                disabled={tierFields.fields.length >= MAX_RECHARGE_TIERS}
+                onClick={() => {
+                  const current = form.getValues('recharge_tiers')
+                  const maxQuota = current.reduce(
+                    (maxVal, item) => Math.max(maxVal, item.min_recharge_quota),
+                    0
+                  )
+                  tierFields.append({
+                    min_recharge_quota:
+                      current.length === 0 ? 5_000_000 : maxQuota + 5_000_000,
+                    daily_limit:
+                      limitMode === 'calls'
+                        ? current.length === 0
+                          ? 20
+                          : 50
+                        : 0,
+                    daily_token_limit:
+                      limitMode === 'tokens'
+                        ? current.length === 0
+                          ? 10_000_000
+                          : 50_000_000
+                        : 0,
+                  })
+                }}
+              >
+                <Plus className='size-4' aria-hidden='true' />
+                {t('Add recharge tier')}
+              </Button>
+            </div>
+          </SettingsControlGroup>
 
           <div className='grid gap-3'>
             <div>
@@ -463,12 +932,27 @@ export function FreeGroupSection(props: {
             {t('Used today: {{used}}', {
               used: formatNumber(props.used, locale),
             })}{' '}
-            {t('Remaining today: {{remaining}}', {
-              remaining: formatNumber(
-                Math.max(0, defaults.daily_limit - props.used),
-                locale
-              ),
-            })}{' '}
+            {defaults.daily_limit > 0 && (
+              <>
+                {t('Remaining today: {{remaining}}', {
+                  remaining: formatNumber(
+                    Math.max(0, defaults.daily_limit - props.used),
+                    locale
+                  ),
+                })}{' '}
+              </>
+            )}
+            {defaults.daily_token_limit > 0 && (
+              <>
+                {t('Tokens today: {{used}} / {{limit}}', {
+                  used: formatCompactTokens(props.tokensUsed ?? 0, locale),
+                  limit: formatCompactTokens(
+                    defaults.daily_token_limit,
+                    locale
+                  ),
+                })}{' '}
+              </>
+            )}
             {t('The daily limit resets at midnight UTC+8.')}
           </p>
         </SettingsForm>

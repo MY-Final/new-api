@@ -66,6 +66,24 @@ export function formatCompactNumber(
   }).format(value as number)
 }
 
+export function formatCompactTokens(
+  value: number | null | undefined,
+  locale?: string
+): string {
+  if (value == null || !Number.isFinite(value)) return '0'
+  const n = Math.max(0, Math.trunc(value))
+  if (n < 1000) return formatNumber(n, locale)
+  const localized = Intl.NumberFormat(locale, {
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  }).format(n)
+  const en = Intl.NumberFormat('en', {
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  }).format(n)
+  return localized !== en ? `${localized} (${en})` : localized
+}
+
 interface UserUsageBreakdownInput {
   used_quota?: number
   wallet_used_quota?: number
