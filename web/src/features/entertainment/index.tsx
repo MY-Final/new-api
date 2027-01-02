@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, Egg, Gift, Sparkles } from 'lucide-react'
+import {
+  CalendarDays,
+  CheckCircle2,
+  Egg,
+  Gift,
+  Lock,
+  Sparkles,
+  Trophy,
+} from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 
@@ -119,23 +127,25 @@ export function Entertainment() {
 
   return (
     <Main className='overflow-y-auto'>
-      <div className='mx-auto w-full max-w-7xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6'>
-        <header className='flex flex-wrap items-end justify-between gap-3'>
-          <div className='space-y-1'>
-            <p className='text-primary text-xs font-semibold tracking-wider uppercase'>
-              {t('Entertainment')}
-            </p>
-            <h1 className='text-lg font-bold tracking-tight sm:text-xl'>
-              {t('Daily egg')}
-            </h1>
-            <p className='text-muted-foreground text-xs sm:text-sm'>
-              {t('Open one egg each day for a chance to win quota.')}
-            </p>
+      <div className='mx-auto w-full max-w-6xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-4 sm:py-6'>
+        <header className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
+          <div className='flex items-center gap-3'>
+            <IconBadge size='title' tone='warning'>
+              <Egg />
+            </IconBadge>
+            <div>
+              <h1 className='text-xl font-bold tracking-tight sm:text-2xl'>
+                {t('Daily egg')}
+              </h1>
+              <p className='text-muted-foreground text-xs sm:text-sm'>
+                {t('Open one egg each day for a chance to win quota.')}
+              </p>
+            </div>
           </div>
           {data?.day && (
             <Badge
               variant='outline'
-              className='text-muted-foreground gap-1.5 font-mono text-xs font-normal tabular-nums'
+              className='text-muted-foreground w-fit gap-1.5 px-2.5 py-1 font-mono text-xs font-normal tabular-nums'
             >
               <CalendarDays className='size-3.5' aria-hidden='true' />
               {t('Today')} · {data.day}
@@ -143,7 +153,12 @@ export function Entertainment() {
           )}
         </header>
 
-        {status.isLoading && <Skeleton className='h-96 w-full rounded-xl' />}
+        {status.isLoading && (
+          <div className='grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]'>
+            <Skeleton className='h-96 w-full rounded-xl' />
+            <Skeleton className='h-72 w-full rounded-xl' />
+          </div>
+        )}
         {status.isError && (
           <ErrorState
             title={t("Unable to load today's egg")}
@@ -154,16 +169,21 @@ export function Entertainment() {
           <EmptyState icon={Egg} title={t('Daily egg is not enabled')} />
         )}
         {data?.enabled && (
-          <div className='grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,0.42fr)] lg:items-start'>
+          <div className='grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start'>
             <Card
               data-card-hover='false'
-              className='from-primary/10 via-card to-card overflow-hidden rounded-xl bg-gradient-to-br py-0 shadow-xs'
+              className='relative overflow-hidden rounded-xl border-amber-500/20 bg-gradient-to-br from-amber-500/[0.07] via-card to-card py-0 shadow-xs'
             >
-              <CardContent className='space-y-6 p-5 sm:p-7'>
+              <CardContent className='space-y-6 p-5 sm:p-6'>
                 <div className='flex flex-col items-center text-center'>
                   <Badge
                     variant='secondary'
-                    className='border-primary/20 bg-primary/10 text-primary gap-1.5 font-mono text-xs font-semibold tabular-nums'
+                    className={cn(
+                      'gap-1.5 rounded-full border px-3 py-1 font-mono text-xs font-semibold tabular-nums',
+                      data.free_draw_remaining > 0
+                        ? 'border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                        : 'border-border bg-muted text-muted-foreground'
+                    )}
                   >
                     <Sparkles className='size-3' aria-hidden='true' />
                     {t('Free draws remaining today: {{remaining}}/{{limit}}', {
@@ -175,17 +195,26 @@ export function Entertainment() {
                     {t('Choose an egg')}
                   </h2>
                   {!data.eligible && !result && (
-                    <p className='text-muted-foreground mt-1.5 text-xs sm:text-sm'>
+                    <p className='text-muted-foreground mt-1.5 inline-flex items-center gap-1.5 text-xs sm:text-sm'>
+                      <Lock className='size-3.5 text-amber-600 dark:text-amber-400' />
                       {t('Reach the daily minimum spend to open an egg.')}
                     </p>
                   )}
                 </div>
 
-                <div className='bg-background/80 mx-auto max-w-xl space-y-2.5 rounded-xl border p-3.5 sm:p-4'>
+                <div className='bg-background/90 space-y-2.5 rounded-xl border p-4 shadow-2xs'>
                   <div className='flex flex-wrap items-center justify-between gap-2 text-xs'>
-                    <span className='text-muted-foreground font-medium'>
-                      {t('Spending source')}: {spendingSourceLabel}
-                    </span>
+                    <div className='flex items-center gap-2'>
+                      <span className='text-muted-foreground font-medium'>
+                        {t('Spending source')}: {spendingSourceLabel}
+                      </span>
+                      {data.eligible && (
+                        <CheckCircle2
+                          aria-hidden='true'
+                          className='size-3.5 text-emerald-600 dark:text-emerald-400'
+                        />
+                      )}
+                    </div>
                     <span className='text-foreground font-mono font-medium tabular-nums'>
                       {t('Daily spending')}:{' '}
                       {formatCurrencyFromUSD(
@@ -211,7 +240,12 @@ export function Entertainment() {
                   </div>
                   <Progress
                     value={spendProgress}
-                    className='h-1.5 gap-0'
+                    className={cn(
+                      'gap-0 [&_[data-slot=progress-track]]:h-2',
+                      data.eligible
+                        ? '[&_[data-slot=progress-indicator]]:bg-emerald-500'
+                        : '[&_[data-slot=progress-indicator]]:bg-amber-500'
+                    )}
                     aria-hidden='true'
                   />
                 </div>
@@ -219,34 +253,47 @@ export function Entertainment() {
                 <div
                   role='group'
                   aria-label={t('Choose an egg')}
-                  className='mx-auto grid max-w-xl grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4'
+                  className={cn(
+                    'grid gap-3.5 sm:gap-4',
+                    data.egg_count <= 3
+                      ? 'grid-cols-1 sm:grid-cols-3'
+                      : 'grid-cols-2 sm:grid-cols-3'
+                  )}
                 >
                   {Array.from(
                     { length: data.egg_count },
                     (_, index) => index + 1
                   ).map((egg) => {
                     const isPicked = result?.egg === egg
+                    const canPick =
+                      !draw.isPending && data.eligible && !Boolean(result)
                     return (
                       <Button
                         key={egg}
                         variant='outline'
                         aria-label={t('Egg {{number}}', { number: egg })}
-                        disabled={
-                          draw.isPending || !data.eligible || Boolean(result)
-                        }
+                        disabled={!canPick}
                         onClick={() => draw.mutate(egg)}
                         className={cn(
-                          'border-primary/20 bg-background/85 hover:border-primary/50 hover:bg-background h-32 min-w-0 flex-col gap-3 rounded-2xl transition-all hover:-translate-y-0.5 hover:shadow-sm disabled:hover:translate-y-0 disabled:hover:shadow-none sm:h-40',
+                          'group relative h-36 min-w-0 flex-col gap-3 rounded-2xl border bg-background/90 transition-all duration-200 sm:h-44',
+                          canPick &&
+                            'cursor-pointer border-amber-500/30 hover:-translate-y-1 hover:border-amber-500/60 hover:bg-amber-50/40 hover:shadow-md dark:hover:bg-amber-500/[0.08]',
+                          !canPick &&
+                            !isPicked &&
+                            'border-border/70 bg-background/60 opacity-75',
                           isPicked &&
-                            'border-primary bg-primary/5 ring-primary/25 ring-2'
+                            'border-amber-500 bg-amber-500/10 opacity-100 ring-2 ring-amber-500/25'
                         )}
                       >
                         <span
                           className={cn(
-                            'flex size-14 items-center justify-center rounded-2xl transition-colors',
+                            'flex size-16 items-center justify-center rounded-full shadow-xs ring-1 transition-transform duration-200',
+                            canPick && 'group-hover:scale-105',
                             isPicked
-                              ? 'bg-primary/15 text-primary'
-                              : 'bg-primary/10 text-primary'
+                              ? 'bg-gradient-to-br from-amber-200 via-amber-100 to-orange-200 text-amber-700 ring-amber-400/50 dark:from-amber-500/30 dark:to-orange-500/20 dark:text-amber-300'
+                              : canPick
+                                ? 'bg-gradient-to-br from-amber-100 via-amber-50 to-orange-100 text-amber-600 ring-amber-400/35 dark:from-amber-500/20 dark:to-orange-500/15 dark:text-amber-300'
+                                : 'bg-muted/70 text-muted-foreground ring-border/60'
                           )}
                         >
                           {isPicked ? (
@@ -255,8 +302,17 @@ export function Entertainment() {
                             <Egg aria-hidden='true' className='size-8' />
                           )}
                         </span>
-                        <span className='bg-muted text-muted-foreground rounded-full px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums'>
-                          {formatNumber(egg, locale)}
+                        <span
+                          className={cn(
+                            'rounded-full px-3 py-0.5 font-mono text-xs font-semibold tabular-nums',
+                            isPicked
+                              ? 'bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                              : canPick
+                                ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                : 'bg-muted text-muted-foreground'
+                          )}
+                        >
+                          #{formatNumber(egg, locale)}
                         </span>
                       </Button>
                     )
@@ -266,7 +322,7 @@ export function Entertainment() {
                 <div
                   className={
                     result || draw.isPending
-                      ? 'mt-8 text-center'
+                      ? 'mt-6 text-center'
                       : 'text-center'
                   }
                   aria-live='polite'
@@ -276,15 +332,25 @@ export function Entertainment() {
                       initial={reducedMotion ? false : { opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: reducedMotion ? 0 : 0.3 }}
-                      className='bg-background/90 mx-auto max-w-md rounded-xl border p-4'
+                      className={cn(
+                        'mx-auto max-w-md rounded-xl border p-4 shadow-xs',
+                        result.quota > 0
+                          ? 'border-emerald-500/30 bg-emerald-500/[0.06]'
+                          : 'bg-background/90'
+                      )}
                     >
+                      {result.quota > 0 && (
+                        <div className='mx-auto mb-2 flex size-9 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'>
+                          <Trophy className='size-4' aria-hidden='true' />
+                        </div>
+                      )}
                       <p className='text-lg font-bold'>
                         {result.quota > 0
                           ? result.prize_name
                           : t('No prize this time')}
                       </p>
                       {result.quota > 0 && (
-                        <p className='mt-1 font-mono text-base font-semibold text-emerald-600 tabular-nums dark:text-emerald-400'>
+                        <p className='mt-1 font-mono text-lg font-bold text-emerald-600 tabular-nums dark:text-emerald-400'>
                           +{formatQuotaWithCurrency(result.quota)}
                         </p>
                       )}
@@ -306,29 +372,37 @@ export function Entertainment() {
               data-card-hover='false'
               className='gap-0 overflow-hidden rounded-xl py-0 shadow-xs'
             >
-              <div className='flex items-center gap-2.5 border-b px-4 py-3.5 sm:px-5'>
-                <IconBadge tone='warning' size='sm'>
-                  <Gift />
-                </IconBadge>
-                <h2 className='text-sm font-semibold'>{t('Prize pool')}</h2>
+              <div className='flex items-center justify-between gap-2.5 border-b px-4 py-3.5 sm:px-5'>
+                <div className='flex items-center gap-2.5'>
+                  <IconBadge tone='warning' size='sm'>
+                    <Gift />
+                  </IconBadge>
+                  <h2 className='text-sm font-semibold'>{t('Prize pool')}</h2>
+                </div>
+                <Badge
+                  variant='secondary'
+                  className='font-mono text-xs tabular-nums'
+                >
+                  {formatNumber(data.prizes.length, locale)}
+                </Badge>
               </div>
-              <CardContent className='space-y-4 p-4 sm:p-5'>
-                <ul className='divide-y'>
+              <CardContent className='space-y-3 p-4 sm:p-5'>
+                <ul className='space-y-2.5'>
                   {data.prizes.map((prize) => (
                     <li
                       key={prize.id}
-                      className='flex items-center justify-between gap-3 py-3 text-sm first:pt-0 last:pb-0'
+                      className='bg-muted/25 flex items-center justify-between gap-3 rounded-lg border px-3.5 py-3 text-sm'
                     >
-                      <div className='min-w-0 space-y-0.5'>
+                      <div className='min-w-0 space-y-1'>
                         <p className='truncate font-medium'>{prize.name}</p>
-                        <p className='text-primary font-mono text-xs font-semibold tabular-nums'>
+                        <p className='font-mono text-xs font-semibold text-amber-700 tabular-nums dark:text-amber-300'>
                           {formatQuotaWithCurrency(prize.quota)}
                         </p>
                       </div>
                       <div className='shrink-0 space-y-1 text-right tabular-nums'>
                         <Badge
                           variant='secondary'
-                          className='font-mono text-xs'
+                          className='border-amber-500/20 bg-amber-500/10 font-mono text-xs text-amber-700 dark:text-amber-300'
                         >
                           {formatNumber(prize.probability / 100, locale)}%
                         </Badge>
