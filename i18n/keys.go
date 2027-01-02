@@ -19,10 +19,14 @@ const (
 	MsgAuthTokenGroupDeprecated   = "auth.token_group_deprecated"
 	MsgAuthChannelSelectForbidden = "auth.channel_select_forbidden"
 
-	MsgRateLimitReached      = "rate_limit.reached"
-	MsgRateLimitTotalReached = "rate_limit.total_reached"
-	MsgFreeGroupLimitReached = "rate_limit.free_group_daily"
-	MsgEmptyChatCooldown     = "rate_limit.empty_chat_cooldown"
+	MsgRateLimitReached                = "rate_limit.reached"
+	MsgRateLimitTotalReached           = "rate_limit.total_reached"
+	MsgFreeGroupLimitReached           = "rate_limit.free_group_daily"
+	MsgFreeGroupTokenLimitReached      = "rate_limit.free_group_daily_token"
+	MsgFreeGroupRechargeRequired       = "rate_limit.free_group_recharge_required"
+	MsgFreeGroupRechargeWindowRequired = "rate_limit.free_group_recharge_window_required"
+	MsgFreeGroupAccessLocked           = "rate_limit.free_group_access_locked"
+	MsgEmptyChatCooldown               = "rate_limit.empty_chat_cooldown"
 
 	MsgDistributorInvalidRequest               = "distributor.invalid_request"
 	MsgDistributorInvalidChannelId             = "distributor.invalid_channel_id"

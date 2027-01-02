@@ -84,12 +84,15 @@ func buildCompletionRatioMetaValue(optionValues map[string]string) string {
 
 func GetOptions(c *gin.Context) {
 	var options []*model.Option
-	freeGroupUsed, err := model.FreeGroupDailyCount(time.Now())
+	freeGroupUsed, freeGroupTokensUsed, err := model.FreeGroupDailyStats(time.Now())
 	if err != nil {
 		common.ApiError(c, err)
 		return
 	}
-	options = append(options, &model.Option{Key: "FreeGroupDailyUsed", Value: strconv.FormatInt(freeGroupUsed, 10)})
+	options = append(options,
+		&model.Option{Key: "FreeGroupDailyUsed", Value: strconv.FormatInt(freeGroupUsed, 10)},
+		&model.Option{Key: "FreeGroupDailyTokensUsed", Value: strconv.FormatInt(freeGroupTokensUsed, 10)},
+	)
 	optionValues := make(map[string]string)
 	common.OptionMapRWMutex.Lock()
 	for k, v := range common.OptionMap {

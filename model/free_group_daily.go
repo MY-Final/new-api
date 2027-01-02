@@ -1,8 +1,10 @@
 package model
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,15 +13,32 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const FreeGroupSettingOption = "FreeGroupSetting"
+const (
+	FreeGroupSettingOption         = "FreeGroupSetting"
+	MaxFreeGroupRechargeTiers      = 20
+	MaxFreeGroupRechargeWindowDays = 3650
+	MaxFreeGroupDailyTokens        = 1_000_000_000_000
+)
+
+type FreeGroupRechargeTier struct {
+	MinRechargeQuota int64 `json:"min_recharge_quota"`
+	DailyLimit       int64 `json:"daily_limit"`
+	DailyTokenLimit  int64 `json:"daily_token_limit,omitempty"`
+}
 
 type FreeGroupSetting struct {
-	Enabled    bool                    `json:"enabled"`
-	Group      string                  `json:"group"`
-	DailyLimit int64                   `json:"daily_limit"`
-	UserLimit  int64                   `json:"user_limit"`
-	Weekly     []FreeGroupWeeklySlot   `json:"weekly,omitempty"`
-	Schedule   []FreeGroupScheduleSlot `json:"schedule,omitempty"`
+	Enabled                   bool                    `json:"enabled"`
+	Group                     string                  `json:"group"`
+	DailyLimit                int64                   `json:"daily_limit"`
+	UserLimit                 int64                   `json:"user_limit"`
+	DailyTokenLimit           int64                   `json:"daily_token_limit,omitempty"`
+	UserTokenLimit            int64                   `json:"user_token_limit,omitempty"`
+	RechargeWindowDays        int                     `json:"recharge_window_days,omitempty"`
+	SubscriberDailyLimit      int64                   `json:"subscriber_daily_limit,omitempty"`
+	SubscriberDailyTokenLimit int64                   `json:"subscriber_daily_token_limit,omitempty"`
+	RechargeTiers             []FreeGroupRechargeTier `json:"recharge_tiers,omitempty"`
+	Weekly                    []FreeGroupWeeklySlot   `json:"weekly,omitempty"`
+	Schedule                  []FreeGroupScheduleSlot `json:"schedule,omitempty"`
 }
 
 // FreeGroupWeeklySlot assigns a recurring weekday to a group. Weekday follows
@@ -42,9 +61,32 @@ func ParseFreeGroupSetting(value string) (FreeGroupSetting, error) {
 	}
 	if setting.DailyLimit < 0 || setting.DailyLimit > 1_000_000_000 ||
 		setting.UserLimit < 0 || setting.UserLimit > 1_000_000_000 ||
+		setting.DailyTokenLimit < 0 || setting.DailyTokenLimit > MaxFreeGroupDailyTokens ||
+		setting.UserTokenLimit < 0 || setting.UserTokenLimit > MaxFreeGroupDailyTokens ||
+		setting.RechargeWindowDays < 0 || setting.RechargeWindowDays > MaxFreeGroupRechargeWindowDays ||
+		setting.SubscriberDailyLimit < 0 || setting.SubscriberDailyLimit > 1_000_000_000 ||
+		setting.SubscriberDailyTokenLimit < 0 || setting.SubscriberDailyTokenLimit > MaxFreeGroupDailyTokens ||
+		len(setting.RechargeTiers) > MaxFreeGroupRechargeTiers ||
 		setting.Enabled && (setting.Group == "" || setting.Group == "auto" ||
-			strings.TrimSpace(setting.Group) != setting.Group || setting.DailyLimit == 0) {
+			strings.TrimSpace(setting.Group) != setting.Group || (setting.DailyLimit == 0 && setting.DailyTokenLimit == 0)) {
 		return setting, fmt.Errorf("invalid free group settings")
+	}
+	if len(setting.RechargeTiers) > 0 {
+		thresholds := make(map[int64]struct{}, len(setting.RechargeTiers))
+		for _, tier := range setting.RechargeTiers {
+			if tier.MinRechargeQuota < 0 || tier.MinRechargeQuota > int64(common.MaxWalletQuota) ||
+				tier.DailyLimit < 0 || tier.DailyLimit > 1_000_000_000 ||
+				tier.DailyTokenLimit < 0 || tier.DailyTokenLimit > MaxFreeGroupDailyTokens {
+				return setting, fmt.Errorf("invalid free group settings")
+			}
+			if _, ok := thresholds[tier.MinRechargeQuota]; ok {
+				return setting, fmt.Errorf("invalid free group settings")
+			}
+			thresholds[tier.MinRechargeQuota] = struct{}{}
+		}
+		slices.SortFunc(setting.RechargeTiers, func(a, b FreeGroupRechargeTier) int {
+			return cmp.Compare(a.MinRechargeQuota, b.MinRechargeQuota)
+		})
 	}
 	if len(setting.Weekly) > 7 || len(setting.Schedule) > 366 {
 		return setting, fmt.Errorf("invalid free group settings")
@@ -110,6 +152,7 @@ type FreeGroupDailyUsage struct {
 	Day            string `gorm:"primaryKey;size:10"`
 	UserID         int    `gorm:"primaryKey;autoIncrement:false"`
 	Count          int64  `gorm:"not null"`
+	Tokens         int64  `gorm:"not null;default:0"`
 	RejectedCount  int64  `gorm:"not null;default:0"`
 	LastRejectedAt int64  `gorm:"not null;default:0"`
 }
@@ -176,29 +219,43 @@ func FreeGroupSchedule(setting FreeGroupSetting, from, to time.Time) []FreeGroup
 }
 
 func FreeGroupDailyCount(now time.Time) (int64, error) {
-	return freeGroupDailyCount(now, 0)
+	count, _, err := freeGroupDailyStats(now, 0)
+	return count, err
+}
+
+func FreeGroupDailyStats(now time.Time) (count int64, tokens int64, err error) {
+	return freeGroupDailyStats(now, 0)
 }
 
 func FreeGroupUserDailyCount(now time.Time, userID int) (int64, error) {
 	if userID <= 0 {
 		return 0, nil
 	}
-	return freeGroupDailyCount(now, userID)
+	count, _, err := freeGroupDailyStats(now, userID)
+	return count, err
 }
 
-func freeGroupDailyCount(now time.Time, userID int) (int64, error) {
+func FreeGroupUserDailyStats(now time.Time, userID int) (count int64, tokens int64, err error) {
+	if userID <= 0 {
+		return 0, 0, nil
+	}
+	return freeGroupDailyStats(now, userID)
+}
+
+func freeGroupDailyStats(now time.Time, userID int) (int64, int64, error) {
 	var usage FreeGroupDailyUsage
 	err := DB.Where("day = ? AND user_id = ?", freeGroupDay(now), userID).First(&usage).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return 0, nil
+		return 0, 0, nil
 	}
-	return usage.Count, err
+	return usage.Count, usage.Tokens, err
 }
 
 type FreeGroupUserUsage struct {
 	UserID         int    `json:"user_id"`
 	Username       string `json:"username"`
 	Count          int64  `json:"count"`
+	Tokens         int64  `json:"tokens"`
 	RejectedCount  int64  `json:"rejected_count"`
 	LastRejectedAt int64  `json:"last_rejected_at"`
 }
@@ -216,8 +273,8 @@ func ListFreeGroupUserUsage(day, username string, page *common.PageInfo) ([]Free
 		return nil, 0, err
 	}
 	items := make([]FreeGroupUserUsage, 0)
-	err := query.Select("f.user_id, COALESCE(u.username, '') AS username, f.count, f.rejected_count, f.last_rejected_at").
-		Order("f.count DESC, f.user_id ASC").
+	err := query.Select("f.user_id, COALESCE(u.username, '') AS username, f.count, f.tokens, f.rejected_count, f.last_rejected_at").
+		Order("f.count DESC, f.tokens DESC, f.user_id ASC").
 		Offset(page.GetStartIdx()).Limit(page.GetPageSize()).Scan(&items).Error
 	return items, total, err
 }
@@ -237,10 +294,144 @@ func RecordFreeGroupRejection(now time.Time, userID int) error {
 	}).Create(&usage).Error
 }
 
-// ReserveFreeGroupDailyCall atomically reserves one call from both limits.
+type FreeGroupNextTier struct {
+	MinRechargeQuota int64 `json:"min_recharge_quota"`
+	DailyLimit       int64 `json:"daily_limit"`
+	DailyTokenLimit  int64 `json:"daily_token_limit,omitempty"`
+	RemainingQuota   int64 `json:"remaining_quota"`
+}
+
+type FreeGroupUserEntitlement struct {
+	HasTierRules              bool
+	EffectiveLimit            int64
+	EffectiveTokenLimit       int64
+	Locked                    bool
+	PaidRechargeQuota         int64
+	RechargeWindowDays        int
+	HasActiveSubscription     bool
+	SubscriberDailyLimit      int64
+	SubscriberDailyTokenLimit int64
+	NextTier                  *FreeGroupNextTier
+}
+
+// UserHasActiveSubscription reports whether the user currently holds an active,
+// unexpired subscription.
+func UserHasActiveSubscription(userID int, nowUnix int64) (bool, error) {
+	if DB == nil || userID <= 0 {
+		return false, nil
+	}
+	var count int64
+	err := DB.Model(&UserSubscription{}).
+		Where("user_id = ? AND status = ? AND (end_time = 0 OR end_time > ?)", userID, "active", nowUnix).
+		Limit(1).
+		Count(&count).Error
+	return count > 0, err
+}
+
+// ResolveFreeGroupUserEntitlement computes a user's effective daily free-group
+// call and token limits from configured recharge tiers and optional
+// active-subscription entitlement. When neither recharge tiers nor subscriber
+// limits are configured, it falls back directly to setting.UserLimit /
+// setting.UserTokenLimit with no extra DB queries.
+func ResolveFreeGroupUserEntitlement(setting FreeGroupSetting, userID int, now time.Time) (FreeGroupUserEntitlement, error) {
+	if len(setting.RechargeTiers) == 0 && setting.SubscriberDailyLimit <= 0 && setting.SubscriberDailyTokenLimit <= 0 {
+		return FreeGroupUserEntitlement{
+			EffectiveLimit:      setting.UserLimit,
+			EffectiveTokenLimit: setting.UserTokenLimit,
+		}, nil
+	}
+
+	entitlement := FreeGroupUserEntitlement{
+		HasTierRules:              true,
+		RechargeWindowDays:        setting.RechargeWindowDays,
+		SubscriberDailyLimit:      setting.SubscriberDailyLimit,
+		SubscriberDailyTokenLimit: setting.SubscriberDailyTokenLimit,
+	}
+
+	if len(setting.RechargeTiers) > 0 {
+		var sinceUnix int64
+		if setting.RechargeWindowDays > 0 {
+			sinceUnix = now.Unix() - int64(setting.RechargeWindowDays)*86400
+		}
+		paid, err := UserPaidRechargeQuota(userID, sinceUnix)
+		if err != nil {
+			return entitlement, err
+		}
+		entitlement.PaidRechargeQuota = paid
+	}
+
+	if setting.SubscriberDailyLimit > 0 || setting.SubscriberDailyTokenLimit > 0 {
+		hasSub, err := UserHasActiveSubscription(userID, now.Unix())
+		if err != nil {
+			return entitlement, err
+		}
+		entitlement.HasActiveSubscription = hasSub
+	}
+
+	if len(setting.RechargeTiers) > 0 {
+		var tierLimit, tierTokenLimit int64
+		bestThreshold := int64(-1)
+		for _, tier := range setting.RechargeTiers {
+			if entitlement.PaidRechargeQuota >= tier.MinRechargeQuota && tier.MinRechargeQuota > bestThreshold {
+				bestThreshold = tier.MinRechargeQuota
+				tierLimit = tier.DailyLimit
+				tierTokenLimit = tier.DailyTokenLimit
+			}
+		}
+		entitlement.EffectiveLimit = tierLimit
+		entitlement.EffectiveTokenLimit = tierTokenLimit
+		if entitlement.HasActiveSubscription {
+			if setting.SubscriberDailyLimit > entitlement.EffectiveLimit {
+				entitlement.EffectiveLimit = setting.SubscriberDailyLimit
+			}
+			if setting.SubscriberDailyTokenLimit > entitlement.EffectiveTokenLimit {
+				entitlement.EffectiveTokenLimit = setting.SubscriberDailyTokenLimit
+			}
+		}
+		entitlement.Locked = entitlement.EffectiveLimit == 0 && entitlement.EffectiveTokenLimit == 0
+	} else {
+		entitlement.EffectiveLimit = setting.UserLimit
+		entitlement.EffectiveTokenLimit = setting.UserTokenLimit
+		if entitlement.HasActiveSubscription {
+			if entitlement.EffectiveLimit > 0 && setting.SubscriberDailyLimit > entitlement.EffectiveLimit {
+				entitlement.EffectiveLimit = setting.SubscriberDailyLimit
+			}
+			if entitlement.EffectiveTokenLimit > 0 && setting.SubscriberDailyTokenLimit > entitlement.EffectiveTokenLimit {
+				entitlement.EffectiveTokenLimit = setting.SubscriberDailyTokenLimit
+			}
+		}
+	}
+
+	for _, tier := range setting.RechargeTiers {
+		improvesCalls := tier.DailyLimit > entitlement.EffectiveLimit
+		improvesTokens := tier.DailyTokenLimit > entitlement.EffectiveTokenLimit
+		if tier.MinRechargeQuota > entitlement.PaidRechargeQuota && (improvesCalls || improvesTokens) {
+			if entitlement.NextTier == nil || tier.MinRechargeQuota < entitlement.NextTier.MinRechargeQuota {
+				entitlement.NextTier = &FreeGroupNextTier{
+					MinRechargeQuota: tier.MinRechargeQuota,
+					DailyLimit:       tier.DailyLimit,
+					DailyTokenLimit:  tier.DailyTokenLimit,
+					RemainingQuota:   tier.MinRechargeQuota - entitlement.PaidRechargeQuota,
+				}
+			}
+		}
+	}
+
+	return entitlement, nil
+}
+
+// ReserveFreeGroupDailyCall atomically reserves one call from both call limits.
 // A zero user limit disables the individual limit.
 func ReserveFreeGroupDailyCall(now time.Time, userID int, globalLimit, userLimit int64) (bool, error) {
-	if userID <= 0 || globalLimit <= 0 || userLimit < 0 {
+	return ReserveFreeGroupDailyUsage(now, userID, globalLimit, userLimit, 0, 0)
+}
+
+// ReserveFreeGroupDailyUsage atomically reserves one call while checking both
+// call-count limits and accumulated token limits for the site (user_id=0) and
+// the requesting user. A zero limit disables that dimension.
+func ReserveFreeGroupDailyUsage(now time.Time, userID int, globalLimit, userLimit, globalTokenLimit, userTokenLimit int64) (bool, error) {
+	if userID <= 0 || (globalLimit <= 0 && globalTokenLimit <= 0) ||
+		globalLimit < 0 || userLimit < 0 || globalTokenLimit < 0 || userTokenLimit < 0 {
 		return false, errors.New("invalid free group daily limit")
 	}
 	day := freeGroupDay(now)
@@ -250,13 +441,18 @@ func ReserveFreeGroupDailyCall(now time.Time, userID int, globalLimit, userLimit
 			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&usage).Error; err != nil {
 				return err
 			}
-			limit := globalLimit
+			callLimit := globalLimit
+			tokenLimit := globalTokenLimit
 			if id != 0 {
-				limit = userLimit
+				callLimit = userLimit
+				tokenLimit = userTokenLimit
 			}
 			query := tx.Model(&FreeGroupDailyUsage{}).Where("day = ? AND user_id = ?", day, id)
-			if limit > 0 {
-				query = query.Where("count < ?", limit)
+			if callLimit > 0 {
+				query = query.Where("count < ?", callLimit)
+			}
+			if tokenLimit > 0 {
+				query = query.Where("tokens < ?", tokenLimit)
 			}
 			result := query.UpdateColumn("count", gorm.Expr("count + ?", 1))
 			if result.Error != nil {
@@ -272,4 +468,27 @@ func ReserveFreeGroupDailyCall(now time.Time, userID int, globalLimit, userLimit
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// AddFreeGroupDailyTokens atomically adds settled total tokens to both the
+// shared site counter (user_id=0) and the user's daily counter.
+func AddFreeGroupDailyTokens(day string, userID int, tokens int64) error {
+	if DB == nil || day == "" || userID <= 0 || tokens <= 0 {
+		return nil
+	}
+	tokensCol := clause.Column{Table: clause.CurrentTable, Name: "tokens"}
+	return DB.Transaction(func(tx *gorm.DB) error {
+		for _, id := range []int{0, userID} {
+			usage := FreeGroupDailyUsage{Day: day, UserID: id, Tokens: tokens}
+			if err := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "day"}, {Name: "user_id"}},
+				DoUpdates: clause.Assignments(map[string]any{
+					"tokens": gorm.Expr("? + ?", tokensCol, tokens),
+				}),
+			}).Create(&usage).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/i18n"
@@ -106,6 +107,53 @@ func TestFreeGroupPricingAndDailyLimit(t *testing.T) {
 	upstreamTask := service.TaskErrorFromAPIError(upstream)
 	assert.False(t, upstreamTask.LocalError)
 	assert.False(t, upstreamTask.NoRetry)
+
+	// Verify recharge-tier lock returns 403 and unlocks once user meets threshold.
+	require.NoError(t, db.AutoMigrate(&model.TopUp{}, &model.Redemption{}, &model.FinancialOperation{}, &model.UserSubscription{}))
+	require.NoError(t, db.Model(&model.Option{}).Where("key = ?", model.FreeGroupSettingOption).Update(
+		"value",
+		`{"enabled":true,"group":"free","daily_limit":10,"user_limit":0,"recharge_tiers":[{"min_recharge_quota":5000000,"daily_limit":2}]}`,
+	).Error)
+
+	lockedCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	lockedCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	require.Nil(t, service.LoadFreeGroupSetting(lockedCtx))
+	lockedErr := service.ReserveFreeGroupCall(lockedCtx, "free", 99)
+	require.NotNil(t, lockedErr)
+	assert.Equal(t, http.StatusForbidden, lockedErr.StatusCode)
+	assert.Equal(t, service.FreeGroupRechargeRequiredError, lockedErr.GetErrorCode())
+
+	require.NoError(t, db.Create(&model.TopUp{
+		UserId:        99,
+		TradeNo:       "free-tier-unlock",
+		Source:        model.TopUpSourceTopup,
+		Status:        common.TopUpStatusSuccess,
+		CreditedQuota: 5_000_000,
+		CompleteTime:  time.Now().Unix(),
+	}).Error)
+	unlockedCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	unlockedCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	require.Nil(t, service.LoadFreeGroupSetting(unlockedCtx))
+	require.Nil(t, service.ReserveFreeGroupCall(unlockedCtx, "free", 99))
+
+	// Verify token recording + token-limit enforcement on free group.
+	require.NoError(t, db.Model(&model.Option{}).Where("key = ?", model.FreeGroupSettingOption).Update(
+		"value",
+		`{"enabled":true,"group":"free","daily_limit":0,"daily_token_limit":10000,"user_limit":0,"user_token_limit":5000}`,
+	).Error)
+	tokenCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	tokenCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	require.Nil(t, service.LoadFreeGroupSetting(tokenCtx))
+	require.Nil(t, service.ReserveFreeGroupCall(tokenCtx, "free", 101))
+	service.RecordFreeGroupTokens(tokenCtx, &relaycommon.RelayInfo{UserId: 101, UsingGroup: "free"}, &dto.Usage{PromptTokens: 2000, CompletionTokens: 3000, TotalTokens: 5000})
+
+	exhaustedCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	exhaustedCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	require.Nil(t, service.LoadFreeGroupSetting(exhaustedCtx))
+	exhaustedErr := service.ReserveFreeGroupCall(exhaustedCtx, "free", 101)
+	require.NotNil(t, exhaustedErr)
+	assert.Equal(t, http.StatusTooManyRequests, exhaustedErr.StatusCode)
+	assert.Equal(t, service.FreeGroupDailyLimitError, exhaustedErr.GetErrorCode())
 }
 
 func TestModelPriceHelperTieredUsesPreloadedRequestInput(t *testing.T) {

@@ -317,33 +317,57 @@ func recordSignupAffiliateRebate(inviterId int, inviteeId int) error {
 	return nil
 }
 
-// inviteePaidRechargeQuotaTx returns the invitee's cumulative net paid recharge
-// quota across successful online top-ups, used paid redemption codes, and
-// non-reversed admin paid manual credits.
+// inviteePaidRechargeQuotaTx returns the invitee's all-time cumulative net paid
+// recharge quota across successful online top-ups, used paid redemption codes,
+// and non-reversed admin paid manual credits.
 func inviteePaidRechargeQuotaTx(tx *gorm.DB, inviteeId int) (int64, error) {
-	if tx == nil || inviteeId <= 0 {
+	return userPaidRechargeQuotaTx(tx, inviteeId, 0)
+}
+
+// UserPaidRechargeQuota returns a user's cumulative net paid recharge quota
+// across successful online top-ups, used paid redemption codes, and
+// non-reversed admin paid manual credits. When sinceUnix > 0, only events on
+// or after sinceUnix are counted.
+func UserPaidRechargeQuota(userID int, sinceUnix int64) (int64, error) {
+	if DB == nil || userID <= 0 {
+		return 0, nil
+	}
+	return userPaidRechargeQuotaTx(DB, userID, sinceUnix)
+}
+
+func userPaidRechargeQuotaTx(tx *gorm.DB, userID int, sinceUnix int64) (int64, error) {
+	if tx == nil || userID <= 0 {
 		return 0, nil
 	}
 	var topUpPaid int64
-	if err := tx.Model(&TopUp{}).
+	topUpQuery := tx.Model(&TopUp{}).
 		Select("COALESCE(SUM(credited_quota), 0)").
-		Where("user_id = ? AND source = ? AND status = ?", inviteeId, TopUpSourceTopup, common.TopUpStatusSuccess).
-		Scan(&topUpPaid).Error; err != nil {
+		Where("user_id = ? AND source = ? AND status = ?", userID, TopUpSourceTopup, common.TopUpStatusSuccess)
+	if sinceUnix > 0 {
+		topUpQuery = topUpQuery.Where("CASE WHEN complete_time > 0 THEN complete_time ELSE create_time END >= ?", sinceUnix)
+	}
+	if err := topUpQuery.Scan(&topUpPaid).Error; err != nil {
 		return 0, err
 	}
 	var redemptionPaid int64
-	if err := tx.Model(&Redemption{}).
+	redemptionQuery := tx.Model(&Redemption{}).
 		Select("COALESCE(SUM(CASE WHEN paid_quota > 0 OR bonus_quota > 0 THEN paid_quota ELSE quota END), 0)").
-		Where("used_user_id = ? AND type = ? AND status = ?", inviteeId, RedemptionTypePaid, common.RedemptionCodeStatusUsed).
-		Scan(&redemptionPaid).Error; err != nil {
+		Where("used_user_id = ? AND type = ? AND status = ?", userID, RedemptionTypePaid, common.RedemptionCodeStatusUsed)
+	if sinceUnix > 0 {
+		redemptionQuery = redemptionQuery.Where("CASE WHEN redeemed_time > 0 THEN redeemed_time ELSE created_time END >= ?", sinceUnix)
+	}
+	if err := redemptionQuery.Scan(&redemptionPaid).Error; err != nil {
 		return 0, err
 	}
 	var manualPaid int64
-	if err := tx.Table("financial_operations AS fo").
+	manualQuery := tx.Table("financial_operations AS fo").
 		Select("COALESCE(SUM(fo.target_paid_delta), 0)").
 		Where("fo.target_user_id = ? AND fo.operation_type = ? AND fo.target_paid_delta > 0 AND NOT EXISTS (SELECT 1 FROM financial_operations AS rev WHERE rev.operation_type = ? AND rev.reversal_of_id = fo.id)",
-			inviteeId, FinancialOperationManualCredit, FinancialOperationManualCreditReversal).
-		Scan(&manualPaid).Error; err != nil {
+			userID, FinancialOperationManualCredit, FinancialOperationManualCreditReversal)
+	if sinceUnix > 0 {
+		manualQuery = manualQuery.Where("fo.created_at >= ?", sinceUnix)
+	}
+	if err := manualQuery.Scan(&manualPaid).Error; err != nil {
 		return 0, err
 	}
 	return topUpPaid + redemptionPaid + manualPaid, nil

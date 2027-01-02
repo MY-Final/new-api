@@ -138,6 +138,7 @@ func settleUsageQuota(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.
 		model.UpdateUserUsedQuotaAndRequestCount(info.UserId, quota)
 		model.UpdateChannelUsedQuota(info.ChannelId, quota)
 	}
+	RecordFreeGroupTokens(ctx, info, usage)
 	return quota, admin
 }
 

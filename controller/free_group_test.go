@@ -88,6 +88,70 @@ func TestGetFreeGroupUsageIncludesPersonalDailyUsage(t *testing.T) {
 	}, *response.Data.User)
 }
 
+func TestGetFreeGroupUsageReturnsTierEntitlementAndLockState(t *testing.T) {
+	db := modelManagementDB(t, "sqlite", "")
+	require.NoError(t, db.AutoMigrate(
+		&model.FreeGroupDailyUsage{},
+		&model.TopUp{},
+		&model.Redemption{},
+		&model.FinancialOperation{},
+		&model.UserSubscription{},
+	))
+	require.NoError(t, db.Create(&model.Option{
+		Key: model.FreeGroupSettingOption,
+		Value: `{"enabled":true,"group":"free-eggs","daily_limit":100,"user_limit":0,` +
+			`"recharge_window_days":30,"subscriber_daily_limit":40,` +
+			`"recharge_tiers":[{"min_recharge_quota":5000000,"daily_limit":20},{"min_recharge_quota":15000000,"daily_limit":60}]}`,
+	}).Error)
+	user := model.User{Username: "tier-user", AffCode: "tier-user-code"}
+	require.NoError(t, db.Create(&user).Error)
+
+	fetch := func() freeGroupUsageResponse {
+		recorder := httptest.NewRecorder()
+		context, _ := gin.CreateTestContext(recorder)
+		context.Set("id", user.Id)
+		context.Request = httptest.NewRequest(http.MethodGet, "/api/free_group/usage", nil)
+		GetFreeGroupUsage(context)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var resp struct {
+			Success bool                   `json:"success"`
+			Data    freeGroupUsageResponse `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &resp))
+		require.True(t, resp.Success)
+		return resp.Data
+	}
+
+	// Initially locked (0 paid recharge).
+	locked := fetch()
+	require.NotNil(t, locked.User)
+	assert.True(t, locked.User.Locked)
+	assert.Zero(t, locked.User.Limit)
+	require.NotNil(t, locked.User.PaidRechargeQuota)
+	assert.Zero(t, *locked.User.PaidRechargeQuota)
+	require.NotNil(t, locked.User.NextTier)
+	assert.Equal(t, int64(5_000_000), locked.User.NextTier.MinRechargeQuota)
+	assert.Equal(t, int64(20), locked.User.NextTier.DailyLimit)
+	assert.Len(t, locked.RechargeTiers, 2)
+
+	// After a successful paid top-up of 5M, user unlocks 20 calls/day.
+	require.NoError(t, db.Create(&model.TopUp{
+		UserId:        user.Id,
+		TradeNo:       "tier-topup-1",
+		Source:        model.TopUpSourceTopup,
+		Status:        common.TopUpStatusSuccess,
+		CreditedQuota: 5_000_000,
+		CompleteTime:  time.Now().Unix(),
+	}).Error)
+	unlocked := fetch()
+	require.NotNil(t, unlocked.User)
+	assert.False(t, unlocked.User.Locked)
+	assert.Equal(t, int64(20), unlocked.User.Limit)
+	assert.Equal(t, int64(20), unlocked.User.Remaining)
+	require.NotNil(t, unlocked.User.NextTier)
+	assert.Equal(t, int64(60), unlocked.User.NextTier.DailyLimit)
+}
+
 func TestGetFreeGroupScheduleResolvesDateOverridesOverWeeklySlots(t *testing.T) {
 	db := modelManagementDB(t, "sqlite", "")
 	require.NoError(t, db.AutoMigrate(&model.FreeGroupDailyUsage{}))
