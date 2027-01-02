@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -369,6 +370,7 @@ func RechargeEpay(tradeNo string, actualPaymentMethod string, callerIp string) (
 	}
 	syncCreditUserQuotaCacheForSource(topUp.UserId, quotaToAdd, QuotaSourcePaid, common.LogText("epay topup"))
 	invalidateAffiliateRebateUserCache(AffiliateRebateSourceTopUp, topUp.TradeNo, "epay topup rebate")
+	invalidateAffiliateRebateUserCache(AffiliateRebateSourceSignup, strconv.Itoa(topUp.UserId), "signup rebate unlock")
 
 	common.SysLog(common.LogText("Epay top-up succeeded trade_no=%s user_id=%d quota_to_add=%d money=%.2f", topUp.TradeNo, topUp.UserId, quotaToAdd, topUp.Money))
 	RecordTopupLog(topUp.UserId, common.NewMessage("Online top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%f", topUp.Money)}), callerIp, topUp.PaymentMethod, PaymentProviderEpay)
@@ -437,6 +439,7 @@ func Recharge(referenceId string, customerId string, callerIp string) (err error
 	}
 	syncCreditUserQuotaCacheForSource(topUp.UserId, quota, QuotaSourcePaid, common.LogText("stripe topup"))
 	invalidateAffiliateRebateUserCache(AffiliateRebateSourceTopUp, topUp.TradeNo, "stripe topup rebate")
+	invalidateAffiliateRebateUserCache(AffiliateRebateSourceSignup, strconv.Itoa(topUp.UserId), "signup rebate unlock")
 
 	paid := float64(topUp.Amount)
 	if topUp.CheckoutMoney != nil {
@@ -675,6 +678,7 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 	// 事务外记录日志，避免阻塞
 	syncCreditUserQuotaCacheForSource(userId, quotaToAdd, QuotaSourcePaid, common.LogText("manual topup"))
 	invalidateAffiliateRebateUserCache(AffiliateRebateSourceTopUp, tradeNo, "manual topup rebate")
+	invalidateAffiliateRebateUserCache(AffiliateRebateSourceSignup, strconv.Itoa(userId), "signup rebate unlock")
 	RecordTopupLog(userId, common.NewMessage("Administrator completed the order, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%f", payMoney)}), callerIp, paymentMethod, "admin")
 	return nil
 }
@@ -747,6 +751,7 @@ func RechargeCreem(referenceId string, customerEmail string, customerName string
 	}
 	syncCreditUserQuotaCacheForSource(topUp.UserId, quota, QuotaSourcePaid, common.LogText("creem topup"))
 	invalidateAffiliateRebateUserCache(AffiliateRebateSourceTopUp, topUp.TradeNo, "creem topup rebate")
+	invalidateAffiliateRebateUserCache(AffiliateRebateSourceSignup, strconv.Itoa(topUp.UserId), "signup rebate unlock")
 
 	RecordTopupLog(topUp.UserId, common.NewMessage("{{provider}} top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"provider": "Creem", "quota": quota, "amount": fmt.Sprintf("%.2f", topUp.Money)}), callerIp, topUp.PaymentMethod, PaymentMethodCreem)
 
@@ -809,6 +814,7 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 	}
 	syncCreditUserQuotaCacheForSource(topUp.UserId, quotaToAdd, QuotaSourcePaid, common.LogText("waffo topup"))
 	invalidateAffiliateRebateUserCache(AffiliateRebateSourceTopUp, topUp.TradeNo, "waffo topup rebate")
+	invalidateAffiliateRebateUserCache(AffiliateRebateSourceSignup, strconv.Itoa(topUp.UserId), "signup rebate unlock")
 
 	if quotaToAdd > 0 {
 		RecordTopupLog(topUp.UserId, common.NewMessage("{{provider}} top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"provider": "Waffo", "quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%.2f", topUp.Money)}), callerIp, topUp.PaymentMethod, PaymentMethodWaffo)
@@ -873,6 +879,7 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 	}
 	syncCreditUserQuotaCacheForSource(topUp.UserId, quotaToAdd, QuotaSourcePaid, common.LogText("waffo pancake topup"))
 	invalidateAffiliateRebateUserCache(AffiliateRebateSourceTopUp, topUp.TradeNo, "waffo pancake topup rebate")
+	invalidateAffiliateRebateUserCache(AffiliateRebateSourceSignup, strconv.Itoa(topUp.UserId), "signup rebate unlock")
 
 	if quotaToAdd > 0 {
 		RecordLog(topUp.UserId, LogTypeTopup, common.NewMessage("{{provider}} top-up succeeded, amount added: {{quota}}, payment amount: {{amount}}", map[string]any{"provider": "Waffo Pancake", "quota": logger.FormatQuota(quotaToAdd), "amount": fmt.Sprintf("%.2f", topUp.Money)}))

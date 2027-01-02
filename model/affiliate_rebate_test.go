@@ -619,6 +619,221 @@ func TestAffiliateRebateReversalSupportsSoftDeletedInviter(t *testing.T) {
 	assert.Equal(t, rebate.RebateQuota, got.AffReversedQuota)
 }
 
+func TestSignupAffiliateRebateFreezesUntilCumulativeRechargeThreshold(t *testing.T) {
+	truncateTables(t)
+	inviter, invitee := createAffiliateUsers(t)
+	operator := &User{Username: "signup-freeze-operator", AffCode: "sfo1", Role: common.RoleRootUser, Status: common.UserStatusEnabled}
+	require.NoError(t, DB.Create(operator).Error)
+
+	origInviter := common.QuotaForInviter
+	origMinRecharge := common.AffiliateSignupMinRechargeQuota
+	origFreezeHours := common.AffiliateSignupFreezeHours
+	origTopupRate := common.AffiliateTopupRebateRate
+	origRedemptionRate := common.AffiliateRedemptionRebateRate
+	common.QuotaForInviter = 500_000
+	common.AffiliateSignupMinRechargeQuota = 500_000
+	common.AffiliateSignupFreezeHours = 0
+	common.AffiliateTopupRebateRate = 0
+	common.AffiliateRedemptionRebateRate = 0
+	t.Cleanup(func() {
+		common.QuotaForInviter = origInviter
+		common.AffiliateSignupMinRechargeQuota = origMinRecharge
+		common.AffiliateSignupFreezeHours = origFreezeHours
+		common.AffiliateTopupRebateRate = origTopupRate
+		common.AffiliateRedemptionRebateRate = origRedemptionRate
+	})
+
+	require.NoError(t, recordSignupAffiliateRebate(inviter.Id, invitee.Id))
+
+	var gotInviter User
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	assert.Equal(t, 1, gotInviter.AffCount)
+	assert.Zero(t, gotInviter.AffQuota)
+	assert.Zero(t, gotInviter.AffHistoryQuota)
+
+	frozen, err := GetUserFrozenAffiliateQuota(inviter.Id)
+	require.NoError(t, err)
+	assert.Equal(t, 500_000, frozen)
+
+	// 1. Online top-up of 200_000 is below threshold: remains frozen with progress reported.
+	topUp1 := &TopUp{
+		UserId:        invitee.Id,
+		TradeNo:       "freeze-topup-1",
+		Source:        TopUpSourceTopup,
+		CreditedQuota: 200_000,
+		Status:        common.TopUpStatusSuccess,
+	}
+	require.NoError(t, DB.Create(topUp1).Error)
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+		return recordAffiliateRebateForTopUpTx(tx, topUp1)
+	}))
+
+	// 2. A refunded top-up must not count toward cumulative recharge.
+	refundedTopUp := &TopUp{
+		UserId:        invitee.Id,
+		TradeNo:       "freeze-topup-refunded",
+		Source:        TopUpSourceTopup,
+		CreditedQuota: 400_000,
+		Status:        common.TopUpStatusRefunded,
+	}
+	require.NoError(t, DB.Create(refundedTopUp).Error)
+
+	// 3. Admin manual paid credit of 150_000 + bonus 100_000 (bonus does not count)
+	//    and a reversed manual paid credit of 100_000: only non-reversed paid 150_000 counts (total = 350_000 < 500_000).
+	_, _, err = CreditUserByAdmin(invitee.Id, 150_000, 100_000, "bank transfer", "ref-manual-1", "alipay", "req-manual-1", operator.Id, operator.Role)
+	require.NoError(t, err)
+	opToReverse, _, err := CreditUserByAdmin(invitee.Id, 100_000, 0, "manual", "ref-rev-1", "alipay", "req-rev-1", operator.Id, operator.Role)
+	require.NoError(t, err)
+	_, _, err = ReverseManualCreditByAdmin(opToReverse.Id, "mistake", nil, operator.Id, operator.Role)
+	require.NoError(t, err)
+
+	// Reversed credit and bonus excluded: net cumulative paid recharge is 350_000 (200_000 + 150_000).
+	rebates, _, err := GetUserAffiliateRebatesFiltered(inviter.Id, FinanceQuery{InviteeId: invitee.Id, SourceType: AffiliateRebateSourceSignup}, &common.PageInfo{Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, rebates, 1)
+	assert.Equal(t, AffiliateRebateStatusFrozen, rebates[0].Status)
+	assert.Equal(t, 500_000, rebates[0].MinRechargeQuota)
+	assert.Equal(t, 350_000, rebates[0].InviteeRechargeQuota)
+
+	invitees, _, err := GetUserAffiliateInvitees(inviter.Id, &common.PageInfo{Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, invitees, 1)
+	assert.Equal(t, 500_000, invitees[0].FrozenQuota)
+	assert.Equal(t, 350_000, invitees[0].RechargeQuota)
+	assert.Equal(t, 500_000, invitees[0].MinRechargeQuota)
+
+	// 4. Paid redemption of 150_000 brings invitee to 350_000 + 150_000 = 500_000 -> unlocks immediately.
+	redemption := &Redemption{
+		Name:   "freeze-unlock-code",
+		Key:    "freeze-unlock-code",
+		Status: common.RedemptionCodeStatusEnabled,
+		Quota:  150_000,
+		Type:   RedemptionTypePaid,
+	}
+	require.NoError(t, DB.Create(redemption).Error)
+	_, err = Redeem(redemption.Key, invitee.Id)
+	require.NoError(t, err)
+
+	var rebate AffiliateRebate
+	require.NoError(t, DB.Where("source_key = ?", fmt.Sprintf("signup:%d", invitee.Id)).First(&rebate).Error)
+	assert.Equal(t, AffiliateRebateStatusSettled, rebate.Status)
+	assert.NotZero(t, rebate.SettledAt)
+
+	frozenAfter, err := GetUserFrozenAffiliateQuota(inviter.Id)
+	require.NoError(t, err)
+	assert.Zero(t, frozenAfter)
+
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	assert.Equal(t, 500_000, gotInviter.AffQuota)
+	assert.Equal(t, 500_000, gotInviter.AffHistoryQuota)
+}
+
+func TestSignupAffiliateRebateFreezeHoursAndCombinedUnlockAndAdminCancel(t *testing.T) {
+	truncateTables(t)
+	inviter, invitee := createAffiliateUsers(t)
+	require.NoError(t, DB.Model(&User{}).Where("id = ?", inviter.Id).Update("quota", -100_000).Error)
+
+	origInviter := common.QuotaForInviter
+	origMinRecharge := common.AffiliateSignupMinRechargeQuota
+	origFreezeHours := common.AffiliateSignupFreezeHours
+	common.QuotaForInviter = 300_000
+	common.AffiliateSignupMinRechargeQuota = 200_000
+	common.AffiliateSignupFreezeHours = 24
+	t.Cleanup(func() {
+		common.QuotaForInviter = origInviter
+		common.AffiliateSignupMinRechargeQuota = origMinRecharge
+		common.AffiliateSignupFreezeHours = origFreezeHours
+	})
+
+	require.NoError(t, recordSignupAffiliateRebate(inviter.Id, invitee.Id))
+
+	var rebate AffiliateRebate
+	require.NoError(t, DB.Where("source_key = ?", fmt.Sprintf("signup:%d", invitee.Id)).First(&rebate).Error)
+	assert.Equal(t, AffiliateRebateStatusFrozen, rebate.Status)
+	assert.Equal(t, 200_000, rebate.MinRechargeQuota)
+	assert.Equal(t, rebate.CreatedAt+24*3600, rebate.UnlockAt)
+
+	// Changing global settings later must not affect the snapshotted record.
+	common.AffiliateSignupMinRechargeQuota = 0
+	common.AffiliateSignupFreezeHours = 0
+
+	// Invitee meets recharge threshold early, but freeze period has not elapsed yet.
+	topUp := &TopUp{
+		UserId:        invitee.Id,
+		TradeNo:       "freeze-combined-topup",
+		Source:        TopUpSourceTopup,
+		CreditedQuota: 250_000,
+		Status:        common.TopUpStatusSuccess,
+	}
+	require.NoError(t, DB.Create(topUp).Error)
+	require.NoError(t, DB.Transaction(func(tx *gorm.DB) error {
+		return recordAffiliateRebateForTopUpTx(tx, topUp)
+	}))
+	require.NoError(t, DB.First(&rebate, rebate.Id).Error)
+	assert.Equal(t, AffiliateRebateStatusFrozen, rebate.Status)
+
+	settledCount, err := SettleDueFrozenAffiliateRebatesForInviter(inviter.Id)
+	require.NoError(t, err)
+	assert.Zero(t, settledCount)
+
+	// Once freeze period elapses, settlement unlocks it and offsets inviter debt.
+	require.NoError(t, DB.Model(&AffiliateRebate{}).Where("id = ?", rebate.Id).Update("unlock_at", common.GetTimestamp()-1).Error)
+	settledCount, err = SettleDueFrozenAffiliateRebatesForInviter(inviter.Id)
+	require.NoError(t, err)
+	assert.Equal(t, 1, settledCount)
+
+	// Second call is idempotent.
+	settledAgain, err := SettleDueFrozenAffiliateRebatesForInviter(inviter.Id)
+	require.NoError(t, err)
+	assert.Zero(t, settledAgain)
+
+	var gotInviter User
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	assert.Equal(t, 0, gotInviter.Quota)
+	assert.Equal(t, 200_000, gotInviter.AffQuota)
+	assert.Equal(t, 300_000, gotInviter.AffHistoryQuota)
+
+	// Admin can cancel a frozen signup rebate without debiting user balances.
+	common.AffiliateSignupFreezeHours = 12
+	invitee3 := &User{Username: "freeze-cancel-invitee", AffCode: "fci3", InviterId: inviter.Id, Status: common.UserStatusEnabled}
+	require.NoError(t, DB.Create(invitee3).Error)
+	require.NoError(t, recordSignupAffiliateRebate(inviter.Id, invitee3.Id))
+
+	var frozenRebate AffiliateRebate
+	require.NoError(t, DB.Where("source_key = ?", fmt.Sprintf("signup:%d", invitee3.Id)).First(&frozenRebate).Error)
+	require.Equal(t, AffiliateRebateStatusFrozen, frozenRebate.Status)
+
+	already, err := ReverseAffiliateRebateByAdmin(frozenRebate.Id, "bulk signup abuse", 0)
+	require.NoError(t, err)
+	assert.False(t, already)
+
+	require.NoError(t, DB.First(&frozenRebate, frozenRebate.Id).Error)
+	assert.Equal(t, AffiliateRebateStatusReversed, frozenRebate.Status)
+	assert.Equal(t, 300_000, frozenRebate.ReversedQuota)
+
+	require.NoError(t, DB.First(&gotInviter, inviter.Id).Error)
+	assert.Equal(t, 200_000, gotInviter.AffQuota)
+	assert.Zero(t, gotInviter.AffReversedQuota)
+
+	// Idempotent AutoMigrate check.
+	for range 2 {
+		require.NoError(t, DB.AutoMigrate(&AffiliateRebate{}))
+	}
+}
+
+func TestAffiliateSignupFreezeOptionValidation(t *testing.T) {
+	assert.NoError(t, validateOptionValue("AffiliateSignupMinRechargeQuota", "0"))
+	assert.NoError(t, validateOptionValue("AffiliateSignupMinRechargeQuota", "500000"))
+	assert.ErrorIs(t, validateOptionValue("AffiliateSignupMinRechargeQuota", "-1"), ErrAffiliateSignupMinRechargeInvalid)
+	assert.ErrorIs(t, validateOptionValue("AffiliateSignupMinRechargeQuota", "abc"), ErrAffiliateSignupMinRechargeInvalid)
+
+	assert.NoError(t, validateOptionValue("AffiliateSignupFreezeHours", "0"))
+	assert.NoError(t, validateOptionValue("AffiliateSignupFreezeHours", "24"))
+	assert.NoError(t, validateOptionValue("AffiliateSignupFreezeHours", "8760"))
+	assert.ErrorIs(t, validateOptionValue("AffiliateSignupFreezeHours", "-1"), ErrAffiliateSignupFreezeHoursInvalid)
+	assert.ErrorIs(t, validateOptionValue("AffiliateSignupFreezeHours", "8761"), ErrAffiliateSignupFreezeHoursInvalid)
+}
+
 func countAffiliateRebates(t *testing.T) int64 {
 	t.Helper()
 	var count int64

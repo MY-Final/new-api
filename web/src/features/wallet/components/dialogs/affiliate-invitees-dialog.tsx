@@ -93,6 +93,27 @@ function InviteeList({
               <div className='text-success font-medium'>
                 {formatQuotaPrecise(invitee.rebate_quota)}
               </div>
+              {(invitee.frozen_quota ?? 0) > 0 ? (
+                <div className='space-y-0.5 text-xs'>
+                  <div className='font-medium text-amber-600 dark:text-amber-400'>
+                    {t('Frozen')}:{' '}
+                    {formatQuotaPrecise(invitee.frozen_quota ?? 0)}
+                  </div>
+                  {(invitee.min_recharge_quota ?? 0) > 0 ? (
+                    <div className='text-muted-foreground tabular-nums'>
+                      {t('Recharge progress')}:{' '}
+                      {formatQuotaPrecise(invitee.recharge_quota ?? 0)} /{' '}
+                      {formatQuotaPrecise(invitee.min_recharge_quota ?? 0)}
+                    </div>
+                  ) : null}
+                  {(invitee.unlock_at ?? 0) > 0 ? (
+                    <div className='text-muted-foreground tabular-nums'>
+                      {t('Unlocks at')}:{' '}
+                      {formatTimestampToDate(invitee.unlock_at ?? 0)}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
               {invitee.reversed_quota > 0 ? (
                 <div className='text-muted-foreground text-xs'>
                   {t('Reversed')}: {formatQuotaPrecise(invitee.reversed_quota)}

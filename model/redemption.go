@@ -423,6 +423,7 @@ func Redeem(key string, userId int, callerIps ...string) (quota int, err error) 
 		common.SysLog(fmt.Sprintf("failed to sync redemption quota sources: %s", err.Error()))
 	}
 	invalidateAffiliateRebateUserCache(AffiliateRebateSourceRedemption, fmt.Sprintf("%d", redemption.Id), "redemption rebate")
+	invalidateAffiliateRebateUserCache(AffiliateRebateSourceSignup, fmt.Sprintf("%d", userId), "signup rebate unlock")
 	callerIp := ""
 	if len(callerIps) > 0 {
 		callerIp = callerIps[0]

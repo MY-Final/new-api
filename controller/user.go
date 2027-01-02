@@ -505,9 +505,13 @@ func GetUser(c *gin.Context) {
 		*model.User
 		UsableGroups          map[string]map[string]any `json:"usable_groups"`
 		BillingPreference     string                    `json:"billing_preference"`
+		AffFrozenQuota        int                       `json:"aff_frozen_quota"`
 		WalletUsedQuota       *int                      `json:"wallet_used_quota,omitempty"`
 		SubscriptionUsedQuota *int                      `json:"subscription_used_quota,omitempty"`
 	}{User: user, UsableGroups: usableGroupsForUser(user.Group, user.Id, settings), BillingPreference: common.NormalizeBillingPreference(settings.BillingPreference)}
+	if frozenQuota, err := model.GetUserFrozenAffiliateQuota(user.Id); err == nil {
+		response.AffFrozenQuota = frozenQuota
+	}
 	if breakdown, err := model.GetUserUsageBreakdown(user.Id, user.UsedQuota, user.RequestCount); err != nil {
 		common.SysError(common.LogText("failed to load user usage breakdown: %s", err.Error()))
 	} else {
@@ -580,6 +584,9 @@ func GetAffCode(c *gin.Context) {
 func GetSelf(c *gin.Context) {
 	id := c.GetInt("id")
 	userRole := c.GetInt("role")
+	if _, err := model.SettleDueFrozenAffiliateRebatesForInviter(id); err != nil {
+		common.SysError(common.LogText("failed to settle frozen affiliate rebates for user %d: %s", id, err.Error()))
+	}
 	user, err := model.GetSelfUserById(id)
 	if err != nil {
 		common.ApiError(c, err)
@@ -615,37 +622,43 @@ func buildSelfUserData(user *model.User) map[string]any {
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
 	responseData := map[string]any{
-		"id":                               user.Id,
-		"username":                         user.Username,
-		"display_name":                     user.DisplayName,
-		"has_password":                     user.HasPassword,
-		"role":                             user.Role,
-		"status":                           user.Status,
-		"email":                            user.Email,
-		"github_id":                        user.GitHubId,
-		"discord_id":                       user.DiscordId,
-		"oidc_id":                          user.OidcId,
-		"wechat_id":                        user.WeChatId,
-		"telegram_id":                      user.TelegramId,
-		"group":                            user.Group,
-		"quota":                            user.Quota,
-		"bonus_quota":                      user.BonusQuota,
-		"paid_quota":                       user.PaidQuota,
-		"used_quota":                       user.UsedQuota,
-		"request_count":                    user.RequestCount,
-		"aff_code":                         user.AffCode,
-		"aff_count":                        user.AffCount,
-		"aff_quota":                        user.AffQuota,
-		"aff_history_quota":                user.AffHistoryQuota,
-		"aff_reversed_quota":               user.AffReversedQuota,
-		"affiliate_topup_rebate_rate":      common.AffiliateTopupRebateRate,
-		"affiliate_redemption_rebate_rate": common.AffiliateRedemptionRebateRate,
-		"inviter_id":                       user.InviterId,
-		"linux_do_id":                      user.LinuxDOId,
-		"setting":                          user.Setting,
-		"stripe_customer":                  user.StripeCustomer,
-		"sidebar_modules":                  userSetting.SidebarModules, // 正确提取sidebar_modules字段
-		"permissions":                      permissions,
+		"id":                                  user.Id,
+		"username":                            user.Username,
+		"display_name":                        user.DisplayName,
+		"has_password":                        user.HasPassword,
+		"role":                                user.Role,
+		"status":                              user.Status,
+		"email":                               user.Email,
+		"github_id":                           user.GitHubId,
+		"discord_id":                          user.DiscordId,
+		"oidc_id":                             user.OidcId,
+		"wechat_id":                           user.WeChatId,
+		"telegram_id":                         user.TelegramId,
+		"group":                               user.Group,
+		"quota":                               user.Quota,
+		"bonus_quota":                         user.BonusQuota,
+		"paid_quota":                          user.PaidQuota,
+		"used_quota":                          user.UsedQuota,
+		"request_count":                       user.RequestCount,
+		"aff_code":                            user.AffCode,
+		"aff_count":                           user.AffCount,
+		"aff_quota":                           user.AffQuota,
+		"aff_frozen_quota":                    0,
+		"aff_history_quota":                   user.AffHistoryQuota,
+		"aff_reversed_quota":                  user.AffReversedQuota,
+		"affiliate_topup_rebate_rate":         common.AffiliateTopupRebateRate,
+		"affiliate_redemption_rebate_rate":    common.AffiliateRedemptionRebateRate,
+		"affiliate_signup_min_recharge_quota": common.AffiliateSignupMinRechargeQuota,
+		"affiliate_signup_freeze_hours":       common.AffiliateSignupFreezeHours,
+		"inviter_id":                          user.InviterId,
+		"linux_do_id":                         user.LinuxDOId,
+		"setting":                             user.Setting,
+		"stripe_customer":                     user.StripeCustomer,
+		"sidebar_modules":                     userSetting.SidebarModules, // 正确提取sidebar_modules字段
+		"permissions":                         permissions,
+	}
+	if frozenQuota, err := model.GetUserFrozenAffiliateQuota(user.Id); err == nil {
+		responseData["aff_frozen_quota"] = frozenQuota
 	}
 	if breakdown, err := model.GetUserUsageBreakdown(user.Id, user.UsedQuota, user.RequestCount); err != nil {
 		common.SysError(common.LogText("failed to load user usage breakdown: %s", err.Error()))

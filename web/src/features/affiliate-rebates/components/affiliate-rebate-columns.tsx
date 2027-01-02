@@ -48,11 +48,20 @@ export function useAffiliateRebateColumns(): ColumnDef<AffiliateRebate>[] {
         accessorKey: 'rebate_quota',
         header: t('Rebate'),
         size: 120,
-        cell: ({ row }) => (
-          <span className='font-semibold text-emerald-600 dark:text-emerald-400'>
-            +{formatQuotaPrecise(row.original.rebate_quota)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const status = row.original.status
+          const colorClass =
+            status === 'frozen'
+              ? 'text-amber-600 dark:text-amber-400'
+              : status === 'reversed'
+                ? 'text-muted-foreground line-through'
+                : 'text-emerald-600 dark:text-emerald-400'
+          return (
+            <span className={`font-semibold ${colorClass}`}>
+              +{formatQuotaPrecise(row.original.rebate_quota)}
+            </span>
+          )
+        },
       },
       {
         accessorKey: 'base_quota',
@@ -115,17 +124,24 @@ export function useAffiliateRebateColumns(): ColumnDef<AffiliateRebate>[] {
         header: t('Status'),
         meta: { mobileBadge: true },
         size: 110,
-        cell: ({ row }) => (
-          <BadgeCell>
-            <StatusBadge
-              label={getStatusLabel(row.original.status, t)}
-              variant={
-                row.original.status === 'reversed' ? 'danger' : 'success'
-              }
-              copyable={false}
-            />
-          </BadgeCell>
-        ),
+        cell: ({ row }) => {
+          const status = row.original.status
+          const variant =
+            status === 'reversed'
+              ? 'danger'
+              : status === 'frozen'
+                ? 'warning'
+                : 'success'
+          return (
+            <BadgeCell>
+              <StatusBadge
+                label={getStatusLabel(status, t)}
+                variant={variant}
+                copyable={false}
+              />
+            </BadgeCell>
+          )
+        },
       },
       {
         accessorKey: 'created_at',
@@ -140,9 +156,32 @@ export function useAffiliateRebateColumns(): ColumnDef<AffiliateRebate>[] {
       {
         accessorKey: 'reverse_reason',
         header: t('Reason'),
-        size: 200,
+        size: 220,
         cell: ({ row }) => {
-          const reason = row.original.reverse_reason
+          const rebate = row.original
+          if (rebate.status === 'frozen') {
+            const parts: string[] = []
+            if ((rebate.min_recharge_quota ?? 0) > 0) {
+              parts.push(
+                `${t('Recharge progress')}: ${formatQuotaPrecise(rebate.invitee_recharge_quota ?? 0)} / ${formatQuotaPrecise(rebate.min_recharge_quota ?? 0)}`
+              )
+            }
+            if ((rebate.unlock_at ?? 0) > 0) {
+              parts.push(
+                `${t('Unlocks at')}: ${formatTimestampToDate(rebate.unlock_at ?? 0)}`
+              )
+            }
+            if (parts.length > 0) {
+              return (
+                <div className='text-muted-foreground space-y-0.5 text-xs'>
+                  {parts.map((part) => (
+                    <div key={part}>{part}</div>
+                  ))}
+                </div>
+              )
+            }
+          }
+          const reason = rebate.reverse_reason
           if (!reason) return <span className='text-muted-foreground'>-</span>
           return (
             <TruncatedCell

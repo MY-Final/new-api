@@ -176,6 +176,20 @@ func reverseRebateForFinanceTx(tx *gorm.DB, rebate *AffiliateRebate, reason stri
 		return snapshot, nil
 	}
 	snapshot.InviterBefore = inviter
+	if locked.Status == AffiliateRebateStatusFrozen {
+		locked.ReversedQuota = locked.RebateQuota
+		locked.Status = AffiliateRebateStatusReversed
+		locked.ReversedAt = common.GetTimestamp()
+		locked.ReverseReason = reason
+		locked.ReversedBy = operatorId
+		if err := tx.Save(&locked).Error; err != nil {
+			return snapshot, err
+		}
+		snapshot.InviterAfter = inviter
+		snapshot.Rebate = locked
+		snapshot.Changed = true
+		return snapshot, nil
+	}
 	remaining := locked.RebateQuota - locked.ReversedQuota
 	debtOffset := locked.DebtOffsetQuota
 	if debtOffset < 0 {
@@ -472,7 +486,10 @@ func ReverseAffiliateRebateByAdmin(rebateId int, reason string, operatorId int) 
 		if err := lockForUpdate(tx).Where("id = ?", rebateId).First(&rebate).Error; err != nil {
 			return ErrAffiliateRebateNotFound
 		}
-		if rebate.SourceType != AffiliateRebateSourceTopUp && rebate.SourceType != AffiliateRebateSourceRedemption && rebate.SourceType != AffiliateRebateSourceManualCredit {
+		if rebate.SourceType != AffiliateRebateSourceTopUp &&
+			rebate.SourceType != AffiliateRebateSourceRedemption &&
+			rebate.SourceType != AffiliateRebateSourceManualCredit &&
+			!(rebate.SourceType == AffiliateRebateSourceSignup && rebate.Status == AffiliateRebateStatusFrozen) {
 			return ErrAffiliateSourceInvalid
 		}
 		if rebate.Status == AffiliateRebateStatusReversed || rebate.ReversedQuota >= rebate.RebateQuota {
@@ -804,8 +821,13 @@ func ListFinanceRebates(filters FinanceQuery, pageInfo *common.PageInfo) ([]*Aff
 		return nil, 0, err
 	}
 	var items []*AffiliateRebate
-	err := query.Order("affiliate_rebates.id DESC").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&items).Error
-	return items, total, err
+	if err := query.Order("affiliate_rebates.id DESC").Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Find(&items).Error; err != nil {
+		return nil, 0, err
+	}
+	if err := populateFrozenSignupRebates(items); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
 }
 
 func ListFinancialOperations(filters FinanceQuery, pageInfo *common.PageInfo) ([]*FinancialOperation, int64, error) {

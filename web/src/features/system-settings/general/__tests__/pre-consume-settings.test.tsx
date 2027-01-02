@@ -46,6 +46,8 @@ function Fixture() {
             QuotaForInvitee: 0,
             AffiliateTopupRebateRate: 0,
             AffiliateRedemptionRebateRate: 0,
+            AffiliateSignupMinRechargeQuota: 0,
+            AffiliateSignupFreezeHours: 0,
             TopUpLink: '',
             quota_setting: {
               enable_free_model_pre_consume: true,

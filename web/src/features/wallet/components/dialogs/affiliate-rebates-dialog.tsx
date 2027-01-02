@@ -92,7 +92,17 @@ function RebateRow({
 }) {
   const { t } = useTranslation()
   const statusLabel =
-    rebate.status === 'reversed' ? t('Reversed') : t('Settled')
+    rebate.status === 'reversed'
+      ? t('Reversed')
+      : rebate.status === 'frozen'
+        ? t('Frozen')
+        : t('Settled')
+  const statusVariant =
+    rebate.status === 'reversed'
+      ? 'danger'
+      : rebate.status === 'frozen'
+        ? 'warning'
+        : 'success'
   return (
     <div className='rounded-lg border p-3'>
       <div className='flex items-start justify-between gap-3'>
@@ -103,7 +113,7 @@ function RebateRow({
             </span>
             <StatusBadge
               label={statusLabel}
-              variant={rebate.status === 'reversed' ? 'danger' : 'success'}
+              variant={statusVariant}
               copyable={false}
               size='sm'
             />
@@ -134,6 +144,18 @@ function RebateRow({
       </div>
       <div className='text-muted-foreground mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs'>
         <span>{formatTimestampToDate(rebate.created_at)}</span>
+        {rebate.status === 'frozen' && (rebate.min_recharge_quota ?? 0) > 0 ? (
+          <span>
+            {t('Recharge progress')}:{' '}
+            {formatQuotaPrecise(rebate.invitee_recharge_quota ?? 0)} /{' '}
+            {formatQuotaPrecise(rebate.min_recharge_quota ?? 0)}
+          </span>
+        ) : null}
+        {rebate.status === 'frozen' && (rebate.unlock_at ?? 0) > 0 ? (
+          <span>
+            {t('Unlocks at')}: {formatTimestampToDate(rebate.unlock_at ?? 0)}
+          </span>
+        ) : null}
         {rebate.transferred_quota > 0 ? (
           <span>
             {t('Transferred')}: {formatQuotaPrecise(rebate.transferred_quota)}
@@ -150,10 +172,11 @@ function RebateRow({
           </span>
         ) : null}
         {isAdmin &&
-        (rebate.source_type === 'redemption' ||
+        (((rebate.source_type === 'redemption' ||
           rebate.source_type === 'topup' ||
           rebate.source_type === 'manual_credit') &&
-        rebate.status === 'settled' ? (
+          rebate.status === 'settled') ||
+          (rebate.source_type === 'signup' && rebate.status === 'frozen')) ? (
           <Button
             variant='ghost'
             size='sm'

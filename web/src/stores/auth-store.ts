@@ -46,10 +46,13 @@ export interface AuthUser {
   aff_code?: string
   aff_count?: number
   aff_quota?: number
+  aff_frozen_quota?: number
   aff_history_quota?: number
   aff_reversed_quota?: number
   affiliate_topup_rebate_rate?: number
   affiliate_redemption_rebate_rate?: number
+  affiliate_signup_min_recharge_quota?: number
+  affiliate_signup_freeze_hours?: number
   inviter_id?: number
   github_id?: string
   discord_id?: string

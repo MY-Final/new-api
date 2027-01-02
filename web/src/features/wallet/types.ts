@@ -248,12 +248,18 @@ export interface UserWalletData {
   subscription_request_count?: number
   /** Affiliate quota (pending rewards) */
   aff_quota: number
+  /** Frozen affiliate quota awaiting unlock conditions */
+  aff_frozen_quota?: number
   /** Total affiliate quota earned (historical) */
   aff_history_quota: number
   /** Total affiliate quota reversed */
   aff_reversed_quota: number
   /** Number of successful affiliate invites */
   aff_count: number
+  /** Minimum cumulative paid recharge quota to unlock signup reward */
+  affiliate_signup_min_recharge_quota?: number
+  /** Freeze duration in hours for signup reward */
+  affiliate_signup_freeze_hours?: number
   /** Current top-up rebate rate in basis points */
   affiliate_topup_rebate_rate: number
   /** Current paid redemption-code rebate rate in basis points */
@@ -380,7 +386,10 @@ export interface AffiliateRebate {
   reversed_quota: number
   transferred_quota: number
   debt_offset_quota: number
-  status: 'settled' | 'reversed'
+  min_recharge_quota?: number
+  unlock_at?: number
+  invitee_recharge_quota?: number
+  status: 'frozen' | 'settled' | 'reversed'
   created_at: number
   settled_at: number
   reversed_at: number
@@ -398,7 +407,11 @@ export interface AffiliateInvitee {
   email: string
   created_at: number
   rebate_quota: number
+  frozen_quota?: number
   reversed_quota: number
+  recharge_quota?: number
+  min_recharge_quota?: number
+  unlock_at?: number
 }
 
 export interface AffiliateInviteesResponse {

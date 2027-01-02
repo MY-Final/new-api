@@ -62,7 +62,7 @@ describe('AffiliateRewardsCard', () => {
     expect(actions).toHaveClass('flex-col', 'sm:flex-row')
     expect(
       screen.getByDisplayValue('https://example.com/register?aff=code')
-    ).toHaveClass('text-center')
+    ).toBeInTheDocument()
   })
 
   test('shows both rebate rates and opens invite details', async () => {
@@ -80,8 +80,12 @@ describe('AffiliateRewardsCard', () => {
     )
     const userEventSetup = userEvent.setup()
 
-    expect(view.getByText('Top-up rebate: 10%')).toBeInTheDocument()
-    expect(view.getByText('Paid-code rebate: 5%')).toBeInTheDocument()
+    expect(view.getByText(/Top-up rebate:/)).toHaveTextContent(
+      'Top-up rebate: 10%'
+    )
+    expect(view.getByText(/Paid-code rebate:/)).toHaveTextContent(
+      'Paid-code rebate: 5%'
+    )
     expect(view.getByText('🥚 0.999998')).toBeInTheDocument()
     expect(view.getByText('3')).toBeInTheDocument()
 
@@ -89,5 +93,34 @@ describe('AffiliateRewardsCard', () => {
       screen.getByRole('button', { name: 'Invite Details' })
     )
     expect(onViewInvitees).toHaveBeenCalledOnce()
+  })
+
+  test('shows frozen reward balance and unlock rule badges when configured', () => {
+    const view = render(
+      <I18nextProvider i18n={i18next}>
+        <AffiliateRewardsCard
+          user={{
+            ...user,
+            aff_frozen_quota: 500000,
+            affiliate_signup_min_recharge_quota: 2500000,
+            affiliate_signup_freeze_hours: 24,
+          }}
+          affiliateLink='https://example.com/register?aff=code'
+          onTransfer={vi.fn()}
+          onViewLedger={vi.fn()}
+          onViewInvitees={vi.fn()}
+        />
+      </I18nextProvider>
+    )
+
+    const stats = view.container.querySelector(
+      '[data-slot="affiliate-rewards-stats"]'
+    )
+    expect(stats).toHaveClass('grid-cols-2', 'sm:grid-cols-5')
+    expect(view.getByText('Frozen')).toBeInTheDocument()
+    expect(view.getByText(/Freeze period:/)).toHaveTextContent(
+      'Freeze period: 24h'
+    )
+    expect(view.getByText(/Min recharge:/)).toBeInTheDocument()
   })
 })

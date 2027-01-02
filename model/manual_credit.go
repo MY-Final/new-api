@@ -154,8 +154,11 @@ func CreditUserByAdmin(userID, paid, bonus int, reason, reference, paymentChanne
 			return err
 		}
 		if paid > 0 && target.InviterId > 0 {
-			_, _, err := createAffiliateRebateTx(tx, target.InviterId, userID,
-				AffiliateRebateSourceManualCredit, strconv.Itoa(operation.Id), paid, common.AffiliateTopupRebateRate)
+			if _, _, err := createAffiliateRebateTx(tx, target.InviterId, userID,
+				AffiliateRebateSourceManualCredit, strconv.Itoa(operation.Id), paid, common.AffiliateTopupRebateRate); err != nil {
+				return err
+			}
+			_, _, _, _, err := trySettleFrozenSignupRebateForInviteeTx(tx, userID)
 			return err
 		}
 		return nil
@@ -165,6 +168,7 @@ func CreditUserByAdmin(userID, paid, bonus int, reason, reference, paymentChanne
 			common.SysError(common.LogText("failed to sync manual quota adjustment for user %d: %s", userID, cacheErr))
 		}
 		invalidateAffiliateRebateUserCache(AffiliateRebateSourceManualCredit, strconv.Itoa(operation.Id), "manual credit rebate")
+		invalidateAffiliateRebateUserCache(AffiliateRebateSourceSignup, strconv.Itoa(userID), "signup rebate unlock")
 	}
 	return operation, already, err
 }

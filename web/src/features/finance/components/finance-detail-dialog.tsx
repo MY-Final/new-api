@@ -257,6 +257,24 @@ function rebateRows(item: FinanceRebate, t: TFunction) {
     { label: t('Status'), value: getStatusLabel(item.status, t) },
     { label: t('Time'), value: formatTimestamp(item.created_at) },
   ]
+  if (item.min_recharge_quota) {
+    rows.push({
+      label: t('Min recharge'),
+      value: money(item.min_recharge_quota),
+    })
+    if (item.status === 'frozen') {
+      rows.push({
+        label: t('Recharge progress'),
+        value: money(item.invitee_recharge_quota ?? 0),
+      })
+    }
+  }
+  if (item.unlock_at) {
+    rows.push({
+      label: t('Unlocks at'),
+      value: formatTimestamp(item.unlock_at),
+    })
+  }
   if (item.debt_offset_quota) {
     rows.push({
       label: t('Debt offset'),

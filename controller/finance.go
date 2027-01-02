@@ -187,6 +187,9 @@ func GetFinanceRedemptions(c *gin.Context) {
 }
 
 func GetFinanceRebates(c *gin.Context) {
+	if _, err := model.SettleDueFrozenAffiliateRebates(200); err != nil {
+		common.SysError(common.LogText("failed to settle frozen affiliate rebates: %s", err.Error()))
+	}
 	pageInfo := common.GetPageQuery(c)
 	items, total, err := model.ListFinanceRebates(financeQuery(c), pageInfo)
 	if err != nil {

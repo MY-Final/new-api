@@ -341,6 +341,8 @@ func InitOptionMap() {
 	common.OptionMap["QuotaForInvitee"] = strconv.Itoa(common.QuotaForInvitee)
 	common.OptionMap["AffiliateTopupRebateRate"] = strconv.Itoa(common.AffiliateTopupRebateRate)
 	common.OptionMap["AffiliateRedemptionRebateRate"] = strconv.Itoa(common.AffiliateRedemptionRebateRate)
+	common.OptionMap["AffiliateSignupMinRechargeQuota"] = strconv.Itoa(common.AffiliateSignupMinRechargeQuota)
+	common.OptionMap["AffiliateSignupFreezeHours"] = strconv.Itoa(common.AffiliateSignupFreezeHours)
 	common.OptionMap["QuotaRemindEnabled"] = strconv.FormatBool(common.QuotaRemindEnabled)
 	common.OptionMap["QuotaRemindThreshold"] = strconv.Itoa(common.QuotaRemindThreshold)
 	common.OptionMap["PreConsumedQuota"] = strconv.Itoa(common.PreConsumedQuota)
@@ -617,6 +619,18 @@ func validateOptionValue(key string, value string) error {
 		rate, err := strconv.Atoi(strings.TrimSpace(value))
 		if err != nil || rate < 0 || rate > 10000 {
 			return ErrAffiliateRateInvalid
+		}
+	}
+	if key == "AffiliateSignupMinRechargeQuota" {
+		minQuota, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || minQuota < 0 || minQuota > common.MaxWalletQuota {
+			return ErrAffiliateSignupMinRechargeInvalid
+		}
+	}
+	if key == "AffiliateSignupFreezeHours" {
+		hours, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || hours < 0 || hours > MaxAffiliateSignupFreezeHours {
+			return ErrAffiliateSignupFreezeHoursInvalid
 		}
 	}
 	return nil
@@ -1084,6 +1098,10 @@ func updateOptionMap(key string, value string) (err error) {
 		common.AffiliateTopupRebateRate, _ = strconv.Atoi(value)
 	case "AffiliateRedemptionRebateRate":
 		common.AffiliateRedemptionRebateRate, _ = strconv.Atoi(value)
+	case "AffiliateSignupMinRechargeQuota":
+		common.AffiliateSignupMinRechargeQuota, _ = strconv.Atoi(value)
+	case "AffiliateSignupFreezeHours":
+		common.AffiliateSignupFreezeHours, _ = strconv.Atoi(value)
 	case "QuotaRemindThreshold":
 		common.QuotaRemindThreshold, _ = strconv.Atoi(value)
 	case "PreConsumedQuota":

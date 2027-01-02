@@ -61,6 +61,7 @@ export function getStatusLabel(status: string, t: TFunction) {
     '2': 'Disabled',
     '3': 'Used',
     '4': 'Refunded',
+    frozen: 'Frozen',
     settled: 'Settled',
     reversed: 'Reversed',
     expired: 'Expired',
@@ -135,6 +136,7 @@ export function getStatusOptions(
 
   return [
     { value: 'all', label: t('All statuses') },
+    { value: 'frozen', label: t('Frozen') },
     { value: 'settled', label: t('Settled') },
     { value: 'reversed', label: t('Reversed') },
   ]
@@ -187,6 +189,7 @@ const redemptionStatusVariants: Record<string, StatusVariant> = {
 }
 
 const rebateStatusVariants: Record<string, StatusVariant> = {
+  frozen: 'warning',
   settled: 'success',
   reversed: 'danger',
 }

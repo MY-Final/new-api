@@ -154,6 +154,7 @@ func main() {
 
 	// 数据看板
 	stopDashboard := model.StartQuotaDataUpdater()
+	stopAffiliateSettlement := model.StartAffiliateRebateSettlementUpdater()
 
 	// CHANNEL_UPDATE_FREQUENCY schedules the update of all balances, a system
 	// task registered below.
@@ -294,6 +295,9 @@ func main() {
 	dashboard, cancelDashboard := context.WithTimeout(context.Background(), 5*time.Second)
 	if saveErr := stopDashboard(dashboard); saveErr != nil {
 		common.SysError(common.LogText("dashboard shutdown incomplete, recent statistics may be missing: %v", saveErr))
+	}
+	if stopErr := stopAffiliateSettlement(dashboard); stopErr != nil {
+		common.SysError(common.LogText("affiliate rebate settlement shutdown incomplete: %v", stopErr))
 	}
 	cancelDashboard()
 	if err != nil {

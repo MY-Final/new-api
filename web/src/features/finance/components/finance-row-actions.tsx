@@ -127,7 +127,10 @@ export function FinanceRowActions(props: {
     }
   } else if (props.section === 'rebates') {
     const rebate = item as FinanceRebate
-    if (rebate.status !== 'reversed' && rebate.source_type !== 'signup') {
+    if (
+      rebate.status !== 'reversed' &&
+      (rebate.source_type !== 'signup' || rebate.status === 'frozen')
+    ) {
       items.push(
         <DropdownMenuItem
           key='reverse'

@@ -21,6 +21,7 @@ export function getSourceOptions(t: TFunction) {
 
 export function getStatusLabel(status: string, t: TFunction) {
   if (status === 'all') return t('All statuses')
+  if (status === 'frozen') return t('Frozen')
   if (status === 'settled') return t('Settled')
   if (status === 'reversed') return t('Reversed')
   return status
@@ -29,6 +30,7 @@ export function getStatusLabel(status: string, t: TFunction) {
 export function getStatusOptions(t: TFunction) {
   return [
     { value: 'all', label: t('All statuses') },
+    { value: 'frozen', label: t('Frozen') },
     { value: 'settled', label: t('Settled') },
     { value: 'reversed', label: t('Reversed') },
   ]
