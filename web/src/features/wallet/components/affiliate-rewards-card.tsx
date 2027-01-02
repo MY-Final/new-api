@@ -288,7 +288,7 @@ export function AffiliateRewardsCard({
             value={affiliateLink}
             readOnly
             aria-label={t('Referral link:')}
-            className='bg-muted/20 h-9 min-w-0 pl-8 font-mono text-xs'
+            className='bg-muted/20 h-9 min-w-0 px-8 text-center font-mono text-xs'
           />
         </div>
         <CopyButton

@@ -62,7 +62,7 @@ describe('AffiliateRewardsCard', () => {
     expect(actions).toHaveClass('flex-col', 'sm:flex-row')
     expect(
       screen.getByDisplayValue('https://example.com/register?aff=code')
-    ).toBeInTheDocument()
+    ).toHaveClass('text-center')
   })
 
   test('shows both rebate rates and opens invite details', async () => {
