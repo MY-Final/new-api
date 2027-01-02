@@ -49,6 +49,30 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 			logContent = append(logContent, common.NewMessage("Billing parameters: {{params}}", map[string]any{"params": strings.Join(contents, ", ")}))
 		}
 	}
+	other := TaskConsumptionOther(c, info, task)
+	model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
+		ChannelId: info.ChannelId,
+		ModelName: info.OriginModelName,
+		TokenName: tokenName,
+		Quota:     info.PriceData.Quota,
+		Content:   logContent,
+		TokenId:   info.TokenId,
+		Group:     info.UsingGroup,
+		Other:     other,
+	})
+	model.UpdateUserUsedQuotaAndRequestCount(info.UserId, info.PriceData.Quota)
+	model.UpdateChannelUsedQuota(info.ChannelId, info.PriceData.Quota)
+	if task.PrivateData.BillingId != "" {
+		if err := model.DB.Model(&model.RequestBilling{}).Where("id = ?", task.PrivateData.BillingId).Update("usage_recorded", true).Error; err != nil {
+			common.SysError(common.LogText("failed to mark task usage recorded: %s", err.Error()))
+		}
+	}
+}
+
+// TaskConsumptionOther records the same provider, validated usage and pricing
+// snapshot for a completed task and a channel-test quote. Quoting a test must
+// not increment the user's or channel's usage counters.
+func TaskConsumptionOther(c *gin.Context, info *relaycommon.RelayInfo, task *model.Task) *model.LogOther {
 	other := model.NewLogOther()
 	other.SetPublic("is_task", true)
 	other.SetPublic("request_path", c.Request.URL.Path)
@@ -79,7 +103,7 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		setTaskImageCount(other, info.PriceData.OtherRatios()["image_count"])
 	}
 	appendBillingInfo(info, other)
-	if task.Status != model.TaskStatusFailure {
+	if task != nil && task.Status != model.TaskStatusFailure {
 		original := info.PriceData.ModelPrice * common.QuotaPerUnit
 		if info.ActualQuotaBeforeGroup != nil {
 			original = *info.ActualQuotaBeforeGroup
@@ -97,27 +121,19 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 	}
 	appendTaskLogInfo(task, other)
 	attachQuotaSaturation(c, info, other)
-	model.UpdateUserUsedQuotaAndRequestCount(info.UserId, info.PriceData.Quota)
-	model.UpdateChannelUsedQuota(info.ChannelId, info.PriceData.Quota)
-	if task.PrivateData.BillingId != "" {
-		if err := model.DB.Model(&model.RequestBilling{}).Where("id = ?", task.PrivateData.BillingId).Update("usage_recorded", true).Error; err != nil {
-			common.SysError(common.LogText("failed to mark task usage recorded: %s", err.Error()))
-		}
-	}
 	if len(info.RequestPluginSteps) > 0 {
 		other.SetAdmin("request_plugins", info.RequestPluginSteps)
 	}
 	appendRequestPluginRecord(info, other)
-	model.RecordConsumeLog(c, info.UserId, model.RecordConsumeLogParams{
-		ChannelId: info.ChannelId,
-		ModelName: info.OriginModelName,
-		TokenName: tokenName,
-		Quota:     info.PriceData.Quota,
-		Content:   logContent,
-		TokenId:   info.TokenId,
-		Group:     info.UsingGroup,
-		Other:     other,
-	})
+	if info.IsChannelTest {
+		other.SetPublic("is_channel_test", true)
+		AppendTaskPluginContextAuditInfo(c, other)
+	}
+	if info.TaskPriceSource != "" {
+		other.SetAdmin("task_price_source", info.TaskPriceSource)
+		other.SetAdmin("task_price_model", info.TaskPriceModel)
+	}
+	return other
 }
 
 // ---------------------------------------------------------------------------

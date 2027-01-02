@@ -58,6 +58,7 @@ import {
   ADMIN_PERMISSION_RESOURCES,
   hasPermission,
 } from '@/lib/admin-permissions'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
@@ -85,9 +86,11 @@ export function ChannelsPrimaryButtons() {
     setSorting,
     batchMode,
     setBatchMode,
+    viewMode,
     setPriorityActionContainer,
     upstream,
   } = useChannels()
+  const card = viewMode === 'card'
   const queryClient = useQueryClient()
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [showConsistencyDialog, setShowConsistencyDialog] = useState(false)
@@ -110,7 +113,12 @@ export function ChannelsPrimaryButtons() {
 
   return (
     <>
-      <div className='flex flex-wrap items-center gap-2'>
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-2',
+          card && 'max-sm:gap-1.5'
+        )}
+      >
         <NodeSyncIndicator topics={['channels']} />
         <div ref={setPriorityActionContainer} className='empty:hidden' />
         {/* Desktop: Toggle switches visible */}
@@ -177,6 +185,9 @@ export function ChannelsPrimaryButtons() {
         <Tooltip>
           <TooltipTrigger render={<span className='inline-flex' />}>
             <Button
+              className={
+                card ? 'max-[374px]:size-8 max-[374px]:px-0' : undefined
+              }
               onClick={() => {
                 if (!canEditSensitive) return
                 setCurrentRow(null)
@@ -186,7 +197,11 @@ export function ChannelsPrimaryButtons() {
             >
               <Plus className='h-4 w-4' />
               <span className='max-sm:hidden'>{t('Create Channel')}</span>
-              <span className='sm:hidden'>{t('Create')}</span>
+              <span
+                className={card ? 'max-[374px]:sr-only sm:hidden' : 'sm:hidden'}
+              >
+                {t('Create')}
+              </span>
             </Button>
           </TooltipTrigger>
           {!canEditSensitive && (

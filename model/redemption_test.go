@@ -336,10 +336,12 @@ func TestBatchRedemptionOperationsProtectUsedCodesAndDeduplicate(t *testing.T) {
 	assert.Equal(t, status, updated.Status)
 
 	failedName := "should-not-apply"
-	_, err = BatchUpdateRedemptions([]int{available.Id, used.Id}, &failedName, nil, nil, nil)
+	failedQuota := 999
+	_, err = BatchUpdateRedemptions([]int{available.Id, used.Id}, &failedName, nil, &failedQuota, nil)
 	require.Error(t, err)
 	require.NoError(t, DB.First(&updated, available.Id).Error)
 	assert.Equal(t, name, updated.Name)
+	assert.Equal(t, quota, updated.Quota)
 
 	deleted, err := BatchDeleteRedemptions([]int{available.Id, available.Id})
 	require.NoError(t, err)

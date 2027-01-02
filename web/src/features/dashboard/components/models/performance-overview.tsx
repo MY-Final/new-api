@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { Gauge, HeartPulse, RefreshCw, Timer } from 'lucide-react'
+import { Gauge, HeartPulse, RefreshCw, Timer, Zap } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -26,8 +26,10 @@ import { ErrorState } from '@/components/error-state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { getDashboardPerfMetricsSummary } from '@/features/performance-metrics/api'
+import { PerformanceRefreshNotice } from '@/features/performance-metrics/components/performance-refresh-notice'
 import {
   formatLatency,
+  formatSummaryTtft,
   formatThroughput,
   formatUptimePct,
   getSuccessRateLevel,
@@ -142,19 +144,22 @@ export function PerformanceOverview(props: PerformanceOverviewProps) {
       title={t('Models to watch')}
       description={t('Lowest success rates · all site · last 24 hours')}
       loading={query.isLoading}
-      empty={!query.isError && models.length === 0}
+      empty={!query.isLoadingError && !query.isRefetchError && models.length === 0}
       emptyMessage={t('No performance data available')}
       height='h-64'
       className='h-full rounded-xl shadow-none'
     >
-      {query.isError ? (
+      {query.isLoadingError ? (
         <ErrorState
-          title={t('Failed to load performance data')}
+          title={t('Failed to query statistics')}
           onRetry={() => void query.refetch()}
           className='min-h-64'
         />
       ) : (
         <div className='flex flex-col gap-3'>
+          {query.isRefetchError && (
+            <PerformanceRefreshNotice onRetry={() => void query.refetch()} />
+          )}
           {models.map((model) => {
             const level = getSuccessRateLevel(model.success_rate)
             return (
@@ -214,6 +219,13 @@ export function PerformanceOverview(props: PerformanceOverviewProps) {
               {t('Average latency')}
               <strong className='text-foreground font-medium tabular-nums'>
                 {formatLatency(summary?.avg_latency_ms ?? Number.NaN)}
+              </strong>
+            </span>
+            <span className='inline-flex items-center gap-1.5'>
+              <Zap className='size-3.5' aria-hidden='true' />
+              {t('Average TTFT')}
+              <strong className='text-foreground font-medium tabular-nums'>
+                {formatSummaryTtft(summary?.avg_ttft_ms)}
               </strong>
             </span>
             <span className='inline-flex items-center gap-1.5'>

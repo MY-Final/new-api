@@ -77,7 +77,8 @@ afterEach(() => {
 
 /** The body a PUT sends over the wire: undefined fields are left out. */
 function sentBody(put: { mock: { calls: unknown[][] } }): unknown {
-  return JSON.parse(JSON.stringify(put.mock.calls[0][1]))
+  const body = JSON.stringify(put.mock.calls[0][1])
+  return JSON.parse(body)
 }
 
 /** NotificationTab now owns a query for the daily usage report card. */

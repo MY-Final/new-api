@@ -94,10 +94,9 @@ const LazyDailyEggRecords = lazy(() =>
     default: m.DailyEggRecords,
   }))
 )
-
 function ModelChartsFallback() {
   return (
-    <div className='overflow-hidden rounded-lg border'>
+    <div className='overflow-hidden rounded-[min(1.5rem,var(--radius)*2.5)] border'>
       <div className='flex items-center justify-between border-b px-4 py-3 sm:px-5'>
         <Skeleton className='h-5 w-32' />
         <Skeleton className='h-8 w-72' />
@@ -178,7 +177,6 @@ export function Dashboard() {
     })
     setUserRange(filters.range)
   }, [])
-
   const handleChartPreferencesChange = useCallback(
     (preferences: DashboardChartPreferences) => {
       setChartPreferences(preferences)

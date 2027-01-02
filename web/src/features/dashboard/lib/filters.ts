@@ -22,6 +22,7 @@ import {
   DEFAULT_TIME_GRANULARITY,
   EMPTY_DASHBOARD_FILTERS,
   TIME_GRANULARITY_STORAGE_KEY,
+  USER_GRANULARITY_STORAGE_KEY,
   TIME_RANGE_PRESETS,
   TIME_RANGE_BY_GRANULARITY,
 } from '@/features/dashboard/constants'
@@ -104,13 +105,15 @@ export function getSavedGranularity(
   return getSavedChartPreferences().defaultTimeGranularity
 }
 
-export function saveGranularity(granularity: TimeGranularity): void {
+export function getSavedUserGranularity(): TimeGranularity {
+  if (typeof window === 'undefined') return DEFAULT_TIME_GRANULARITY
+  const saved = localStorage.getItem(USER_GRANULARITY_STORAGE_KEY)
+  return isTimeGranularity(saved) ? saved : getSavedGranularity()
+}
+
+export function saveUserGranularity(granularity: TimeGranularity): void {
   if (typeof window === 'undefined') return
-  saveChartPreferences({
-    ...getSavedChartPreferences(),
-    defaultTimeGranularity: granularity,
-  })
-  localStorage.setItem(TIME_GRANULARITY_STORAGE_KEY, granularity)
+  localStorage.setItem(USER_GRANULARITY_STORAGE_KEY, granularity)
 }
 
 export function getSavedChartPreferences(): DashboardChartPreferences {
@@ -155,6 +158,12 @@ export function saveChartPreferences(
     DASHBOARD_CHART_PREFERENCES_STORAGE_KEY,
     JSON.stringify(preferences)
   )
+}
+
+export function granularityForRangeDays(days: number): TimeGranularity {
+  if (days <= 1) return 'hour'
+  if (days >= 29) return 'week'
+  return 'day'
 }
 
 export function getDefaultDays(granularity?: TimeGranularity): number {

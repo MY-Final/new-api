@@ -20,10 +20,6 @@ import { Play } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {
-  WebPreview,
-  WebPreviewBody,
-} from '@/components/ai-elements/web-preview'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 
@@ -49,15 +45,13 @@ export function AnimationPreviewDialog(props: AnimationPreviewDialogProps) {
         <div className='flex min-h-0 flex-1 items-center justify-center'>
           <div className='bg-muted/20 aspect-[3/2] max-h-full w-full max-w-[min(100%,calc(85vh*1.5))] overflow-hidden rounded-lg border'>
             {props.open && (
-              <WebPreview className='rounded-none border-0'>
-                <WebPreviewBody
-                  key={playbackKey}
-                  srcDoc={props.html}
-                  sandbox=''
-                  title={t('Drawing animation preview')}
-                  className='h-full w-full'
-                />
-              </WebPreview>
+              <iframe
+                key={playbackKey}
+                srcDoc={props.html}
+                sandbox=''
+                title={t('Drawing animation preview')}
+                className='size-full border-0'
+              />
             )}
           </div>
         </div>

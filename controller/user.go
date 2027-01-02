@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
@@ -780,7 +781,22 @@ func GetUserModels(c *gin.Context) {
 	models := service.GetGroupsEnabledModels(groupsToQuery)
 	if c.Query("connect") == "true" {
 		policy := modelListPolicy{acceptUnsetPrice: operation_setting.SelfUseModeEnabled || user.GetSetting().AcceptUnsetRatioModel}
-		models = slices.DeleteFunc(models, func(name string) bool { return !policy.allows(name) })
+		var prices map[string]bool
+		if !policy.acceptUnsetPrice {
+			var err error
+			prices, err = model.PricedTaskModels(models, groupsToQuery, 0)
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+		}
+		models = slices.DeleteFunc(models, func(name string) bool {
+			priced, scoped := prices[name]
+			if !scoped && !policy.acceptUnsetPrice {
+				priced = helper.HasModelBillingConfig(name)
+			}
+			return !policy.allows(name, priced)
+		})
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,

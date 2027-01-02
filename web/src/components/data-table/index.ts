@@ -50,7 +50,10 @@ export {
   type DataTableCardHelpers,
 } from './layout/card-grid'
 export { CardRowContent } from './layout/card-row-content'
-export { tableHasCompactMeta } from './layout/card-cell-utils'
+export {
+  renderCellContent,
+  tableHasCompactMeta,
+} from './layout/card-cell-utils'
 export {
   DataTablePage,
   type DataTablePageProps,

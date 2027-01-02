@@ -24,7 +24,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
@@ -88,7 +88,8 @@ async function renderStats(options: {
   role?: number
   stats?: MockStats
   subscriptions?: MockSubscriptionItem[]
-}) {
+  statsSuccess?: boolean
+} = {}) {
   useAuthStore.getState().auth.setUser({
     id: 1,
     username: 'tester',
@@ -111,6 +112,9 @@ async function renderStats(options: {
       url.startsWith('/api/log/stat') ||
       url.startsWith('/api/log/self/stat')
     ) {
+      if (options.statsSuccess === false) {
+        return { data: { success: false, message: 'Unavailable' } }
+      }
       return { data: { success: true, data: statsResponse } }
     }
     if (url === '/api/subscription/self') {
@@ -127,7 +131,6 @@ async function renderStats(options: {
     }
     return { data: { success: true, data: {} } }
   })
-
   const root = createRootRoute()
   const auth = createRoute({ getParentRoute: () => root, id: '_authenticated' })
   const logs = createRoute({
@@ -143,7 +146,7 @@ async function renderStats(options: {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-
+  await router.load()
   render(
     <QueryClientProvider client={client}>
       <UsageLogsProvider>
@@ -151,8 +154,9 @@ async function renderStats(options: {
       </UsageLogsProvider>
     </QueryClientProvider>
   )
-
-  await screen.findByText('Usage')
+  if (options.statsSuccess !== false) {
+    await screen.findByText('Usage')
+  }
   await waitFor(() => expect(client.isFetching()).toBe(0))
   return { client, getSpy }
 }
@@ -189,7 +193,7 @@ test('hides the Other badge when unknown_quota is 0 while keeping core stats', a
     '$2'
   )
   expect(screen.getByText('RPM').nextElementSibling).toHaveTextContent('12')
-  expect(screen.getByText('TPM').nextElementSibling).toHaveTextContent('3456')
+  expect(screen.getByText('TPM').nextElementSibling).toHaveTextContent('3,456')
 })
 
 test('shows the Other badge with formatted quota when unknown_quota is positive', async () => {
@@ -342,5 +346,25 @@ test('masks Subscription remaining and quota badges when sensitiveVisible is fal
   ).toHaveTextContent('••••')
   expect(screen.getByText('Other').nextElementSibling).toHaveTextContent('••••')
   expect(screen.getByText('RPM').nextElementSibling).toHaveTextContent('12')
-  expect(screen.getByText('TPM').nextElementSibling).toHaveTextContent('3456')
+  expect(screen.getByText('TPM').nextElementSibling).toHaveTextContent('3,456')
+})
+
+test('identifies the last minute for rates separately from usage in the filtered period', async () => {
+  await renderStats({
+    stats: { quota: 500000, rpm: 1234, tpm: 8765 },
+  })
+  const rates = within(
+    await screen.findByRole('group', { name: 'Last 60 seconds' })
+  )
+  expect(rates.getByText('1,234')).toBeVisible()
+  expect(rates.getByText('8,765')).toBeVisible()
+  const period = within(screen.getByRole('group', { name: 'Selected period' }))
+  expect(period.getByText('Usage')).toBeVisible()
+  expect(period.queryByText('RPM')).not.toBeInTheDocument()
+})
+
+test('does not present a failed statistics request as zero traffic', async () => {
+  await renderStats({ statsSuccess: false })
+  expect(await screen.findByText('Failed to query statistics')).toBeVisible()
+  expect(screen.queryByText('0')).not.toBeInTheDocument()
 })

@@ -22,7 +22,8 @@ import { useTranslation } from 'react-i18next'
 
 import { Skeleton } from '@/components/ui/skeleton'
 import { getSelfSubscriptionFull } from '@/features/subscriptions/api'
-import { formatLogQuota } from '@/lib/format'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatLogQuota, formatNumber } from '@/lib/format'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
@@ -40,7 +41,7 @@ function StatBadge(props: {
 }) {
   return (
     <span className='border-border/60 bg-muted/25 inline-flex h-7 items-center gap-2 rounded-md border px-2.5 text-xs shadow-xs'>
-      <span className={cn('h-3.5 w-0.5 rounded-full', props.accent)} />
+      <span className={cn('h-3.5 w-0.5 rounded-xs', props.accent)} />
       <span className='text-muted-foreground'>{props.label}</span>
       <span className='text-foreground/85 font-mono font-semibold tabular-nums'>
         {props.value}
@@ -50,12 +51,17 @@ function StatBadge(props: {
 }
 
 export function CommonLogsStats() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const { isAdminView: isAdmin } = useLogsViewScope()
   const searchParams = route.useSearch()
   const { sensitiveVisible, autoRefreshInterval } = useUsageLogsContext()
 
-  const { data: stats, isLoading } = useQuery({
+  const {
+    data: stats,
+    isLoading,
+    isError,
+  } = useQuery({
     queryKey: ['usage-logs-stats', isAdmin, searchParams],
     queryFn: async () => {
       const params = buildApiParams({
@@ -110,9 +116,16 @@ export function CommonLogsStats() {
     meta: { errorToast: false },
   })
 
+  if (isError) {
+    return (
+      <span role='alert' className='text-destructive text-xs'>
+        {t('Failed to query statistics')}
+      </span>
+    )
+  }
   if (isLoading) {
     return (
-      <div className='flex items-center gap-2'>
+      <div className='flex flex-wrap items-center gap-2'>
         <Skeleton className='h-7 w-[150px] rounded-md' />
         <Skeleton className='h-7 w-[100px] rounded-md' />
         <Skeleton className='h-7 w-[120px] rounded-md' />
@@ -124,53 +137,71 @@ export function CommonLogsStats() {
 
   return (
     <div className='flex flex-wrap items-center gap-2'>
-      <StatBadge
-        label={t('Usage')}
-        value={sensitiveVisible ? formatLogQuota(stats?.quota || 0) : '••••'}
-        accent='bg-sky-500/70'
-      />
-      <StatBadge
-        label={t('Wallet')}
-        value={
-          sensitiveVisible ? formatLogQuota(stats?.wallet_quota || 0) : '••••'
-        }
-        accent='bg-emerald-500/70'
-      />
-      <StatBadge
-        label={t('Subscription')}
-        value={
-          sensitiveVisible
-            ? formatLogQuota(stats?.subscription_quota || 0)
-            : '••••'
-        }
-        accent='bg-violet-500/70'
-      />
-      {!isAdmin && subscriptionRemaining > 0 && (
+      <div
+        role='group'
+        aria-label={t('Selected period')}
+        className='flex flex-wrap items-center gap-2'
+      >
+        <span className='text-muted-foreground text-xs'>
+          {t('Selected period')}
+        </span>
         <StatBadge
-          label={t('Subscription remaining')}
+          label={t('Usage')}
+          value={sensitiveVisible ? formatLogQuota(stats?.quota || 0) : '••••'}
+          accent='bg-sky-500/70'
+        />
+        <StatBadge
+          label={t('Wallet')}
           value={
-            sensitiveVisible ? formatLogQuota(subscriptionRemaining) : '••••'
+            sensitiveVisible ? formatLogQuota(stats?.wallet_quota || 0) : '••••'
           }
-          accent='bg-indigo-500/70'
+          accent='bg-emerald-500/70'
         />
-      )}
-      {unknownQuota > 0 && (
         <StatBadge
-          label={t('Other')}
-          value={sensitiveVisible ? formatLogQuota(unknownQuota) : '••••'}
-          accent='bg-amber-500/70'
+          label={t('Subscription')}
+          value={
+            sensitiveVisible
+              ? formatLogQuota(stats?.subscription_quota || 0)
+              : '••••'
+          }
+          accent='bg-violet-500/70'
         />
-      )}
-      <StatBadge
-        label={t('RPM')}
-        value={stats?.rpm || 0}
-        accent='bg-rose-500/65'
-      />
-      <StatBadge
-        label={t('TPM')}
-        value={stats?.tpm || 0}
-        accent='bg-slate-400/70'
-      />
+        {!isAdmin && subscriptionRemaining > 0 && (
+          <StatBadge
+            label={t('Subscription remaining')}
+            value={
+              sensitiveVisible ? formatLogQuota(subscriptionRemaining) : '••••'
+            }
+            accent='bg-indigo-500/70'
+          />
+        )}
+        {unknownQuota > 0 && (
+          <StatBadge
+            label={t('Other')}
+            value={sensitiveVisible ? formatLogQuota(unknownQuota) : '••••'}
+            accent='bg-amber-500/70'
+          />
+        )}
+      </div>
+      <div
+        role='group'
+        aria-label={t('Last 60 seconds')}
+        className='flex flex-wrap items-center gap-2'
+      >
+        <span className='text-muted-foreground text-xs'>
+          {t('Last 60 seconds')}
+        </span>
+        <StatBadge
+          label={t('RPM')}
+          value={formatNumber(stats?.rpm, locale)}
+          accent='bg-rose-500/65'
+        />
+        <StatBadge
+          label={t('TPM')}
+          value={formatNumber(stats?.tpm, locale)}
+          accent='bg-slate-400/70'
+        />
+      </div>
     </div>
   )
 }

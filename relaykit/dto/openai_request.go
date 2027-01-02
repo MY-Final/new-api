@@ -1284,8 +1284,18 @@ func (r OpenAIResponsesRequest) JSONPayload() any {
 }
 
 func (r *OpenAIResponsesRequest) GetTokenCountMeta() *types.TokenCountMeta {
+	return r.tokenCountMeta(r.ParseInput())
+}
+
+// GetTokenCountMetaNoCopy may borrow text and media strings from Input.
+// Keep Input immutable while the metadata or its file sources are in use.
+// Use GetTokenCountMeta when the result must own its data.
+func (r *OpenAIResponsesRequest) GetTokenCountMetaNoCopy() *types.TokenCountMeta {
+	return r.tokenCountMeta(r.parseInput(kitutil.UnmarshalNoCopy))
+}
+
+func (r *OpenAIResponsesRequest) tokenCountMeta(inputs []MediaInput) *types.TokenCountMeta {
 	var fileMeta = make([]*types.FileMeta, 0)
-	inputs := r.parseInput(kitutil.UnmarshalNoCopy)
 	texts := make([]string, 0, len(inputs)+6)
 
 	for _, input := range inputs {
@@ -1407,7 +1417,7 @@ func (r *OpenAIResponsesRequest) ParseInput() []MediaInput {
 	return r.parseInput(kitutil.Unmarshal)
 }
 
-func (r *OpenAIResponsesRequest) parseInput(decode func([]byte, any) error) []MediaInput {
+func (r *OpenAIResponsesRequest) parseInput(unmarshal func([]byte, any) error) []MediaInput {
 	if r.Input == nil {
 		return nil
 	}
@@ -1417,11 +1427,11 @@ func (r *OpenAIResponsesRequest) parseInput(decode func([]byte, any) error) []Me
 	switch kitutil.GetJsonType(r.Input) {
 	case "string":
 		var str string
-		_ = decode(r.Input, &str)
+		_ = unmarshal(r.Input, &str)
 		mediaInputs = append(mediaInputs, MediaInput{Type: "input_text", Text: str})
 	case "array":
 		var inputs []Input
-		_ = decode(r.Input, &inputs)
+		_ = unmarshal(r.Input, &inputs)
 		if len(inputs) > 0 {
 			mediaInputs = make([]MediaInput, 0, len(inputs))
 		}
@@ -1442,11 +1452,11 @@ func (r *OpenAIResponsesRequest) parseInput(decode func([]byte, any) error) []Me
 			switch kitutil.GetJsonType(content) {
 			case "string":
 				var str string
-				_ = decode(content, &str)
+				_ = unmarshal(content, &str)
 				mediaInputs = append(mediaInputs, MediaInput{Type: "input_text", Text: str})
 			case "array":
 				var array []any
-				_ = decode(content, &array)
+				_ = unmarshal(content, &array)
 				for _, itemAny := range array {
 					// Already parsed MediaContent
 					if media, ok := itemAny.(MediaInput); ok {

@@ -40,8 +40,8 @@ export interface StatCardDetail {
 
 interface StatCardProps {
   title: string
-  value: string | number
-  description: ReactNode
+  value: ReactNode
+  description?: ReactNode
   descriptionClassName?: string
   icon: LucideIcon
   sparkline?: number[]
@@ -257,7 +257,7 @@ export function StatCard(props: StatCardProps) {
       <div
         className={cn(
           'flex flex-col',
-          props.compactMobile ? 'gap-1' : 'gap-1.5'
+          props.compactMobile ? 'gap-1' : 'gap-1.5 sm:min-h-32'
         )}
       >
         <Skeleton className='h-5 w-16 sm:h-7 sm:w-24' />
@@ -281,21 +281,23 @@ export function StatCard(props: StatCardProps) {
         >
           --
         </div>
-        <p
-          title={
-            typeof props.description === 'string'
-              ? props.description
-              : undefined
-          }
-          className={cn(
-            'text-muted-foreground/60 line-clamp-1 text-[11px] sm:text-xs',
-            props.compactMobile && 'hidden sm:block',
-            props.compact && 'text-muted-foreground text-xs',
-            props.descriptionClassName
-          )}
-        >
-          {props.description}
-        </p>
+        {props.description && (
+          <p
+            title={
+              typeof props.description === 'string'
+                ? props.description
+                : undefined
+            }
+            className={cn(
+              'text-muted-foreground/60 line-clamp-1 text-[11px] sm:text-xs',
+              props.compactMobile && 'hidden sm:block',
+              props.compact && 'text-muted-foreground text-xs',
+              props.descriptionClassName
+            )}
+          >
+            {props.description}
+          </p>
+        )}
       </div>
     )
   } else {
@@ -310,21 +312,23 @@ export function StatCard(props: StatCardProps) {
         >
           {props.value}
         </div>
-        <p
-          title={
-            typeof props.description === 'string'
-              ? props.description
-              : undefined
-          }
-          className={cn(
-            'text-muted-foreground/60 line-clamp-1 text-[11px] leading-relaxed sm:text-xs',
-            props.compactMobile && 'hidden sm:block',
-            props.compact && 'text-muted-foreground text-xs',
-            props.descriptionClassName
-          )}
-        >
-          {props.description}
-        </p>
+        {props.description && (
+          <p
+            title={
+              typeof props.description === 'string'
+                ? props.description
+                : undefined
+            }
+            className={cn(
+              'text-muted-foreground/60 line-clamp-1 text-[11px] leading-relaxed sm:text-xs',
+              props.compactMobile && 'hidden sm:block',
+              props.compact && 'text-muted-foreground text-xs',
+              props.descriptionClassName
+            )}
+          >
+            {props.description}
+          </p>
+        )}
       </div>
     )
   }

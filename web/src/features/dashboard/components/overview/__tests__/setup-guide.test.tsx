@@ -120,6 +120,15 @@ beforeEach(() => {
             },
           },
         }
+      case '/api/user/self/announcements':
+        return {
+          data: {
+            success: true,
+            data: contentEnabled
+              ? [{ id: 1, content: 'Latest platform update' }]
+              : [],
+          },
+        }
       case '/api/user/models':
         return { data: { success: true, data: ['gpt-4o-mini'] } }
       case '/api/data/self':

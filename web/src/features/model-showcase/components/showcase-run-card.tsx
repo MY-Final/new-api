@@ -3,10 +3,6 @@ import { Maximize2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {
-  WebPreview,
-  WebPreviewBody,
-} from '@/components/ai-elements/web-preview'
 import { CopyButton } from '@/components/copy-button'
 import { Dialog } from '@/components/dialog'
 import { LoadingState } from '@/components/loading-state'
@@ -92,13 +88,14 @@ export function ShowcaseRunCard(props: { run: ShowcaseRun }) {
       <div className='bg-muted/30 relative h-[176px] w-[264px] overflow-hidden'>
         {visible && preview ? (
           <>
-            <WebPreview className='h-[800px] w-[1200px] origin-top-left scale-[0.22] rounded-none border-0'>
-              <WebPreviewBody
+            <div className='bg-card flex h-[800px] w-[1200px] origin-top-left scale-[0.22] flex-col'>
+              <iframe
                 srcDoc={preview}
                 sandbox=''
                 title={t('Drawing animation preview')}
+                className='size-full border-0'
               />
-            </WebPreview>
+            </div>
             <Button
               variant='ghost'
               className='absolute inset-0 h-full w-full cursor-zoom-in rounded-none hover:bg-transparent'

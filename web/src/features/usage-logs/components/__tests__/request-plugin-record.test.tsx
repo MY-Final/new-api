@@ -265,7 +265,7 @@ describe('request processing in the log details', () => {
       screen.getByText('Hide personal data (rp_aaaa1111)')
     ).toBeInTheDocument()
     expect(screen.getByText('1.0.0')).toBeInTheDocument()
-    expect(screen.getByText('4 ms')).toBeInTheDocument()
+    expect(screen.getByText('4ms')).toBeInTheDocument()
     expect(screen.getByText('timeout')).toBeInTheDocument()
     expect(screen.getByText('email-rule')).toBeInTheDocument()
   })

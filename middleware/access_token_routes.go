@@ -268,6 +268,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/option/email_templates/preview":                   accessTokenSessionRule,
 	"GET /api/option/email_statistics":                           accessTokenScopeRule("option:read"),
 	"POST /api/option/payment_compliance":                        accessTokenSessionRule,
+	"POST /api/option/epay/probe":                                accessTokenScopeRule("option:write"),
 	"GET /api/option/channel_affinity_cache":                     accessTokenScopeRule("option:read"),
 	"DELETE /api/option/channel_affinity_cache":                  accessTokenScopeRule("option:write"),
 	"POST /api/option/rest_model_ratio":                          accessTokenScopeRule("option:write"),

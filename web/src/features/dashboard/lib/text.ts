@@ -30,6 +30,6 @@ export function getPreviewText(
     .replaceAll(/\s+/g, ' ')
     .trim()
   return plainText.length > maxLength
-    ? `${plainText.slice(0, maxLength)}...`
+    ? `${plainText.slice(0, Math.max(0, maxLength))}...`
     : plainText
 }

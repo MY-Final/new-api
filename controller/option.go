@@ -140,9 +140,10 @@ func GetOptions(c *gin.Context) {
 		Value: system_setting.EmailTemplateDefaultsJSON(),
 	})
 	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "",
-		"data":    options,
+		"success":         true,
+		"message":         "",
+		"data":            options,
+		"channel_monitor": operation_setting.ResolveMonitorSetting(),
 	})
 }
 
